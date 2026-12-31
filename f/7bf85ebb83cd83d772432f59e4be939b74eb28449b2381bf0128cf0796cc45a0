@@ -21,14 +21,15 @@ const CW = {
     if (modeBusy()) return; if (this.men(c).length < GW_MIN) return UI.toast(`ต้องมีสมาชิกไปป้องกันอย่างน้อย ${GW_MIN} คนจึงจะเข้ารบได้`, '#ff9aa8'); UI.close(); GW.start({ m: 'siege', s: 1, n: 20, foe: c.by, cas: c.cas, def: 1, L: c.L }); if (M?.def) { c.ph = 2; this.hide(); }
   },
   /** our members against theirs, without the player; numbers sent, strength of both guilds and luck decide */
-  odds(c) { const n = this.men(c).length; if (!n) return 0; const a = gPow(SIM.guild(c.by)), d = gPow(myG()) * (.6 + n / 15 * .55); return clamp(.5 + (d - a) / (d + a) * 1.8, .08, .9); },
+  odds(c) { const n = this.men(c).length; if (!n) return 0; const a = gPow(SIM.guild(c.by)) * Math.min(1, (n + 4) / 16) /* they send a party to match ours */, d = gPow(myG()) * (.9 + n / 15 * .4); return clamp(.5 + (d - a) / (d + a) * 1.5, .15, .9); },
   settle(c) {
     const w = warS(), g = myG(), A = SIM.guild(c.by), win = c.r < this.odds(c), n = CASTLES[c.cas].n; w.chal = null; w.nx = this.later(); warScore(A, g, !win); if (!win) w.cas[c.cas] = A.id;
     w.log.unshift({ a: A.n, b: g.n, w: win ? 0 : 1, p: n }); w.log.length = Math.min(w.log.length, 12); gSay('ระบบ', win ? `สมาชิกช่วยกันป้องกัน${n}จากกิลด์ ${A.n} ไว้ได้` : `เสีย${n}ให้กิลด์ ${A.n}`); w.say = [win ? 1 : 0, n, A.n]; refresh(); UI.dirty = 1;
   },
   /** what happened while the game was closed: at most one battle for each absence, longer than half an hour */
   away(min) { const w = warS(), c = w.chal; if (c && Date.now() > c.end) this.settle(c); else if (!c && min > 30 && Date.now() > (w.nx || 0)) { const C = this.own(); if (C.length && this.call(this.foe(), pick(C), 1)) this.settle(w.chal); } },
-  foe() { const my = SIM.myId(), L = SIM.GU.filter(g => g.st > 0 && g.id !== my && gReady(g)), H = L.filter(g => (g.rel || 0) < -20); return pick(H.length && rnd() < .5 ? H : L.length ? L : SIM.GU.filter(g => g.id !== my)).id; },
+  /** guilds pick on somebody their own size: the ten nearest to us in strength */
+  foe() { const my = SIM.myId(), p = gPow(myG()), L = SIM.GU.filter(g => g.st > 0 && g.id !== my && gReady(g)).map(g => [Math.abs(gPow(g) - p), g]).sort((a, b) => a[0] - b[0]).slice(0, 10).map(x => x[1]), H = L.filter(g => (g.rel || 0) < -20); return pick(H.length && rnd() < .5 ? H : L.length ? L : SIM.GU.filter(g => g.id !== my)).id; },
   tick() {
     if (!S || G.title || !SIM.s || SIM.s !== S) { this.hide(); document.body.classList.remove('gwar1'); return; } const w = warS(), g = myG(), now = Date.now(); let c = w.chal;
     if (c && (!g || !Array.isArray(c.L) || !c.end || w.cas[c.cas] !== g.id || !SIM.guild(c.by))) c = w.chal = null;

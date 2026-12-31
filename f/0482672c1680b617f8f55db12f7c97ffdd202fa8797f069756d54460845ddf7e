@@ -17,3 +17,4 @@
 @media(max-width:560px){.gwv{gap:4px}.row .rb .btn{padding:0 8px}}
 
 .gnone{display:grid;gap:8px;justify-items:start;border-color:#ffb05a}.gnone b{font-size:17px}.gnone p{margin:0}
+.gbs{display:grid;gap:8px;justify-items:start}.gbs p{margin:0}.gbs .gbar{width:100%}.gbh{display:flex;gap:10px;align-items:center}.gbh small{display:block}.gbs .no{color:#ffb0a0}

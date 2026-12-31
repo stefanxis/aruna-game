@@ -1,0 +1,39 @@
+// Weekly guild boss: one shared pool of health that lasts the whole week, fought only with members who are online (sim.js decides who that is).
+// The fight itself is the world boss room (modes.js, wboss.js); this file sets the health, the prizes and the guild tab.
+'use strict';
+const GBS = {
+  DAY: 2, TOP: 5, HEADS: 11, T: 240,
+  /** this week's boss: k species, st stage, f health left (0..1), n fights today, d damage done by the player in shares of a stage */
+  s() {
+    const d = gData(), w = weekKey(); let b = d.gb;
+    if (!b || b.wk !== w || !WBOSS[b.k]) { const L = WB_LIST.slice().sort((x, y) => Math.abs(MOBS[x].lv - S.lv) - Math.abs(MOBS[y].lv - S.lv)).slice(0, 4); b = d.gb = { wk: w, k: L[w % L.length], st: 1, f: 1, dk: 0, n: 0, d: 0 }; }
+    if (b.dk !== dayKey()) { b.dk = dayKey(); b.n = 0; } return b;
+  },
+  left() { return Math.max(0, this.DAY - this.s().n); }, done() { return this.s().st > this.TOP; }, hp: st => 1 + (st - 1) * .3,
+  why() { const g = myG(), on = g ? gOn(g).length : 0; return !g ? 'ต้องมีกิลด์ก่อน' : this.done() ? 'ปราบครบทุกขั้นของสัปดาห์นี้แล้ว' : on < GW_MIN ? `ต้องมีสมาชิกออนไลน์อย่างน้อย ${GW_MIN} คน ตอนนี้มี ${on} คน` : !this.left() ? 'วันนี้สู้ครบแล้ว พรุ่งนี้สู้ต่อได้' : ''; },
+  start() {
+    if (modeBusy()) return; const no = this.why(); if (no) return UI.toast(no, '#ff9aa8'); const g = myG(), b = this.s(), d = MOBS[b.k]; b.n++;
+    const L = shuffle(gOn(g).slice()).slice(0, 19).map(q => { const lv = clamp(S.lv + clamp(Math.round((q.lv - S.lv) / 25), -2, 2) + ri(-1, 1), 1, MAXLV); return { name: q.n, cls: q.cls, g: q.g, lv, job: lv < 38 ? 0 : lv < 70 ? q.b : q.b + 2, qi: q.i }; });
+    UI.close(); M = { k: 'boss', gb: 1, b: b.k, st: b.st, f0: b.f, n: `บอสกิลด์ ขั้น ${b.st}`, ph: 'count', cd: 3.9, t: this.T, T: this.T, raid: L, step: 0, dead: 0, again: 'guild' };
+    enterRoom({ key: 'boss', n: 'บอสกิลด์: ' + d.n, lv: `ขั้น ${b.st} · ${g.n}`, lvl: [d.lv, d.lv], theme: ZONES[zoneOfMob(b.k)].theme, lay: 'arena', w: 34, h: 28, noDrop: 1 }, WB); save();
+  },
+  /** the room is ready: health no longer follows the head count, so more members finish the boss sooner */
+  enter() { const B = M.boss, one = B.mhp / (B.dmul || 1) / (M.raid.length + 1), pool = one * this.HEADS * this.hp(M.st); B.dmul = B.mhp / pool; B.hp = Math.max(1, Math.round(B.mhp * M.f0)); const ak = 1.15 + (M.st - 1) * .15; B.atk *= ak; if (B.matk) B.matk *= ak; M.a0 = B.atk; M.m0 = B.matk; while (M.step < 3 && B.hp / B.mhp < [.75, .5, .25][M.step]) M.step++; const n = myG()?.n || ''; for (const e of M.men) if (e !== P) e.guild = n; },
+  end(win) {
+    if (M.ph === 'end') return; const b = this.s(), g = myG(), B = M.boss, f = win ? 0 : clamp(B.hp / B.mhp, .001, 1), cut = Math.max(0, M.f0 - f), R = WB.rank(), tot = R.reduce((a, r) => a + r.v, 0) || 1, i = R.findIndex(r => r.e === P), my = R[i].v / tot * cut, st = M.st, r = { gold: 0, it: {}, gear: [], cards: [] }; let t = '';
+    b.f = f; b.d += my; if (R[i].v > 0) { r.gold = goldU(S.lv) * (3 + 14 * Math.min(1, cut * 1.5)); r.xp = r.jx = xpU(S.lv) * (1 + 3 * cut); r.it.guild_coin = 4 + Math.round(8 * Math.min(1, cut * 1.5)) + (i === 0 ? 3 : i < 3 ? 1 : 0); }
+    if (win) { b.st++; b.f = 1; if (R[i].v > 0) { r.it[st > 3 ? 'chest3' : 'chest2'] = 1; r.it.crystal = 1 + (st > 2); r.it.guild_coin += 10 + st * 2; if (S.lv >= 20) r.it.lgcore = st > 3 ? 2 : 1; if (st === this.TOP) r.gear.push(mkItem(S.lv, 3)); } if (g) { gXp(g, 500 + st * 150); if (g.id === OWN) g.fund += 2000 * st; gSay('ระบบ', `กิลด์ปราบ${MOBS[M.b].n} ขั้น ${st} สำเร็จ`); } t = st < this.TOP ? `ขั้น ${st + 1} รออยู่ พลังชีวิตมากขึ้น` : 'ปราบครบทุกขั้นของสัปดาห์นี้แล้ว'; } else t = `ลดพลังชีวิตได้ ${(cut * 100).toFixed(1)}% เหลือ ${(f * 100).toFixed(1)}% รอบหน้าสู้ต่อจากตรงนี้`;
+    endMode(win ? `ปราบบอสกิลด์ ขั้น ${st} สำเร็จ` : 'บอสกิลด์ยังไม่ล้ม', win || cut > .05, R.map((x, j) => ({ me: x.e === P, a: j + 1, n: x.e === P ? S.name : x.e.name, h: heroKey(x.e), s: jobName(x.e), v: fmt(x.v), p: x.v / tot, tag: j === 0 ? 'MVP' : '' })), grant(r), t);
+  },
+  tab() {
+    const b = this.s(), g = myG(), no = this.why(), d = MOBS[b.k], fin = this.done(), on = gOn(g).length; MUI.paint();
+    return `<div class="card gbs"><div class="gbh">${MUI.mob?.(b.k) || ''}<div><b>${esc(d.n)}</b><small>${fin ? 'ปราบครบทั้ง 5 ขั้นแล้ว' : `ขั้น ${b.st} จาก ${this.TOP}`} · เปลี่ยนตัวใหม่ทุกวันจันทร์</small></div></div>${fin ? '' : `<p>พลังชีวิตเหลือ <b class="gold">${(b.f * 100).toFixed(1)}%</b></p>${pBar(b.f, 1)}`}
+<p>สมาชิกพร้อมสู้ <b>${on}</b> คน · สิทธิ์วันนี้ ${this.left()}/${this.DAY}</p><button class="btn gold" data-a="gbs" ${no ? 'disabled' : ''}>สู้กับบอส</button>${no ? `<small class="no">${no}</small>` : ''}</div>
+<p class="dim">รอบละ 4 นาที พลังชีวิตที่ลดไปค้างไว้ทั้งสัปดาห์ สมาชิกออนไลน์ยิ่งมากยิ่งล้มเร็ว ได้ทองและเหรียญกิลด์ทุกรอบตามพลังชีวิตที่ลดได้ ล้มแต่ละขั้นได้หีบ คริสตัล และ EXP กิลด์</p>`;
+  },
+};
+{
+  const e0 = WB.enter; WB.enter = function (Z) { e0.call(this, Z); if (M.gb) GBS.enter(); };
+  const x0 = WB.end; WB.end = function (win) { return M.gb ? GBS.end(win) : x0.call(this, win); };
+  ACTS.gbs = () => GBS.start();
+}

@@ -25,7 +25,7 @@ const TRIAL = {
   // ---------------------------------------------------------------- the borrowed hero
   gear(s, w) { return { id: S.uid++, s, w, t: TIER_N.length - 1, r: 3, up: 10, slots: 0, cards: [], o: [] }; },
   begin() {
-    const o = G.trial ? S : title.slots[title.at] || {}, keep = {}; for (const k of ['vol', 'mus', 'lay', 'zoom', 'vfxs', 'fxq', 'gq', 'go', 'gn', 'spd']) if (o[k] !== undefined) keep[k] = o[k];
+    const o = G.trial ? S : title.slots[title.at] || {}, keep = {}; for (const k of ['vol', 'mus', 'lay', 'zoom', 'vfxs', 'fxq', 'gq', 'go', 'gn', 'gr', 'gf', 'lite', 'lite0', 'spd']) if (o[k] !== undefined) keep[k] = o[k];
     G.trial = 1; S = Object.assign(newSave('ผู้ทดสอบ', this.c, this.g), keep, { lv: MAXLV, job: this.j, jlv: JOBMAX[this.j], jobSkp: 98, q: 0 }); Object.assign(S.auto, { quest: false, up: false, equip: false, loot: false }); S.it = { hp1: 99, mp1: 99 };
     for (const s of Object.keys(SLOTS)) S.eq[s] = this.gear(s, s === 'weapon' ? wtsOf(S)[0] : undefined);
     G.title = false; G.ents = []; G.bossAt = {}; G.t = 0; P = mkHero('player', S.name, S.cls, S.g, S.job, 0, 0, S.lv); modesInit(S); resetBuild(true); autoBuild();

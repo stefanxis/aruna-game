@@ -183,7 +183,8 @@ const pvpRival = i => { const r = Md().pvp.riv[i]; if (!r || modeBusy()) return;
 function challengeBot(b) { if (modeBusy()) return; if (S.lv < 5) return UI.toast('ดวลได้เมื่อถึง Lv.5'); const L = [{ name: b.name, cls: b.cls, g: b.g, job: b.job, guild: b.guild, lv: b.lv, r: 0, exact: 1 }]; pvpEnter('1v1', L, 1); }
 function pvpEnter(k, L, duel) { if (modeBusy()) return; M = { k: 'pvp', m: k, duel, n: duel ? 'ดวลกระชับมิตร' : PVP[k].n, L, ph: 'count', cd: 3.9, t: PVP[k].t, sc: [0, 0], rd: 1, out: [], again: duel ? '' : 'arena', buff: PV.buff }; enterRoom({ key: 'pvp', n: duel ? 'ลานดวล' : 'ลานประลองอรุณา', lv: PVP[k].n, lvl: [S.lv, S.lv], theme: pick(['castle', 'ruins', 'bamboo', 'desert', 'snow', 'sky'].filter(t => THEMES[t])), lay: 'arena', solo: 1, noDrop: 1, noPot: 1, ...(k === '1v1' ? { w: 26, h: 21 } : {}) }, PV); }
 const PV = {
-  buff(e) { addBuff(e, { id: 'md_arena', t: 9999, b: { hpp: 300 } }); },
+  /** the higher the rating, the stronger the people met there: the level alone hardly showed it */
+  buff(e) { const v = e.o && !e.o.exact ? clamp(Math.round((e.o.r - 1000) / 20), -20, 60) : 0; addBuff(e, { id: 'md_arena', t: 9999, b: { hpp: 300 + v * 3, physp: v, magicp: v } }); },
   enter(Z) { M.men = [P]; M.L.forEach((o, i) => { const mate = M.m === '3v3' && i < 2, b = mkBot(0, 0, o.exact ? o.lv : arenaLv(o.r), { name: o.name, cls: o.cls, g: o.g, job: o.job, guild: o.guild, team: mate ? 1 : M.m === 'ffa' ? 3 + i : 3 }); b.o = o; G.ents.push(b); M.men.push(b); }); preload(M.men.map(heroKey)); PV.place(Z); },
   place(Z) { const A = M.men.filter(e => e.team === 1), F = M.men.filter(e => e.team !== 1), c = Z.boss; if (M.m === 'ffa') M.men.forEach((e, i) => { const a = i / M.men.length * TAU + Math.PI; let k = 1; do { e.x = c.x + Math.cos(a) * 250 * k; e.y = c.y + Math.sin(a) * 180 * k; k -= .1; } while (solidAt(Z, e.x, e.y) && k > .2); }); else for (const [L, s] of [[A, Z.start], [F, Z.exitSpot]]) L.forEach((e, i) => { e.x = s.x; e.y = s.y + [0, 40, -40][i % 3]; if (solidAt(Z, e.x, e.y)) e.y = s.y; }); for (const e of M.men) { e.st = {}; e.cds = {}; e.acd = 0; rise(e, 1); e.tgt = e.path = null; face(e, c); } G.shots = []; G.pools = []; G.tele = []; G.ents = G.ents.filter(e => e.kind !== 'minion'); },
   death(e) { M.out.unshift(e); },
@@ -214,7 +215,7 @@ function blessBuff(e) { if (e !== P) return; const b = {}; for (const k in M.bl)
 function floorNext() {
   const f = ++M.f, tow = M.k === 'tow', boss = f % 5 === 0; M.lv = tow ? towLv(f) : Math.max(1, S.lv - 3 + Math.round((f - 1) * .8)); M.obj = boss ? 'boss' : tow ? 'kill' : pick(['kill', 'kill', 'exit', 'elite', 'wave', 'treasure']); M.mods = floorRules(f, tow, boss); if (M.obj === 'treasure') M.mods = M.mods.filter(m => m !== 'rich');
   M.ph = 'run'; M.done = 0; M.t = M.T = 360; M.cnt = 0; M.need = 1; M.picks = null; M.rv = 0;
-  enterRoom({ key: 'run', n: tow ? `หอคอยเอนด์เลส ชั้น ${f}` : `ดันเจียนไร้สิ้นสุด ชั้น ${f}`, lv: `${OBJ[M.obj]} · Lv.${M.lv}`, lvl: [M.lv, M.lv], theme: tow ? wildThemes()[Math.floor((f - 1) / 10) * 5 % wildThemes().length] : pick(wildThemes()), plain: tow ? 1 : 0, lay: tow ? 'tower' : boss || M.obj === 'wave' ? 'arena' : pick(['maze', 'rooms', 'cave']), noPot: M.mods.includes('dry'), ...(M.mods.includes('dark') ? { dark: .82 } : {}) }, FL);
+  enterRoom({ key: 'run', n: tow ? `หอคอยเอนด์เลส ชั้น ${f}` : `ดันเจียนไร้สิ้นสุด ชั้น ${f}`, lv: `${OBJ[M.obj]} · Lv.${M.lv}`, lvl: [M.lv, M.lv], theme: tow ? wildThemes()[Math.floor((f - 1) / 10) * 5 % wildThemes().length] : pick(wildThemes()), plain: 1, lay: 'tower', ...(tow ? {} : { w: 34, h: 28 }) /* open floors: nothing to get stuck on */, noPot: M.mods.includes('dry'), ...(M.mods.includes('dark') ? { dark: .82 } : {}) }, FL);
 }
 const FL = {
   enter(Z) {
@@ -278,6 +279,6 @@ const IT = {
 function modeAuto(dt) { if (!M || M.moving || M.leaving || M.ph === 'end' || M.ph === 'count') return !!M; return ({ boss: WB, pvp: PV, inf: FL, tow: FL, item: IT })[M.k].auto(dt); }
 /** the leave button: a second tap is asked while something would be lost */
 function modeLeave() {
-  if (!M) { if (G.Z.D.mode) enterZone('town'); return; } if (M.ph === 'end') return leaveMode(); if (!(M.ask > performance.now())) { M.ask = performance.now() + 4000; return UI.toast({ pvp: M.duel ? 'แตะออกอีกครั้งเพื่อยอมแพ้' : 'แตะออกอีกครั้งเพื่อยอมแพ้ (เสียคะแนน)', boss: 'แตะออกอีกครั้ง จะไม่ได้รับรางวัลห้องนี้', item: 'แตะออกอีกครั้งเพื่อจบและรับรางวัลตามแรงก์ตอนนี้' }[M.k] || 'แตะออกอีกครั้งเพื่อจบการสำรวจ ของที่เก็บแล้วไม่หาย', '#ffd9a0'); }
-  if (M.k === 'pvp') PV.end(false, M.m === 'ffa' ? [...M.men.filter(e => e !== P), P] : null); else if (M.k === 'item') IT.end(); else if (M.k === 'boss') leaveMode(); else FL.over('จบการสำรวจ');
+  if (!M) { if (G.Z.D.mode) enterZone('town'); return; } if (M.ph === 'end') return leaveMode(); if (!(M.ask > performance.now())) { M.ask = performance.now() + 4000; return UI.toast({ pvp: M.duel ? 'แตะออกอีกครั้งเพื่อยอมแพ้' : 'แตะออกอีกครั้งเพื่อยอมแพ้ (เสียคะแนน)', boss: M.gb ? 'แตะออกอีกครั้งเพื่อจบรอบนี้ พลังชีวิตที่ลดไปแล้วยังนับ' : 'แตะออกอีกครั้ง จะไม่ได้รับรางวัลห้องนี้', item: 'แตะออกอีกครั้งเพื่อจบและรับรางวัลตามแรงก์ตอนนี้' }[M.k] || 'แตะออกอีกครั้งเพื่อจบการสำรวจ ของที่เก็บแล้วไม่หาย', '#ffd9a0'); }
+  if (M.k === 'pvp') PV.end(false, M.m === 'ffa' ? [...M.men.filter(e => e !== P), P] : null); else if (M.k === 'item') IT.end(); else if (M.k === 'boss') M.gb ? GBS.end(false) : leaveMode(); else FL.over('จบการสำรวจ');
 }

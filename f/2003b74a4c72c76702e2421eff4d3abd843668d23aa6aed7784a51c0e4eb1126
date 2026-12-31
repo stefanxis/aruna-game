@@ -1,0 +1,66 @@
+// Graphics settings that really change what is drawn: whose effects show, how many people are on screen, how rich the effects are.
+// Looks and speed only: hidden people still walk, fight and get hit exactly the same.
+'use strict';
+const GFX = {
+  o: null, M10: 240, // whose doing is running right now; ten metres in world pixels (a hero stands about 1.7 m tall)
+  q() { return S ? S.gq ?? (S.fxq === 0 ? 0 : 2) : 2; }, // 0 low, 1 medium, 2 high
+  who() { return S?.go ?? 2; }, // 0 only mine, 1 within ten metres, 2 everybody's
+  max() { return S?.gn || 0; }, // 0 everybody
+  cap() { return [26, 70, 160][this.q()]; },
+  root(e) { return e?.owner || (e && e === G.pet ? P : e); },
+  /** run f as the doing of e, so that everything it draws knows its owner */
+  by(e, f) { const p = this.o; this.o = this.root(e) || p; try { return f(); } finally { this.o = p; } },
+  /** is what this person does left out of the picture? */
+  far(e) { if (!e?.hero || e === P || !S) return false; if (e.vh) return true; const w = this.who(); return w === 0 || w === 1 && dist(e, P) > this.M10; },
+  hid(v) {
+    if (v.perm) return false; const f = v.follow; if (f?.vh) return true; if (f === P) return false; let o = v.own;
+    if (v.aura && f && !f.hero) o = this.root(f.buffs?.find(b => b.id === v.aura)?.src) || o; if (!o || !o.hero) o = f?.hero ? f : o; if (v.aura && o?.hero && o !== P && !this.q()) return true; return this.far(o);
+  },
+  /** a new effect: worth keeping? loops stay, so they return when the setting changes */
+  ok(v, o) {
+    if (o.perm) return true; v.own ??= this.o; if (!v.m.loop && !o.life && this.hid(v)) return false; const own = this.root(v.own), mine = !own || own === P || !own.hero, q = this.q();
+    if (o.follow || o.life) return true; if (q < 2 && !mine) for (const w of G.vfx) if (w.n === v.n && w.t < (q ? .08 : .2) && Math.abs(w.x - v.x) < 40 && Math.abs(w.y - v.y) < 40) return false;
+    let c = 0; for (const w of G.vfx) if (!w.perm && !w.follow) c++; return c <= (mine ? this.cap() * (q < 2 ? 1.6 : 1) : this.cap());
+  },
+  num(x) { return !!this.o?.hero && Math.abs(x - P.x) > 8 && this.far(this.o); },
+  /** the people drawn: my party, my target and whoever is after me first, then the nearest */
+  pick() {
+    const n = this.max(), L = []; this.at = G.t; this.z = G.Z; this.n = n;
+    for (const e of G.ents) if (e.hero && e !== P) { if (!n) e.vh = 0; else L.push([dist(e, P) - (e.party ? 9e6 : 0) - (P.tgt === e ? 5e6 : 0) - (e.tgt === P && hostile(e, P) ? 3e6 : 0) - (e.vh === 0 ? 40 : 0) + (e.dead ? 200 : 0), e]); }
+    L.sort((a, b) => a[0] - b[0]).forEach(([, e], i) => e.vh = i < n ? 0 : 1);
+  },
+  sees(e) { return !(e.vh || e.owner?.vh); },
+  // ---- sharpness of the picture: the number of pixels is what costs the most on a phone
+  al: 0, fr: { n: 0, t: 0, last: 0, low: 0, v: 0 },
+  lev() { const r = S?.gr | 0; return r ? r - 1 : this.al; },
+  dpr() { const d = Math.min(3, devicePixelRatio || 1); return Math.max(1, d * [1, .67, .5][this.lev()]); },
+  /** frames per second; on "automatic" the picture gets softer when the phone cannot keep up (27, so a phone locked to 30 is left alone) */
+  beat() {
+    const f = this.fr, n = performance.now(), g = n - f.last; f.last = n; if (g > 400 || g <= 0) { f.n = f.t = 0; return; } f.n++; f.t += g; if (f.t < 1000) return; f.v = Math.round(f.n * 1000 / f.t); f.n = f.t = 0;
+    if (G.title || G.fast || document.hidden) return; f.low = f.v < 27 ? f.low + 1 : 0; if (f.low < 6) return; f.low = 0;
+    if (!(S.gr | 0) && this.al < 2 && this.dpr() > 1) { this.al++; resize(); UI.toast('ลดความละเอียดภาพให้ลื่นขึ้นแล้ว'); } else if (!S.lite && !this.told) { this.told = 1; UI.toast('เกมไม่ลื่น? เปิด "โหมดลื่น" ได้ที่ ตั้งค่า > กราฟิก'); }
+  },
+  /** one switch for everything that makes it lighter; off brings the old choices back */
+  lite() { if (S.lite) { const o = S.lite0 || {}; for (const k of ['go', 'gn', 'gq', 'gr']) S[k] = o[k]; S.lite = 0; } else { S.lite0 = { go: S.go, gn: S.gn, gq: this.q(), gr: S.gr }; Object.assign(S, { go: 0, gn: 5, gq: 0, gr: 3, lite: 1 }); } this.set(); },
+  set() { S.fxq = this.q() ? 1 : 0; G.parts = []; this.at = -1; this.fr.low = 0; resize(); save(); },
+  row() { // three rows of the settings window
+    return SROW('โหมดลื่น', TICK('gxl', S.lite, 'โหมดลื่น'), 'ตั้งทุกอย่างให้เบาที่สุดในครั้งเดียว ปิดแล้วกลับเป็นค่าเดิม') + SROW('แสดง FPS', TICK('gxf', S.gf, 'แสดง FPS'), 'มุมล่างของแผนที่เล็ก ยิ่งมากยิ่งลื่น')
+      + SROW('ความละเอียดภาพ', SEG('optv:gr', [[0, 'อัตโนมัติ'], [3, 'ต่ำ'], [2, 'กลาง'], [1, 'สูง']], S.gr | 0), Math.min(3, devicePixelRatio || 1) > 1 ? 'มีผลกับความลื่นมากที่สุด' : 'จอนี้ใช้ความละเอียดต่ำสุดอยู่แล้ว')
+      + SROW('เอฟเฟกต์ของผู้เล่น', SEG('optv:go', [[0, 'ฉันคนเดียว'], [1, '10 เมตร'], [2, 'ทั้งหมด']], this.who()), 'รวมตัวเลขดาเมจ ท่าของบอสแสดงเสมอ') + SROW('จำนวนคนในหน้าจอ', SEG('optv:gn', [[5, '5'], [10, '10'], [0, 'ทั้งหมด']], this.max()), 'แสดงคนในปาร์ตี้ คนที่สู้กับเรา และคนใกล้สุดก่อน')
+      + SROW('เอฟเฟกต์', SEG('optv:gq', [[0, 'ต่ำ'], [1, 'กลาง'], [2, 'สูง']], this.q()), ['ลื่นที่สุด ตัดฝน หิมะ และแสงจากสกิล', 'ลดเอฟเฟกต์ที่ซ้อนกัน', 'แสดงครบทุกชิ้น'][this.q()]);
+  },
+};
+{
+  const w1 = f => function (e, ...a) { return GFX.by(e, () => f.call(this, e, ...a)); };
+  release = w1(release); basicAttack = w1(basicAttack); botAI = w1(botAI); mobAI = w1(mobAI); minionAI = w1(minionAI); petAI = w1(petAI); tickSong = w1(tickSong); endSong = w1(endSong); syncAura = w1(syncAura); cast = w1(cast);
+  const h0 = hurt; hurt = function (s, t, o) { return s ? GFX.by(s, () => h0.call(this, s, t, o)) : h0.call(this, s, t, o); };
+  const z0 = tickZone; tickZone = function (z) { return GFX.by(z.e, () => z0(z)); }; const s0 = springTrap; springTrap = function (z) { return GFX.by(z.e, () => s0(z)); };
+  const r0 = render; render = function (dt) {
+    GFX.beat();    if (!G.Z || !S || !P) return r0(dt); if (!(G.t - GFX.at < .25 && G.t >= GFX.at) || GFX.z !== G.Z || GFX.n !== GFX.max()) GFX.pick(); if (!GFX.max()) return r0(dt);
+    const all = G.ents; G.ents = all.filter(GFX.sees); try { return r0(dt); } finally { G.ents = all; }
+  };
+  const v0 = ACTS.optv; ACTS.optv = (k, v) => { if (!['go', 'gn', 'gq', 'gr'].includes(k)) return v0(k, v); S[k] = +v; S.lite = 0; if (k === 'gr') GFX.al = 0; GFX.set(); reop(); };
+  ACTS.gxl = () => { GFX.lite(); reop(); }; ACTS.gxf = () => { S.gf = S.gf ? 0 : 1; save(); reop(); };
+  const m0 = UI.mini; UI.mini = function (...a) { const r = m0.apply(this, a), c = S?.gf && document.getElementById('mini'); if (c?.width) { const g = c.getContext('2d'), u = c.width / (c.clientWidth || 120), t = GFX.fr.v + ' FPS'; g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.font = `700 ${11 * u}px Chakra,sans-serif`; g.textAlign = 'left'; g.textBaseline = 'bottom'; g.lineWidth = 3 * u; g.strokeStyle = '#140a20'; g.strokeText(t, 4 * u, c.height - 3 * u); g.fillStyle = GFX.fr.v < 27 ? '#ff9a8a' : '#a8f0b0'; g.fillText(t, 4 * u, c.height - 3 * u); g.restore(); } return r; };
+}
+window.GFX_ = 1;

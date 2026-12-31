@@ -3,7 +3,7 @@ const R = { cv: null, g: null, z: 3, auto: 3, w: 0, h: 0, lc: null, VX: 0, VY: 0
 /** z: whole-number scale the scene is drawn at, zv: the zoom on screen right now, zt: where it is heading, q = zv / z (always 1 or more, so the picture always covers the screen) */
 Object.assign(R, { zv: 0, zt: 0, q: 1, pin: 0 });
 function resize() {
-  const d = Math.min(3, devicePixelRatio || 1), W = Math.round(innerWidth * d), H = Math.round(innerHeight * d); if (R.cv.width !== W) R.cv.width = W; if (R.cv.height !== H) R.cv.height = H; R.d = d;
+  const d = GFX.dpr(), W = Math.round(innerWidth * d), H = Math.round(innerHeight * d); if (R.cv.width !== W) R.cv.width = W; if (R.cv.height !== H) R.cv.height = H; R.d = d;
   const Z = G.Z, full = Z ? Math.ceil(Math.max(W / (Z.W * T), H / (Z.H * T)) - .001) : 1; R.zZ = Z; // a small map is never zoomed out past its own edge
   R.auto = Math.max(1, full, Math.round(Math.sqrt(W * H / 150000))); R.min = Math.min(R.auto, Math.max(1, full, Math.ceil(W / 1400), Math.ceil(H / 1000))); R.max = Math.max(R.auto + 3, Math.round(R.auto * 1.8));
   R.zt = R.zv = clamp(R.auto + (S?.zoom | 0), R.min, R.max); R.pin = 0; setZ(R.zt); R.snap = 1;
