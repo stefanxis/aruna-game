@@ -59,8 +59,8 @@ function drawIc(g, n, x, y, s, col) {
 /** scenery sheets hold this many picture pixels per world pixel */
 const PK = 2;
 function blit(g, im, f, x, y) {
-  if (f.big) { const K = f.hk || HK, s = g.imageSmoothingEnabled; g.imageSmoothingEnabled = true; const u = im.one ? 0 : f.sx, v = im.one ? 0 : f.sy; if (f.flip) { g.save(); g.translate(x, y); g.scale(-1, 1); g.drawImage(im, u, v, f.w, f.h, -f.ax * K, -f.ay * K, f.w * K, f.h * K); g.restore(); } else g.drawImage(im, u, v, f.w, f.h, x - f.ax * K, y - f.ay * K * (1 - (f.sq || 0)), f.w * K, f.h * K * (1 - (f.sq || 0))); g.imageSmoothingEnabled = s; return; }
-  if (f.flip) { g.save(); g.translate(x, y); g.scale(-1, 1); g.drawImage(im, f.sx, f.sy, f.w, f.h, -f.ax, -f.ay, f.w, f.h); g.restore(); } else g.drawImage(im, f.sx, f.sy, f.w, f.h, x - f.ax, y - f.ay, f.w, f.h); }
+  if (f.big) { const K = f.hk || HK, s = g.imageSmoothingEnabled; g.imageSmoothingEnabled = true; const u = im.one ? 0 : f.sx, v = im.one ? 0 : f.sy; if (f.flip) { g.translate(x, y); g.scale(-1, 1); g.drawImage(im, u, v, f.w, f.h, -f.ax * K, -f.ay * K, f.w * K, f.h * K); g.scale(-1, 1); g.translate(-x, -y); } else g.drawImage(im, u, v, f.w, f.h, x - f.ax * K, y - f.ay * K * (1 - (f.sq || 0)), f.w * K, f.h * K * (1 - (f.sq || 0))); g.imageSmoothingEnabled = s; return; }
+  if (f.flip) { g.translate(x, y); g.scale(-1, 1); g.drawImage(im, f.sx, f.sy, f.w, f.h, -f.ax, -f.ay, f.w, f.h); g.scale(-1, 1); g.translate(-x, -y); } else g.drawImage(im, f.sx, f.sy, f.w, f.h, x - f.ax, y - f.ay, f.w, f.h); }
 function drawV(g, v) {
   const m = v.m, im = IMG[vkey(v.n, v.m)]; if (!im || !m) return; let f = Math.floor(v.t * m.fps); if (m.loop) f %= m.n; else if (f >= m.n) return;
   const u = f % m.cols * m.w, w = Math.floor(f / m.cols) * m.h, F = v.follow, x = F ? sx(F.x) + Math.round(v.x) : sx(v.x), y = F ? sy(F.y) + Math.round(v.y) : sy(v.y); if (x < -160 || x > R.w + 160 || y < -120 || y > R.h + 200) return;

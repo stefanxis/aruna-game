@@ -187,10 +187,10 @@ function tap(cx, cy, drag) { const mx = innerWidth / 2, my = innerHeight / 2, x 
   let last = performance.now(), hd = 0, id = 0;
   const bad = e => { ALV.fail(e); const now = performance.now(); if (!G.errT || now - G.errT > 5000) { G.errT = now; console.error(e); setTimeout(() => { throw e; }); } };
   const tick = now => {
-    let dt = PACE.dt(Math.max(0, now - last)) * (typeof GMS === 'undefined' ? 1 : GMS.spd) * (G.slowT > now ? G.slowK : 1); last = now; if (G.halt) return; const r = dt; let ok = 1;
+    let dt = PACE.dt(Math.max(0, now - last)) * (typeof GMS === 'undefined' ? 1 : GMS.spd) * (G.slowT > now ? G.slowK : 1); last = now; if (G.halt) return; PACE.t0 = performance.now(); const r = dt; let ok = 1;
     // a fault in the world must not stop the picture as well
-    try { if (dt > 1e-4) for (let n = Math.ceil(dt / .045), s = dt / n; n > 0; n--) update(s); } catch (e) { ok = 0; bad(e); }
-    if (G.title) { R.snap = 1; title.anim(); render(r); } else { render(r); hd -= r; if (hd < 0) { hd = .1; UI.hud(); } else if (UI.mq) UI.mini(); } Snd.tick(); if (ok) ALV.n = 0;
+    try { if (dt > 1e-4) for (let n = Math.ceil(dt / .045), s = dt / n; n > 0; n--) update(s); PACE.mark('u'); } catch (e) { ok = 0; bad(e); }
+    if (G.title) { R.snap = 1; title.anim(); render(r); } else { render(r); PACE.mark('r'); hd -= r; if (hd < 0) { hd = .1; UI.hud(); } else if (UI.mq) UI.mini(); PACE.mark('h'); } Snd.tick(); if (ok) ALV.n = 0;
   };
   /** starts drawing; called again it takes over from a loop that has stopped */
   R.start = () => { const me = ++id, loop = now => { if (me !== id) return; requestAnimationFrame(loop); R.beat = performance.now(); if (!PACE.due(now)) return; try { tick(now); } catch (e) { bad(e); } }; last = R.beat = performance.now(); requestAnimationFrame(loop); }; R.start(); ALV.boot();

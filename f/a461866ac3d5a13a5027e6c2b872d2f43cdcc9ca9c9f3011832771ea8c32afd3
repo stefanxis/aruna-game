@@ -27,8 +27,29 @@ const BGR = {
 };
 ACTS.bgx = () => { S.bg = BGR.on() ? 0 : 1; save(); reop(); }; ACTS.bgbat = () => ArunaApp.battery();
 {
-  const w0 = UI.w_set; UI.w_set = function () { const h = w0.call(this); return (this.st || 'game') === 'game' ? h.replace('<div class="btns"><button class="btn" data-a="open:gallery">', m => BGR.row() + m) : h; };
+  const w0 = UI.w_set; UI.w_set = function () { const h = w0.call(this); return (this.st || 'game') === 'game' ? h.replace('<div class="btns"><button class="btn" data-a="open:gallery">', m => BGR.row() + BNT.row() + m) : h; };
   document.addEventListener('visibilitychange', () => { if (document.hidden) BGR.hide(); else setTimeout(() => BGR.back(), 900); });
   const d0 = die; die = function (t, src) { const was = t?.dead; d0(t, src); if (t === P && !was && t.dead && BGR.o) BGR.deaths++; };
 }
-Object.assign(window, { BGR });
+// ---- the phone tells when a world boss of the hero's level comes, also while the game is closed (BossAlarm.java, app 1.2.2)
+const BNT = {
+  can: () => typeof ArunaApp !== 'undefined' && typeof ArunaApp.alarms === 'function', sent: null,
+  /** the three bosses nearest to the hero's level, between 9 and 22 o'clock, for the next three days */
+  list(now = Date.now()) {
+    if (!S?.wbn) return []; const K = WB_LIST.slice().sort((a, b) => Math.abs(MOBS[a].lv - S.lv) - Math.abs(MOBS[b].lv - S.lv)).slice(0, 3), L = [], s0 = wbNow(now);
+    for (let s = s0 + 1; s < s0 + 288; s++) { const k = K.find(k => wbLeft(k, s) === 0); if (!k) continue; const t = s * WB_SLOT + new Date(s * WB_SLOT).getTimezoneOffset() * MINUTE, h = new Date(t).getHours(); if (h >= 9 && h < 22) L.push([t, `บอสโลก ${MOBS[k].n} เกิดแล้ว`, `Lv.${MOBS[k].lv} ห้องเปิด 15 นาที แตะเพื่อเข้าเกม`]); } return L;
+  },
+  tell() { if (!this.can() || G.title || !S || G.trial) return; const v = JSON.stringify(this.list()); if (v !== this.sent) ArunaApp.alarms(this.sent = v); },
+  row() { return !BGR.app() ? '' : SROW('แจ้งเตือนบอสโลก', this.can() ? TICK('bnt', S.wbn, 'แจ้งเตือนบอสโลก') : '<b>ต้องใช้แอป 1.2.2</b>', 'เตือนแม้ปิดเกม เฉพาะ 3 ตัวที่ใกล้เลเวลคุณ เวลา 9:00-22:00'); },
+};
+ACTS.bnt = () => { S.wbn = S.wbn ? 0 : 1; save(); BNT.tell(); reop(); if (S.wbn) setTimeout(() => { if (!ArunaApp.mayTell()) UI.toast('เครื่องยังปิดการแจ้งเตือนของเกมนี้อยู่ เปิดได้ในตั้งค่าแอปของเครื่อง', '#ffb0a0'); }, 6000); };
+setInterval(() => { try { BNT.tell(); } catch (e) { console.error(e); } }, 20000);
+// ---- the saves live on this device only: a word now and then to somebody who never keeps a copy
+const BKR = {
+  DAY: 864e5, day: 7,
+  /** is it time? A week without a copy, asked at most every third day */
+  due(now = Date.now()) { if (!S || G.title || G.trial || S.lv < 15 || S.bkr === 0) return false; let f = lsGet('aruna_baks'); if (!f) { lsSet('aruna_baks', f = now); return false; } return now - Math.max(f, lsGet('aruna_bakt') || 0) > this.day * this.DAY && now - (lsGet('aruna_bakn') || 0) > 3 * this.DAY; },
+  tick() { if (!this.due() || UI.win || G.Z?.D.mode || document.hidden || P?.combat > 0 && !S.auto.on) return; lsSet('aruna_bakn', Date.now()); const t = lsGet('aruna_bakt'); ANN.add({ c: 'world', i: 'chest', h: 'สำรองเซฟไว้ไหม', t: t ? `ครั้งล่าสุด ${Math.floor((Date.now() - t) / this.DAY)} วันก่อน` : 'เซฟอยู่ในเครื่องนี้ที่เดียว', a: 'bako', b: 'บันทึกไฟล์' }); },
+};
+setInterval(() => { try { BKR.tick(); } catch (e) { console.error(e); } }, 60000);
+Object.assign(window, { BGR, BNT, BKR });

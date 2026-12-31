@@ -18,3 +18,4 @@
 
 .gnone{display:grid;gap:8px;justify-items:start;border-color:#ffb05a}.gnone b{font-size:17px}.gnone p{margin:0}
 .gbs{display:grid;gap:8px;justify-items:start}.gbs p{margin:0}.gbs .gbar{width:100%}.gbh{display:flex;gap:10px;align-items:center}.gbh small{display:block}.gbs .no{color:#ffb0a0}
+.gbr{list-style:none;margin:0;padding:0;display:grid;gap:3px}.gbr li{display:grid;grid-template-columns:28px 1fr auto;gap:8px;padding:5px 8px;background:rgba(255,255,255,.05)}.gbr li.me{background:rgba(255,184,72,.2)}.gbr span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gbr em{font-style:normal}

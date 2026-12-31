@@ -21,10 +21,21 @@ const PACE = {
   },
   /** automatic: one step lower (60, 30; 90, 45, 30; 120: 60, 40, 30) when a quarter of the frames of three seconds come late, back up after a while; each failure waits longer */
   watch(ms) {
+    this.frame(ms);
     if (document.hidden || G.fast) return; this.n++; if (ms > this.goal() * 1.45) this.late++; this.sum = (this.sum || 0) + ms; if (this.sum < 3000) return; const bad = this.late / this.n; this.sum = this.n = this.late = 0; if (this.want()) return;
     if (bad > .25) { this.good = 0; if (++this.bad >= 2 && !this.low()) { this.st++; this.bad = 0; this.wait = Math.min(240, this.wait * 2); } }
     else { this.bad = 0; if (this.st > 1) { if (bad < .05) { this.good += 3; if (this.good >= this.wait) { this.st--; this.good = 0; this.bad = 1; } } else this.good = 0; } else if (bad < .05 && this.wait > 25) this.wait -= 1; }
   }, bad: 0, seen: 0,
+  // ---- the smoothness check: half a minute of real play, told in numbers the player can pass on
+  rec: null, t0: 0,
+  mark(k) { const n = performance.now(), r = this.rec; if (r) r[k] += n - this.t0; this.t0 = n; },
+  frame(ms) { const r = this.rec; if (!r) return; if (ms < 400) r.L.push(ms); const s = Math.round(r.end - performance.now()) / 1000; if (s <= 0) this.report(); },
+  check() { UI.close(); this.res = null; this.rec = { u: 0, r: 0, h: 0, L: [], end: performance.now() + 30000, z: G.Z.D.n }; UI.toast('เริ่มตรวจความลื่น 30 วินาที เล่นตามปกติได้เลย', 'gold'); },
+  report() {
+    const r = this.rec, A = r.L.slice().sort((a, b) => a - b), n = A.length; this.rec = null; if (n < 30) return UI.toast('ตรวจไม่สำเร็จ ลองใหม่โดยไม่สลับไปแอปอื่น', '#ffb0a0'); const at = q => A[Math.min(n - 1, n * q | 0)].toFixed(0), sum = A.reduce((a, b) => a + b, 0), g = this.goal(), late = A.filter(v => v > g * 1.45).length, ppl = G.ents.filter(e => e.hero && !e.vh).length, d = R.cv, ua = /Android [\d.]+; ([^);]+)/.exec(navigator.userAgent)?.[1] || (/iPhone|iPad|Windows|Mac|Linux/.exec(navigator.userAgent) || ['ไม่ทราบ'])[0], cr = /Chrome\/(\d+)/.exec(navigator.userAgent)?.[1];
+    this.res = [['เฟรมต่อวินาที', `${(n / sum * 1000).toFixed(0)} (จอ ${Math.round(1000 / this.per)} Hz เป้า ${Math.round(1000 / g)})`], ['เฟรมที่ช้ากว่าเป้า', `${(late / n * 100).toFixed(1)}%`], ['เวลาต่อเฟรม กลาง / แย่ 5% / แย่สุด', `${at(.5)} / ${at(.95)} / ${at(1)} ms`], ['สะดุดเกิน 100 ms', `${A.filter(v => v > 100).length} ครั้ง`], ['คิด / วาด / เมนู ต่อเฟรม', `${(r.u / n).toFixed(1)} / ${(r.r / n).toFixed(1)} / ${(r.h / n).toFixed(1)} ms`], ['ภาพ', `${d.width}x${d.height} ซูม ${R.z} ลดภาพ ${GFX.lev()} ลดคน ${GFX.cl}`], ['ฉาก', `${r.z} · ${ppl} คน · มอน ${G.ents.filter(e => e.kind === 'mob').length}`], ['เครื่อง', `${ua}${cr ? ' · Chrome ' + cr : ''}`]];
+    this.good_ = late / n < .05 ? 'ลื่นดี' : late / n < .15 ? 'สะดุดบ้าง' : 'ยังกระตุก'; UI.open('perf');
+  },
 };
 // ---- decoded pictures: the browser forgets a decoded sheet after a while and then unpacks it again in the middle of a fight
 const KEEP = {
@@ -61,6 +72,9 @@ const IDLE = {
   // the small map of a new land is made while the picture is still dark
   const e0 = enterZone; enterZone = function () { const r = e0.apply(this, arguments); void G.Z?.mini; return r; };
   const r0 = GFX.row; GFX.row = function () { return r0.call(this).replace('<div class="srw"><span>ความละเอียดภาพ', m => SROW('เฟรมเรต', SEG('optv:fps', [[0, 'อัตโนมัติ'], [30, '30'], [60, '60']], PACE.want()), 'อัตโนมัติ: ลดลงทีละขั้นจนภาพนิ่ง เมื่อเครื่องทำ 60 ไม่ต่อเนื่อง') + m); };
+  const w0 = GFX.row; GFX.row = function () { return w0.call(this) + SROW('ตรวจความลื่น', '<button class="btn" data-a="perf">เริ่มตรวจ</button>', 'เล่นตามปกติ 30 วินาที แล้วดูผลเป็นตัวเลข'); };
+  UI.titles.perf = 'ผลตรวจความลื่น'; UI.w_perf = () => { const L = PACE.res; return L ? `<p>ผล: <b class="gold">${PACE.good_}</b></p>${L.map(([a, b]) => SROW(a, `<b>${esc(b)}</b>`)).join('')}<div class="btns"><button class="btn gold" data-a="perfcp">คัดลอกผล</button><button class="btn" data-a="perf">ตรวจอีกครั้ง</button></div>` : '<p class="dim">ยังไม่ได้ตรวจ</p>'; };
+  ACTS.perf = () => PACE.check(); ACTS.perfcp = async () => { const t = `ตำนานอรุณา ตรวจความลื่น: ${PACE.good_}\n` + PACE.res.map(x => x.join(': ')).join('\n'); let ok = 0; try { await navigator.clipboard.writeText(t); ok = 1; } catch (e) { const a = document.createElement('textarea'); a.value = t; document.body.append(a); a.select(); try { ok = document.execCommand('copy'); } catch (e) { } a.remove(); } UI.toast(ok ? 'คัดลอกแล้ว' : 'คัดลอกไม่ได้ ถ่ายภาพหน้าจอแทน', ok ? 'gold' : '#ffb0a0'); };
   const v0 = ACTS.optv; ACTS.optv = (k, v) => { if (k !== 'fps') return v0(k, v); S.fps = +v; PACE.st = 1; PACE.bad = 0; PACE.wait = 25; save(); reop(); };
 }
 Object.assign(window, { PACE, KEEP, IDLE });
