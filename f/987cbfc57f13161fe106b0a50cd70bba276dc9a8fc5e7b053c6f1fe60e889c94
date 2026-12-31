@@ -1,0 +1,102 @@
+// The world never resets. What stands on each map is written down as plain numbers together with the real time;
+// whoever comes back (next map, next login, another character) gets the same world, moved on by the time that has passed.
+'use strict';
+const WKEY = 'aruna_world_1', MIN_ = 6e4;
+const LIVE = {
+  /** share of a boss's health one AI raider takes per second when nobody watches: nine of them need about ten minutes */
+  PACE: 1 / 5400,
+  d: null, last: 0, busy: 0, asOf: 0, sum: null, keepMaps: 24,
+  get() {
+    if (this.d) return this.d; let d = null; try { d = JSON.parse(localStorage.getItem(WKEY)); } catch (e) { } const ok = o => o && typeof o === 'object' && !Array.isArray(o);
+    d = ok(d) ? d : {}; if (!ok(d.bc)) d.bc = {}; if (!ok(d.fb) || !ok(d.fb.L)) d.fb = { r: 0, L: {} }; if (!ok(d.z)) d.z = {}; d.off = Number.isFinite(d.off) ? d.off : 0;
+    for (const z in d.z) if (!ZONES[z] || !ok(d.z[z]) || !Number.isFinite(d.z[z].t) || !Array.isArray(d.z[z].m)) delete d.z[z]; for (const k in d.fb.L) if (!Array.isArray(d.fb.L[k])) delete d.fb.L[k];
+    return this.d = d;
+  },
+  write() { try { localStorage.setItem(WKEY, JSON.stringify(this.get())); } catch (e) { const Z = this.get().z, L = Object.keys(Z).sort((a, b) => Z[a].t - Z[b].t); for (const z of L.slice(0, L.length >> 1)) delete Z[z]; } },
+  // ---------------- the clock: one game day is seven real minutes, whether anybody plays or not
+  day() { return (((Date.now() / 42e4 + this.get().off) % 1) + 1) % 1; }, setDay(v) { this.get().off = v - Date.now() / 42e4; G.day = v; this.write(); },
+  // ---------------- a boss nobody is watching: heals, is found by AI parties, falls, comes back
+  next: (a = 12, b = 45) => rnd(a, b) * MIN_, hpAt: (o, now = Date.now()) => !o || !(o.hp >= 0) ? 1 : o.f ? Math.max(.002, o.hp - o.f * Math.max(0, now - (o.t ?? now)) / 1000) : Math.min(1, o.hp + Math.max(0, now - (o.t ?? now)) / 6e5),
+  /** moves one record on to `now`; ev(kind, time) hears of every kill and birth; back = milliseconds until it returns, 0 for bosses that do not */
+  adv(o, now, ev, back = 18e5) {
+    if (!Number.isFinite(o.t)) o.t = now; if (now - o.t > 1728e5 && !o.at) { o.t = now - rnd(9e5); o.f = 0; o.ft = 0; if (o.hp >= 0) o.hp = 1; }
+    if (o.at && now - o.at > 1728e5) o.at = now - rnd(9e5);
+    for (let i = 0; i < 900; i++) {
+      if (o.at) { if (o.at > now) return true; const t = o.at; delete o.at; o.hp = 1; o.t = t; o.f = 0; o.ft = t + this.next(); delete o.x; delete o.y; ev('born', t); continue; }
+      if (!(o.hp >= 0)) o.hp = 1;
+      if (o.f) { const end = o.t + o.hp / o.f * 1000; if (end > now) return true; ev('kill', end); if (!back) return false; for (const q of ['hp', 'f', 'ft', 'x', 'y']) delete o[q]; o.t = end; o.at = end + back; continue; }
+      if (typeof SIM !== 'undefined' && S?.sim && SIM.n <= 0) return true; o.ft ||= o.t + this.next(); if (o.ft > now) return true;
+      o.hp = this.hpAt(o, o.ft); o.t = o.ft; o.f = 1 / rnd(420, 780); delete o.ft;
+    } return true;
+  },
+  /** how fast others are killing this boss right now, as a share of its health per second */
+  rate(b) { const men = G.ents.filter(e => e.kind === 'bot' && !e.party && !e.dead && !e.gone && e.tgt === b).length, now = G.t, h = b.hp / b.mhp; if (b.rT && now > b.rT) { const all = Object.values(b.dmg || {}).reduce((a, v) => a + v, 0), mine = all ? (b.dmg[P.id] || 0) / all : 0, v = Math.max(0, (b.rH - h) / (now - b.rT)) * (1 - mine); b.rV = (b.rV || 0) * .8 + v * .2; } b.rT = now; b.rH = h; return men < 2 ? 0 : clamp(Math.max(b.rV || 0, men / 12 / 420), 1 / 1800, 1 / 60); },
+  note(b, o) { const now = this.asOf || Date.now(); o = o || {}; delete o.at; o.hp = Math.round(b.hp / b.mhp * 1e4) / 1e4; o.x = b.x | 0; o.y = b.y | 0; o.t = now; const was = o.f; o.f = this.rate(b); if (was || o.f) { const men = G.ents.filter(e => e.kind === 'bot' && !e.dead && !e.gone && e.tgt === b).length; if (men < 5 && !(b.rA > G.t)) { b.rA = G.t + 12; this.muster(b, 9 - men); o.f ||= was; } } if (o.f) delete o.ft; else { o.ft ||= now + this.next(); if (o.ft < now) { this.muster(b, 8); o.ft = now + this.next(); } } return o; },
+  /** AI players gather around a boss: those on the map first, then others of a fitting level */
+  muster(b, n, close) {
+    if (typeof SIM === 'undefined' || SIM.n <= 0 || G.Z.D.dyn) return; const id = G.zone, ok = e => !e.dead && !e.gone && !e.out && !e.party && !e.duel && !e.pk && !e.red && e.team === 1 && e.lv >= b.lv - 9, go = e => { if (e.gr) SIM.unband(e.gr); e.raid = 1; e.rest = 0; e.ft = e.lt = e.rp = e.path = null; e.tgt = b; if (close) { const s = RAID.spot(b); if (dist(s, P) > 60 || dist(b, P) < 300) { e.x = s.x; e.y = s.y; } } n--; };
+    for (const e of SIM.L.filter(ok).sort((x, y) => dist(x, b) - dist(y, b))) { if (n <= 0) return; go(e); }
+    for (const q of shuffle(SIM.R.filter(q => q.i < SIM.n && q.on && !q.e && !q.mine && !q.dst && q.lv >= b.lv - 8 && q.lv <= b.lv + 14))) { if (n <= 0) return; SIM.setZone(q, id); const e = SIM.spawn(q, RAID.spot(b)); if (e) go(e); }
+  },
+  /** put a recorded boss on the map as it is by now */
+  place(b, o) { if (!b.mil && typeof RAID !== 'undefined') RAID.scale(b); b.hp = Math.max(1, Math.round(b.mhp * this.hpAt(o))); if (o.x && !solidAt(G.Z, o.x, o.y) && Math.hypot(o.x - P.x, o.y - P.y) > 120) { b.x = o.x; b.y = o.y; } if (o.f) { b.rV = o.f; this.muster(b, 9, 1); } },
+  // ---------------- a map
+  snap(id) {
+    const Z = G.Z, D = Z.D, t = this.asOf || Date.now(), r1 = v => Math.round(v * 100) / 100, W = this.get(), left = at => t + (at - G.t) * 1000;
+    const s = { t, own: S.sim?.seed || 0, fs: Z.fsig || '', m: [], e: [], b: [], d: [], c: {}, o: {} };
+    for (const e of G.ents) { if (e.dead || e.gone) continue; if (e.kind === 'mob' && !e.boss) { if (e.ev && e.festW) s.e.push([e.k, e.x | 0, e.y | 0, r1(e.hp / e.mhp), e.lv]); else if (!e.add && D.mobs?.includes(e.k)) s.m.push([e.k, e.x | 0, e.y | 0, r1(e.hp / e.mhp)]); } else if (e.kind === 'bot' && e.rec && !e.party && !e.out && !e.pk && !e.duel) s.b.push([e.rec.i, e.x | 0, e.y | 0, r1(e.hp / e.mhp)]); }
+    if (!petPick()) for (const d of G.drops) if (!d.dead && d.t < 85) s.d.push([d.k, d.v, d.x | 0, d.y | 0, r1(d.t)]);
+    (Z.treasure || []).forEach((c, i) => { if (c.at > G.t) s.c[i] = left(c.at); }); (Z.fobj || []).forEach((o, i) => { if (o.at > G.t && o.at < 1e9) s.o[i] = left(o.at); });
+    W.z[id] = s; const L = Object.keys(W.z); if (L.length > this.keepMaps) delete W.z[L.sort((a, b) => W.z[a].t - W.z[b].t)[0]];
+  },
+  back(id) {
+    const s = this.get().z[id], Z = G.Z, D = Z.D, now = Date.now(), at = t => G.t + (t - now) / 1000; const el = s ? Math.max(0, (now - s.t) / 1000) : 1e9;
+    // things that were opened or picked stay gone until their time
+    (Z.treasure || []).forEach((c, i) => { const t = s?.c?.[i]; if (t > now) { c.p ||= Z.props.filter(p => p.n === 'chest').sort((a, b) => dist(a, c) - dist(b, c))[0]; const j = Z.props.indexOf(c.p); if (j >= 0) { Z.props.splice(j, 1); Z.pgrid = null; } c.at = at(t); } else if (c.at) c.at = -1; });
+    (Z.fobj || []).forEach((o, i) => { const t = s?.fs === Z.fsig && s?.o?.[i]; if (t > now) { if (o.p) FE.hide(o, 1); o.at = at(t); } else if (o.at) o.at = -1; });
+    if (!s) return el; const far = q => Math.hypot(q[1] - P.x, q[2] - P.y) > 60 && !solidAt(Z, q[1], q[2]), stay = Math.exp(-el / 900);
+    if (D.mobs) { // hunted monsters come back one by one, the others are where they were
+      const by = {}; for (const m of s.m) (by[m[0]] ||= []).push(m); for (const k of new Set(D.mobs)) { const Q = by[k] || [], grow = Q.length + Math.floor(el / .7); G.ents.filter(e => e.kind === 'mob' && e.k === k && !e.add && !e.boss).forEach((e, i) => { const q = Q[i]; if (q) { if (rnd() > stay) return; if (far(q)) { e.x = e.hx = q[1]; e.y = e.hy = q[2]; } e.hp = Math.max(1, e.mhp * Math.min(1, q[3] + el / 20)); } else if (i >= grow) e.gone = 1; }); }
+      if (s.fs === Z.fsig && s.fs) { for (const q of s.e || []) { const d = MOBS[q[0]]; if (!d?.ev) continue; const e = mkMob(q[0], q[1], q[2], { lv: q[4], add: 1 }); e.ev = d.ev; e.festW = 1; e.hp = Math.max(1, e.mhp * Math.min(1, q[3] + el / 20)); G.ents.push(e); } if (s.e?.length) Z.evf = Z.fsig; }
+    }
+    if (s.own === (S.sim?.seed || 0) && typeof SIM !== 'undefined' && SIM.n > 0 && el < 240) { // the same AI players at the same places
+      const seen = new Set(); let more = 0; for (const [i, x, y, h] of s.b || []) { const q = SIM.R[i]; if (!q || !q.on || q.mine || q.dst && el > 20) continue; q.dst = null; SIM.trav.delete(q); SIM.setZone(q, id); let e = q.e; if (!e) { e = SIM.spawn(q, { x, y }); more++; } if (!e) continue; seen.add(e); if (!e.vend && !solidAt(Z, x, y)) { e.x = x + rnd(-1, 1) * Math.min(24, el); e.y = y + rnd(-1, 1) * Math.min(24, el); if (solidAt(Z, e.x, e.y)) { e.x = x; e.y = y; } } e.hp = Math.max(1, e.mhp * Math.min(1, h + el / 40)); }
+      for (const e of SIM.L) { if (more <= 0) break; if (seen.has(e) || e.rec.pal) continue; e.gone = 1; e.rec.e = null; if (e.gr) SIM.unband(e.gr); more--; } SIM.L = SIM.L.filter(e => !e.gone);
+      if (el < 85) for (const [k, v, x, y, t] of s.d || []) if (t + el < 88) G.drops.push({ k, v, x, y, x0: x, y0: y, t: t + el });
+    }
+    G.ents = G.ents.filter(e => !e.gone || e === P); return el;
+  },
+  // ---------------- the AI players' lives while nobody watched
+  away(min, most = 20) {
+    if (typeof SIM === 'undefined' || SIM.n <= 0 || !(min > .3)) return; const us = UI.sys, ut = UI.toast, ps = Snd.play; UI.sys = UI.toast = Snd.play = () => 0; SIM.news = [];
+    try {
+      const n = clamp(Math.round(min), 1, most), eff = Math.min(min, 90) + clamp(min - 90, 0, 4320) * .03; SIM.mul = eff / n; for (let r = 0; r < n; r++) for (const q of SIM.R) { if (q.e) continue; SIM.proc(q); if (q.dst) { SIM.setZone(q, q.dst); q.dst = null; SIM.trav.delete(q); } }
+      const w = warS(), c0 = w.chal; for (let i = 0; i < Math.min(40, min / 4.4); i++) { warSim(); w.chal = c0; }
+    } catch (e) { console.error(e); } finally { SIM.mul = 1; UI.sys = us; UI.toast = ut; Snd.play = ps; }
+    SIM.news = SIM.news.slice(-6);
+  },
+  // ---------------- the character: buffs and cooldowns run on, falling in battle means waking up in town
+  packP() { const buffs = (P.buffs || []).filter(b => b.t > 2 && !/^(md_|pkfair)/.test(b.id) && Object.values(b).every(v => v === null || typeof v !== 'function' && (typeof v !== 'object' || v === b.b)) && Object.values(b.b || {}).every(v => typeof v === 'number' || typeof v === 'boolean')), cd = {}; for (const k in P.cds) if (P.cds[k] > 1) cd[k] = Math.round(P.cds[k] * 10) / 10; S.pst = { t: Date.now(), b: buffs, cd, dead: P.dead ? 1 : 0 }; },
+  unpackP() { const o = S.pst; if (!o || !Number.isFinite(o.t)) return; const el = Math.max(0, (Date.now() - o.t) / 1000); for (const b of Array.isArray(o.b) ? o.b : []) if (b && b.id && b.t - el > 1) addBuff(P, { ...b, t: b.t - el }); for (const k in o.cd || {}) if (SKILLS[k] && o.cd[k] > el) P.cds[k] = o.cd[k] - el; },
+  /** a tab left alone for a while: the world is brought up to date, like a reconnect */
+  resume(gap) { if (G.title || !S || !P || gap < 45 || G.Z.D.dyn || G.Z.D.mode || G.halt || P.dead || M) return; this.away(gap / 60, 6); this.sum = { kill: 0 }; this.asOf = this.last; const A = P.tgt; try { enterZone(G.zone, null, { x: P.x, y: P.y }); } finally { this.asOf = 0; } this.report(gap / 60); },
+  report(min) { const s = this.sum; this.sum = null; if (!(min >= 1)) return; const h = Math.floor(min / 60), t = h > 23 ? `${Math.floor(h / 24)} วัน ${h % 24} ชม.` : h ? `${h} ชม. ${Math.floor(min % 60)} นาที` : `${Math.floor(min)} นาที`; UI.sys(`โลกเดินต่อระหว่างที่คุณไม่อยู่ ${t}${s?.kill && min < 2880 ? ` บอสถูกผู้เล่น AI ปราบ ${s.kill} ครั้ง` : ''}`); },
+};
+{
+  const s0 = save; save = function () { if (S && P && !G.title && !G.Z?.D.mode?.noSave) { if (!LIVE.busy) { LIVE.packP(); if (!G.Z.D.dyn && BC.own === S) { BC.note(); LIVE.snap(G.zone); } } LIVE.write(); } s0(); };
+  const u0 = update; update = function (dt) { LIVE.last = Date.now(); u0(dt); if (!G.title && S) G.day = LIVE.day(); };
+  const g0 = title.go; title.go = function () { const now = Date.now(), t = S.pst?.t || S.sim?.t || 0, min = t ? (now - t) / MIN_ : 0; if (S.pst?.dead) S.zone = 'town', S.px = S.py = 0; LIVE.sum = { kill: 0 }; LIVE.busy++; BC.own = null; try { g0.call(this); } finally { LIVE.busy--; } LIVE.unpackP(); refresh(); LIVE.report(min); };
+  // a hidden tab gets no animation frames; a worker's clock keeps the game going, without drawing. The next beat is asked for only when the last one is
+  // finished, and none works longer than 50 ms: on a slow phone the world simply runs slower instead of piling up work for the moment the player returns
+  let w = null, at = 0, owed = null; const next = () => w?.postMessage(0), beat = () => {
+    if (!document.hidden || G.halt || G.title || !S || G.fast) { at = 0; return next(); } const now = performance.now(), d = at ? Math.min(1.5, (now - at) / 1000) : 0; at = now;
+    try { for (let r = d; r > 1e-3 && performance.now() - now < 50; r -= .034) update(Math.min(.034, r)); ALV.n = 0; } catch (e) { ALV.fail(e); } next();
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { LIVE.hid = Date.now(); at = 0; try { if (!w) { w = new Worker(URL.createObjectURL(new Blob(['onmessage=()=>setTimeout(()=>postMessage(0),250)'], { type: 'text/javascript' }))); w.onmessage = beat; w.onerror = () => 0; } next(); } catch (e) { w = null; } return; }
+    w?.terminate(); w = null; if (!LIVE.last || owed) return; const last = LIVE.last, gap = (Date.now() - last) / 1000; if (gap < 45) return;
+    // the picture and the buttons come back first, then the world catches up
+    owed = 1; requestAnimationFrame(() => setTimeout(() => { owed = null; LIVE.last = last; try { LIVE.resume(gap); } catch (e) { ALV.fail(e); console.error(e); } }, 30));
+  });
+}
+Object.assign(window, { LIVE });

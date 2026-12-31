@@ -1,0 +1,106 @@
+// Monsters march on the town: every two hours for twenty minutes, or as a drill at any time. Hold two gates and the crystal through eight waves,
+// with AI players at your side and towers built on the round pads. The real one leaves its mark on the shops.
+'use strict';
+for (const [n, w, h, ax, ay] of [['tw_bow', 48, 70, 24, 62], ['tw_ice', 48, 70, 24, 62], ['tw_drum', 48, 70, 24, 62], ['tw_spike', 58, 36, 29, 31]]) META.monsters['gw_' + n] = { w, h, ax, ay };
+const TWR = {
+  bow: { n: 'หอหน้าไม้', c: 40, r: 250, cd: 1.1, d: 'ยิงมอนตัวใกล้สุด แรงและไกล' }, ice: { n: 'หอน้ำแข็ง', c: 50, r: 200, cd: 2.4, d: 'ระเบิดเย็นเป็นวง ทำให้เดินช้า' },
+  drum: { n: 'กลองธงศึก', c: 60, r: 190, cd: 2, d: 'พวกเราใกล้ ๆ ตีแรงขึ้นและฟื้น HP' }, spike: { n: 'รั้วหนาม', c: 30, r: 120, cd: .8, d: 'มอนรอบรั้วเดินช้าและเจ็บต่อเนื่อง' },
+};
+const INVW = 8, INVH = 120, INVO = 20;
+/** shop prices follow the last battle for a while */
+const invFx = () => { const f = S?.inv?.fx; return f && f.t > Date.now() ? f.k : 0; }, shopMul = () => { const f = invFx(); return f > 0 ? .9 : f < 0 ? 1.2 : 1; };
+for (const k of ['hp1', 'hp2', 'hp3', 'hp4', 'mp1', 'mp2', 'mp3', 'mp4', 'elixir', 'scroll', 'ore', 'crystal', 'optstone', 'awaken', 'runedust', 'resetscroll']) if (GOODS[k]?.p) { const p = GOODS[k].p; Object.defineProperty(GOODS[k], 'p', { get: () => Math.max(1, Math.round(p * shopMul())), enumerable: true, configurable: true }); }
+LAYOUTS.inv = function (K) {
+  const { W, H, disc, way } = K, cx = W >> 1; K.fill(K.base); K.patch(K.alt, .5, 7); K.each((x, y) => { if (Math.min(x, y, W - 1 - x, H - 1 - y) < 3) K.block(x, y); });
+  for (const x of [15, W - 16]) { way([[x, 5], [x, 27], [cx, 37]], 2.2); disc(x, 6, 5, 3, K.road, 1); } way([[15, 21], [W - 16, 21]], 1.3); disc(cx, 36, 9, 5, K.road, 1); for (const p of INV.pads(W)) disc(p[0], p[1], 1.9, 1.7, K.alt, 1, 0);
+  for (let i = 0; i < 46; i++) { const x = K.ri(5, W - 6), y = K.ri(5, H - 6); if (!K.Z.keep[K.ix(x, y)] && Math.abs(y - 25) > 3 && y < 40) K.prop(K.pk(i % 3 ? K.P.small : K.P.tree), x, y); } K.dyn([cx, 33], [15, 5], []); K.Z.boss = { x: mid(cx), y: mid(36) }; K.noScatter = 1;
+};
+const INV = {
+  /** AI players who hold the gates with you */
+  band(n, lv) { const N = shuffle(BOT_NAMES), Z = G.Z, C = Object.keys(CLASSES); for (let i = 0; i < n; i++) { const l = clamp(lv + ri(-1, 4), 5, MAXLV), b = mkBot(Z.start.x + rnd(-50, 50), Z.start.y + rnd(-50, 50), l, { name: N[i], cls: i ? pick(C) : 'paladin', guild: '', job: jobFor(l) }); if (solidAt(Z, b.x, b.y)) { b.x = Z.start.x; b.y = Z.start.y; } b.raid = 1; b.hire = 1; G.ents.push(b); } preload(G.ents.filter(e => e.hire).map(heroKey)); },
+  pads: W => [[11, 21], [19, 21], [W - 20, 21], [W - 12, 21], [15, 30], [W - 16, 30], [(W >> 1) - 6, 36], [(W >> 1) + 6, 36]],
+  s() { const s = S.inv ||= {}; s.win ||= 0; s.lose ||= 0; if (s.dk !== dayKey()) { s.dk = dayKey(); s.n = 0; } return s; },
+  min: () => { const d = new Date(); return Math.floor(d.getTime() / 6e4) - d.getTimezoneOffset(); }, slot() { return Math.floor(this.min() / INVH); }, open() { return this.min() % INVH < INVO; }, left() { const m = this.min() % INVH, d = new Date(); return ((m < INVO ? INVO : INVH) - m) * 60 - d.getSeconds(); },
+  /** once a second in the open world: announce, and settle a battle nobody joined */
+  watch() {
+    const s = this.s(), n = this.slot(), o = this.open(); if (S.lv < 10) return; if (s.slot === undefined) { s.slot = o ? n : n; s.res = 1; if (o) { s.res = 0; } }
+    if (o && s.slot !== n) { s.slot = n; s.res = 0; s.told = 0; } if (o && !s.res && !s.told && !M && !G.halt) { s.told = 1; ANN.add({ c: 'lost', i: 'ui_inv', h: 'มอนบุกนครอรุณา!', t: 'ช่วยกันป้องกันเมืองก่อนหมดเวลา', a: 'open:inv', b: 'ไปป้องกัน' }); UI.sys('⚔ กองทัพมอนกำลังบุกนครอรุณา เข้าร่วมได้ที่เมนูป้องกันเมือง ภายใน 20 นาที'); Snd.play('boss'); }
+    if (!o && !s.res) { s.res = 1; if (M?.k === 'inv' && M.real) return; this.settle(rnd() < .65, 0); }
+  },
+  settle(win, me) { const s = this.s(); s.res = 1; s.fx = win ? { k: 1, t: Date.now() + 36e5 } : { k: -1, t: Date.now() + 18e5 }; const t = win ? 'ร้านค้าลดราคา 10% นาน 1 ชั่วโมง' : 'ร้านค้าขึ้นราคา 20% นาน 30 นาที'; UI.sys(`⚔ ${me ? S.name + ' และเหล่านักผจญภัย' : 'ทหารเมือง'}${win ? 'ป้องกันนครอรุณาสำเร็จ' : 'ป้องกันเมืองไม่สำเร็จ'} ${t}`); if (!me) ANN.add({ c: win ? 'world' : 'lost', i: 'ui_inv', h: win ? 'ทหารป้องกันเมืองไว้ได้' : 'เมืองถูกปล้น', t }); UI.dirty = 1; },
+  start(real) { if (modeBusy()) return; if (S.lv < 10) return UI.toast('ต้อง Lv.10 ขึ้นไป', '#ff9aa8'); const s = this.s(); if (real && (!this.open() || s.res)) return UI.toast('ตอนนี้มอนยังไม่บุก ลองซ้อมก่อนได้', '#ff9aa8'); if (real) s.res = 1; M = { k: 'inv', real, n: real ? 'มอนบุกเมือง' : 'ซ้อมป้องกันเมือง', ph: 'count', cd: 3.9, t: 720, wv: 0, br: 6, wood: 90, tw: [], men: [], again: 'inv' }; enterRoom({ key: 'inv', n: M.n, lv: `${INVW} ระลอก`, lvl: [S.lv, S.lv], theme: 'meadow', lay: 'inv', plain: 1, w: 52, h: 43, noDrop: 1, solo: 1 }, this); },
+  enter(Z) {
+    const W = Z.W, wy = 25, V = (n, x, y, o = 0) => G.vfx.push({ n, x: mid(x), y: mid(y) + 14 + o, t: 0, m: META.vfx[n], sc: 1, perm: 1 }); IMG.v_gw_wall; IMG.v_gw_tower; const gx = [15, W - 16]; M.wy = mid(wy);
+    for (let x = 3; x < W - 3; x++) { if (gx.some(g => Math.abs(g - x) < 2)) { Z.solid[wy * W + x] = 0; continue; } Z.solid[wy * W + x] = 1; V('gw_wall', x, wy); } for (const g of gx) for (const d of [-2, 2]) V('gw_tower', g + d, wy, 3); Z.flow?.clear?.();
+    if (Z.mini) { const g = Z.mini.getContext('2d'), s = Z.miniScale || 4; g.fillStyle = '#e4dcf4'; g.fillRect(3 * s, wy * s, (W - 6) * s, s); g.fillStyle = '#e8a040'; for (const x of gx) g.fillRect((x - 1) * s, wy * s, 3 * s, s); }
+    M.gates = gx.map((x, i) => gwObj('gate', i ? 'ประตูขวา' : 'ประตูซ้าย', mid(x), mid(wy) + 14, 1, 320, 46, 84)); M.cry = gwObj('crystal', 'ผลึกหัวใจเมือง', mid(W >> 1), mid(36), 1, 480, 22, 84); for (const e of [...M.gates, M.cry]) e.inv = 1e9; M.sp = gx.map(x => ({ x: mid(x), y: mid(6) })); safeArt();
+    M.pads = this.pads(W).map(([x, y]) => { const p = { x: mid(x), y: mid(y) }; G.vfx.push({ n: 'md_safe', x: p.x, y: p.y, t: 0, m: META.vfx.md_safe, sc: .45, perm: 1, floor: 1, pad: p }); return p; });
+    this.band(9, S.lv); M.men = G.ents.filter(e => e.hero); M.men.filter(e => e !== P).forEach((b, i) => { b.name += ''; b.pt_ = i % 9 < 8 ? i % 2 : 2; const g = M.gates[b.pt_] || M.cry; b.post = { x: g.x + (i % 4 - 1.5) * 34, y: g.y + (b.pt_ === 2 ? 50 : 60) }; }); for (const e of M.men) e.ks = e.sco = 0; UI.toast('ยืนบนวงกลมแล้วกดปุ่มเพื่อสร้างป้อม ไม้ได้จากการล้มมอน', '#ffe9a8');
+  },
+  wave() {
+    const n = ++M.wv, L = mobsNear(S.lv, 5), c = 12 + n * 3, sum = M.gates[0].hp + M.gates[1].hp + M.cry.hp, lost = (M.sum ?? sum) - sum, H_ = M.H = clamp((M.H || (.45 + S.lv / 65) * (M.real ? 1.15 : 1)) * (n < 3 ? 1 : lost < 8 ? 1.4 : lost < 40 ? 1.15 : lost < 90 ? 1 : .75) * (n < INVW ? 1 : .75), .4, 9); M.sum = sum; M.std ||= mkMob(L[0], 0, 0, { lv: S.lv }).mhp; bigText(`ระลอก ${n}/${INVW}`, n === INVW ? 'แม่ทัพมอนมาแล้ว!' : n === 4 ? 'หัวหน้ากองบุกประตู' : ''); Snd.play(n === INVW ? 'boss' : 'quest'); M.q = [];
+    for (let i = 0; i < c; i++) M.q.push({ k: pick(L), t: i * .55, hp: H_ * (2 + n * .8), atk: .9 + n * .07, ln: i % 2 }); if (n === 4) for (const ln of [0, 1]) M.q.push({ k: pick(L), t: 3, hp: 16 * H_, atk: 1.5, ln, cap: 1, name: 'หัวหน้ากองบุก' });
+    if (n === INVW) { const W_ = WB_LIST.slice().sort((a, b) => Math.abs(MOBS[a].lv - S.lv) - Math.abs(MOBS[b].lv - S.lv)); M.q.push({ k: W_[ri(0, 2)], t: 4, hp: 3 * H_, atk: 1.2, ln: ri(0, 1), boss: 1 }); }
+  },
+  spawn(q) { const p = M.sp[q.ln], m = mkMob(q.k, p.x + rnd(-70, 70), p.y + rnd(-20, 40), { lv: S.lv, boss: q.boss, name: q.name }); if (!q.boss) m.boss = 0; tough(m, q.hp, q.atk); if (q.cap) m.r *= 1.2; m.add = 1; m.iv = { ln: q.ln, sg: !q.boss && rnd() < .65, sd: q.boss ? 4 : q.cap ? 4 : 1.3 }; m.sight = 90; if (solidAt(G.Z, m.x, m.y)) { m.x = p.x; m.y = p.y; } m.spd = clamp(m.spd * 1.25, 62, 92); m.xp = Math.round(m.xp * .5); m.jx = Math.round(m.jx * .5); IMG['m_' + m.d.sheet]; G.ents.push(m); fx('poof', m.x, m.y); if (q.boss) { UI.boss = m; M.b = m; } },
+  /** monsters go for their gate, then the crystal, and only turn on heroes who stand in the way */
+  mob(m, dt, m0) {
+    const v = m.iv; if (v.sg) { m.tgt = null; for (const k of ['stun', 'freeze', 'stone', 'sleep']) delete m.st[k]; m.kx *= .3; m.ky *= .3; m.lock = Math.min(m.lock, .1); } if (m.lock > 0 || m.casting) return m0(m, dt); const g = M.gates[v.ln], out = !g.dead && m.y < g.y, t = m.tgt; if (!t || t.dead || v.t < G.t || out !== (t.y < g.y) && !g.dead || dist(m, t) > (m.boss ? 240 : 130)) { if (t) { m.tgt = null; v.no = G.t + 3; } } else return m0(m, dt);
+    if (!v.sg && !(v.no > G.t)) { const h = nearestMob(m, e => e.hero && (g.dead || e.y < g.y === out), m.boss ? 170 : 70); if (h) { m.tgt = h; v.t = G.t + (m.boss ? 9 : 5); return m0(m, dt); } }
+    const o = out ? g : M.cry, R_ = m.r + (out ? 34 : 26) + (m.d.rng ? 90 : 0); if (!canMove(m) && !canAct(m)) return; const p = out ? { x: g.x + (m.id % 5 - 2) * 16, y: g.y - 24 } : { x: o.x + (m.id % 5 - 2) * 16, y: o.y + (m.id % 2 ? 22 : -22) };
+    if (dist(m, p) > R_) return goTo(m, p, R_ - 8, dt, moveSpeed(m)); face(m, o); if ((m.cd -= dt) > 0) return; m.cd = 1.5; setAnim(m, 'attack', .5); after(.3, () => { if (m.dead || o.dead || M?.k !== 'inv' || M.ph !== 'fight') return; o.hp -= v.sd * (1 + M.wv * .05); o.flash = .12; fx('claw', p.x, p.y - 20); if (o.hp <= 0) this.fall(o); });
+  },
+  fall(o) { if (o.dead) return; o.dead = 1; o.hp = 0; o.dt = 0; setAnim(o, 'die'); fx('boom', o.x, o.y - 20); G.shake = 7; Snd.play('boom', 2); if (o === M.cry) return; bigText(o.name + 'แตก!', 'ใช้ไม้ซ่อมได้ ยืนใกล้ประตู'); },
+  /** towers and their marks */
+  build(p, k) { const T = p.tw, c = this.cost(p, k); if (!c || M.wood < c) return false; M.wood -= c; Snd.play('item'); fx('buff', p.x, p.y); if (T) { T.lv++; T.o.name = `${TWR[T.k].n} ${T.lv}`; return true; } const o = gwObj('tw_' + k, TWR[k].n + ' 1', p.x, p.y, 1, 100, 14, k === 'spike' ? 30 : 60); o.inv = 1e9; o.twr = 1; p.tw = { k, lv: 1, o, t: 0, x: p.x, y: p.y }; M.tw.push(p.tw); return true; },
+  cost(p, k) { return p.tw ? p.tw.lv < 3 ? TWR[p.tw.k].c * (p.tw.lv + 1) : 0 : TWR[k]?.c; },
+  repair(g) { if (M.wood < 25 || !g.dead && g.hp >= g.mhp) return false; M.wood -= 25; if (g.dead) { g.dead = false; g.gone = false; g.hp = 0; if (!G.ents.includes(g)) G.ents.push(g); } g.hp = Math.min(g.mhp, g.hp + g.mhp * .4); fx('buff', g.x, g.y); Snd.play('item'); return true; },
+  tower(T, dt) {
+    const D = TWR[T.k]; if ((T.t -= dt) > 0) return; const L = foesLeft().filter(m => dist(m, T) < D.r); if (T.k !== 'drum' && !L.length) { T.t = .25; return; } T.t = D.cd; const q = (m, f) => { const v = Math.max(1, Math.round(M.std * f * (.7 + T.lv * .5) * (m.boss ? 5 : 1))); if (m.dead) return; m.hp -= v; m.flash = .1; num(m.x, m.y - m.h, v, 0); if (m.hp <= 0) kill(m, T.o); };
+    if (T.k === 'bow') { const m = L.sort((a, b) => dist(a, T) - dist(b, T))[0]; T.o.flip = m.x < T.x; setAnim(T.o, 'attack', .4); mobShot({ x: T.x, y: T.y - 14, r: 8, id: T.o.id }, m, 'arrow2', 420, e => q(e, .16)); }
+    if (T.k === 'ice') { const m = pick(L); fx('s_frostnova', m.x, m.y, { sc: .8 }); for (const e of L) if (dist(e, m) < 85) { q(e, .06); addBuff(e, { id: 'ivs', t: 2.6, b: { spdp: -30 - T.lv * 8 } }); } }
+    if (T.k === 'spike') for (const e of L) { q(e, .025); addBuff(e, { id: 'ivs', t: 1.1, b: { spdp: -30 - T.lv * 6 } }); }
+    if (T.k === 'drum') for (const e of M.men) if (!e.dead && dist(e, T) < D.r) { addBuff(e, { id: 'md_drum', t: 3, b: { atkp: 8 + T.lv * 6, matkp: 8 + T.lv * 6 } }); heal(e, e.mhp * .015 * T.lv, 1); }
+  },
+  step(dt) {
+    for (const o of [...M.gates, M.cry]) if (!o.dead) { o.st = {}; o.kx = o.ky = 0; const u = o.hp / o.mhp; o.anim = u > .66 ? 'idle' : u > .33 ? 'walk' : 'attack'; if (o.anim === 'attack') o.at %= .6; }
+    if (hold(dt)) return; M.t -= dt; for (const e of M.men) if (e.dead && (e.rev -= dt) <= 0) { rise(e, .8); e.x = G.Z.start.x + rnd(-30, 30); e.y = G.Z.start.y + rnd(-10, 20); if (e === P) R.snap = 1; }
+    if (M.cry.dead) return this.end(false); const F = foesLeft(); if (M.q?.length) { for (const q of M.q) q.t -= dt; while (M.q.length && F.length < 40) { const i = M.q.findIndex(q => q.t <= 0); if (i < 0) break; this.spawn(M.q.splice(i, 1)[0]); } } else if (M.wv >= INVW) { if (!F.length) return this.end(true); } else { if (!F.length) M.br = Math.min(M.br, 8); if ((M.br -= dt) <= 0) { M.br = 24; this.wave(); } }
+    if (M.t <= 0) return this.end(false); for (const T of M.tw) this.tower(T, dt); M.pad = P.dead ? null : M.pads.find(p => dist(p, P) < 52) || M.gates.find(g => dist(g, P) < 80 && (g.dead || g.hp < g.mhp * .95)) || null; if ((M.hl = (M.hl || 0) - dt) < 0) { M.hl = 6; if (!F.some(m => m.y > M.wy)) M.cry.hp = Math.min(M.cry.mhp, M.cry.hp + 2); }
+    const pc = o => o.dead ? 'แตก' : Math.ceil(o.hp / o.mhp * 100) + '%'; M.live = { mh_t: clockS(M.t), mh_o: P.dead ? `ฟื้นใน ${Math.ceil(P.rev)}` : !F.length && !M.q?.length ? `ระลอกต่อไปใน ${Math.ceil(M.br)}` : `ระลอก ${M.wv}/${INVW} · เหลือ ${F.length + (M.q?.length || 0)}`, iv_c: pc(M.cry), iv_l: pc(M.gates[0]), iv_r: pc(M.gates[1]), iv_w: M.wood };
+  },
+  kill(m, s) { M.wood += m.boss ? 60 : m.iv?.sd > 3 ? 25 : 3; const h = s?.owner || s; if (h?.hero) h.ks++; }, death(e) { e.rev = e === P ? 6 : 10; },
+  hud() {
+    if (M.ph === 'end') return hudBase(); const p = M.pad; let b = ''; if (p?.gwo) b = `<button data-a="ivb:fix" ${M.wood < 25 ? 'disabled' : ''}><b>ซ่อม${p.name}</b><small>25 ไม้</small></button>`; else if (p) { const T = p.tw; b = T ? T.lv < 3 ? `<button data-a="ivb:up" ${M.wood < this.cost(p) ? 'disabled' : ''}><b>อัปเกรด${TWR[T.k].n} ขั้น ${T.lv + 1}</b><small>${this.cost(p)} ไม้</small></button>` : `<button disabled><b>${TWR[T.k].n}ขั้นสูงสุดแล้ว</b></button>` : Object.entries(TWR).map(([k, t]) => `<button data-a="ivb:${k}" title="${t.d}" ${M.wood < t.c ? 'disabled' : ''}><b>${t.n}</b><small>${t.c} ไม้</small></button>`).join(''); }
+    return hudBase(`<div class="ivs"><span>ผลึก <b id="iv_c"></b></span><span>ซ้าย <b id="iv_l"></b></span><span>ขวา <b id="iv_r"></b></span><span>ไม้ <b id="iv_w"></b></span></div>${b ? `<div class="ivb">${b}</div>` : ''}`);
+  },
+  /** auto battle also builds: walk to a pad or a broken gate when it is quiet there */
+  auto(dt) {
+    if (P.dead) return true; if (P.casting || P.lock > 0) return false; const g = M.gates.find(g => g.hp < g.mhp * .4 && M.wood >= 25), F = foesLeft(); let p = g; if (!p) { const plan = ['bow', 'bow', 'bow', 'ice', 'drum', 'bow', 'ice', 'drum'], ord = [1, 2, 0, 4, 5, 3, 6, 7], i = ord.findIndex(i => !M.pads[i].tw); if (i >= 0) { p = M.pads[ord[i]]; p.want = plan[i]; } else p = M.pads.filter(q => q.tw.lv < 3).sort((a, b) => a.tw.lv - b.tw.lv)[0]; if (p && M.wood < this.cost(p, p.want)) p = null; }
+    if (p && !F.some(m => dist(m, P) < 90)) { if (goTo(P, p.gwo ? { x: p.x, y: p.y + 30 } : p, 44, dt)) { p.gwo ? this.repair(p) : this.build(p, p.want); P.path = null; } return true; }
+    const near = F.filter(m => m.y > M.wy - 230); if (!near.length) { const h = { x: M.gates[0].x + 60, y: M.wy + 70 }; if (dist(P, h) > 60) goTo(P, h, 40, dt); else if (P.anim !== 'idle') setAnim(P, 'idle'); return true; } if (!P.tgt || P.tgt.dead || !P.tgt.iv || P.tgt.y < M.wy - 260) P.tgt = near.sort((a, b) => dist(a, P) - dist(b, P))[0]; P.tt = G.t + 60; return false;
+  },
+  end(win) {
+    const s = this.s(), c = win ? M.cry.hp / M.cry.mhp : 0, q = (win ? 1 + c * .6 : .1 + M.wv * .06), full = M.real || s.n < 3, k = (M.real ? 1.5 : 1) * (full ? 1 : .25) * q, R_ = [...M.men].sort((a, b) => b.sco - a.sco), i = R_.indexOf(P), tot = R_.reduce((a, e) => a + e.sco, 0) || 1; s.n++; if (win) { M.win_ = 1; if (M.real) s.win++; } else if (M.real) s.lose++; if (M.real) this.settle(win, 1);
+    UI.boss = null; const L = grant({ gold: goldU(S.lv) * 12 * k, xp: xpU(S.lv) * 9 * k, jx: xpU(S.lv) * 9 * k, it: win && full ? { ore: M.real ? 8 : 4, crystal: 1, [c > .7 ? 'chest3' : 'chest2']: 1, mapbit: 1, ...(M.real ? { lgcore: S.lv >= 20 ? 1 : 0, dia: 4 } : {}) } : {} }); endMode(win ? 'ป้องกันเมืองสำเร็จ!' : 'เมืองแตก', win, R_.map((e, j) => ({ me: e === P, a: j + 1, n: e === P ? S.name : e.name, h: heroKey(e), s: `${jobName(e)} · ล้ม ${e.ks}`, v: fmt(Math.round(e.sco)), p: e.sco / tot, tag: j ? '' : 'MVP' })), L, `${win ? `ผลึกเหลือ ${Math.ceil(c * 100)}%` : `ยันได้ถึงระลอก ${M.wv}/${INVW}`}${M.real ? win ? ' · ร้านค้าลดราคา 10% นาน 1 ชั่วโมง' : ' · ร้านค้าขึ้นราคา 20% นาน 30 นาที' : full ? '' : ' · ซ้อมครบ 3 ครั้งแล้ว วันนี้ได้รางวัลน้อยลง'}`);
+  },
+};
+{
+  const m0 = mobAI; mobAI = function (m, dt) { return m.iv && M?.k === 'inv' ? M.ph === 'fight' ? INV.mob(m, dt, m0) : 0 : m0(m, dt); };
+  const b0 = botAI; botAI = function (e, dt) { if (M?.k !== 'inv' || !e.post || e.lock > 0 || e.casting || danger(e)) return b0(e, dt); if (e.tgt && (e.tgt.dead || !e.tgt.iv || e.tgt.y < M.wy - 230 && dist(e, e.tgt) > 90)) e.tgt = null; if (!e.tgt && !((e.think -= dt) > 0)) { e.think = .5; let b = null, v = 700; for (const m of G.ents) if (m.iv && !m.dead && m.y > M.wy - 210) { const d = dist(m, e) + (m.iv.ln === e.pt_ || m.y > M.wy ? 0 : 260); if (d < v) { v = d; b = m; } } e.tgt = b; } if (e.tgt) return fight(e, e.tgt, dt); if (goTo(e, e.post, 26, dt) && e.anim !== 'idle') setAnim(e, 'idle'); };
+  const h0 = hurt; hurt = function (src, t, o) { const v = h0(src, t, o); if (v > 0 && M?.k === 'inv' && t.iv) { const s = src?.owner || src; if (s?.hero) s.sco = (s.sco || 0) + Math.min(v, t.mhp) / (t.boss ? 4 : 1); } return v; };
+  const a0 = modeAuto; modeAuto = function (dt) { return M?.k === 'inv' ? M.moving || M.leaving || M.ph !== 'fight' ? true : INV.auto(dt) : a0(dt); };
+  const l0 = modeLeave; modeLeave = function () { if (M?.k !== 'inv') return l0(); if (M.ph === 'end') return leaveMode(); if (!(M.ask > performance.now())) { M.ask = performance.now() + 4000; return UI.toast('แตะออกอีกครั้งเพื่อทิ้งการป้องกัน', '#ffd9a0'); } INV.end(false); };
+  const t0 = tickHalf; tickHalf = function (e) { t0(e); if (e === P && !G.title && !G.trial && SIM.s === S && (INV.k_ = !INV.k_)) INV.watch(); };
+  const c0 = UI.hud; UI.hud = function () { c0.call(this); const e = $('#n_inv'); if (e && S && !G.title) { const s = S.inv, v = !(S.lv >= 10 && INV.open() && s && !s.res); if (e.hidden !== v) e.hidden = v; } };
+  const s0 = UI.w_shop; UI.w_shop = function () { const f = invFx(), h = s0.call(this); return f ? `<p style="color:${f > 0 ? '#8fe8a8' : '#ff9aa8'}">${f > 0 ? 'เมืองปลอดภัย ลดราคา 10%' : 'เมืองเพิ่งถูกปล้น ราคาแพงขึ้น 20%'} อีก ${Math.ceil((S.inv.fx.t - Date.now()) / 6e4)} นาที</p>` + h : h; };
+}
+ACTS.ivb = k => { if (M?.k !== 'inv' || M.ph !== 'fight' || !M.pad) return; const p = M.pad; if (!(k === 'fix' ? INV.repair(p) : INV.build(p, k))) UI.toast('ไม้ไม่พอ', '#ff9aa8'); };
+ACTS.inv = k => INV.start(k === 'real');
+UI.titles.inv = 'ป้องกันเมือง'; UI.live.inv = 1;
+UI.w_inv = function () {
+  const s = INV.s(), o = INV.open() && !s.res, f = invFx(), L = INV.left(); return `<div class="ivh${o ? ' on' : ''}"><b>${o ? 'มอนกำลังบุกเมือง!' : INV.open() ? 'ศึกรอบนี้จบแล้ว' : 'เมืองสงบอยู่'}</b><span>${o ? 'เข้าร่วมได้อีก' : INV.open() ? 'รอบนี้ปิดใน' : 'บุกครั้งต่อไปใน'} ${clockS(L)}</span></div><p>ป้องกันประตูสองบานและผลึกหัวใจเมือง ${INVW} ระลอก ร่วมกับผู้เล่น AI 9 คน ยืนบนวงกลมเพื่อสร้างป้อม ยืนใกล้ประตูเพื่อซ่อม ไม้ได้จากการล้มมอน</p>
+  <div class="btns"><button class="btn gold xl" data-a="inv:real" ${o && S.lv >= 10 ? '' : 'disabled'}>ไปป้องกันเมือง</button><button class="btn xl" data-a="inv:try" ${S.lv >= 10 ? '' : 'disabled'}>ซ้อมป้องกัน (รางวัลเต็ม ${Math.max(0, 3 - s.n)}/3)</button></div>
+  <h4>ผลต่อเมือง</h4><p>${f > 0 ? '<b style="color:#8fe8a8">ร้านค้าลดราคา 10%</b>' : f < 0 ? '<b style="color:#ff9aa8">ร้านค้าขึ้นราคา 20%</b>' : 'ราคาร้านค้าปกติ'}${f ? ` อีก ${Math.ceil((s.fx.t - Date.now()) / 6e4)} นาที` : ''}<br><small>ชนะ: ลดราคา 10% นาน 1 ชั่วโมง · แพ้: ขึ้นราคา 20% นาน 30 นาที · ถ้าไม่ไป ทหาร AI จะสู้แทน</small></p><h4>ป้อม</h4><div class="ivt">${Object.entries(TWR).map(([k, t]) => `<div><canvas width="58" height="70" data-tw="${k}"></canvas><b>${t.n}</b><small>${t.d} · ${t.c} ไม้</small></div>`).join('')}</div><p class="dim">ป้องกันสำเร็จ ${s.win} ครั้ง เสียเมือง ${s.lose} ครั้ง · บุกทุก 2 ชั่วโมงตามเวลาจริง ครั้งละ 20 นาที${S.lv < 10 ? ' · ต้อง Lv.10 ขึ้นไป' : ''}</p>`;
+};
+{ const o0 = UI.open; UI.open = function (w, k) { const r = o0.call(this, w, k); if (w === 'inv') setTimeout(INV.paint, 30); return r; }; INV.paint = (n = 0) => { let bad = 0; for (const c of document.querySelectorAll('canvas[data-tw]')) { const m = META.monsters['gw_tw_' + c.dataset.tw], im = IMG['m_gw_tw_' + c.dataset.tw]; if (!im.ok) { bad = 1; continue; } const g = c.getContext('2d'); g.clearRect(0, 0, 58, 70); g.drawImage(im, 0, 0, m.w * (m.k || 1), m.h * (m.k || 1), 29 - m.w / 2, 70 - m.h, m.w, m.h); } if (bad && n < 20) setTimeout(() => INV.paint(n + 1), 150); }; }

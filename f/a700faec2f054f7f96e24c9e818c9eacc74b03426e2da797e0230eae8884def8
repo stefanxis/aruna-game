@@ -1,0 +1,246 @@
+// The passive tree: one wheel of about 1,600 nodes shared by all classes, each class starts at its own place in the middle.
+// The tree is built by rule from a fixed seed, so a save only keeps the numbers of the nodes taken. Changing build() moves the numbers: raise PT.V then.
+'use strict';
+const PTH = {
+  /** theme: [label, small bonus, colour, glyph, skill icons, names of the big nodes] */
+  atk: ['พลังโจมตี', { atkp: 1 }, '#e85a4a', 'sword', 'bash magnum aurablade bowlingbash', 'คมดาบไร้ปรานี|แรงแขนนักรบ|กล้ามเนื้อเหล็กไหล|ฟันทะลุเกราะ|หมัดทลายภูผา|สัญชาตญาณนักล่า|เลือดนักสู้|ดาบแรกพิชิต'],
+  matk: ['พลังเวท', { matkp: 1 }, '#7a6af0', 'staff', 'magicpower soulstrike napalmvulcan mindbreaker', 'ปัญญาเวท|มนตร์ไหลเวียน|แก่นพลังโบราณ|อักขระเรืองแสง|จิตเหนือสสาร|คลังเวทไร้ก้น|เสียงกระซิบของดารา|ตำราต้องห้าม'],
+  crit: ['คริติคอล', { crit: 1 }, '#ffb040', 'eye', 'truesight sharpshooting fatalblow katarmaster', 'จุดตาย|ตาเหยี่ยว|เล็งช่องว่าง|มือสังหาร|แม่นราวจับวาง|จังหวะทอง'],
+  critd: ['ความแรงคริติคอล', { critdp: 2 }, '#ff7a30', 'burst', 'headcrush backstap sonicblow spiralpierce', 'แผลลึกถึงกระดูก|ซ้ำรอยเดิม|ทีเดียวจอด|ปลายคมสังหาร|บดขยี้|เฉือนวิญญาณ'],
+  aspd: ['ความเร็วโจมตี', { aspdp: .5 }, '#ffe060', 'bolt', 'twohandquicken onehandquicken spearquicken doubleattack', 'มือไวกว่าตา|ระบำคมดาบ|จังหวะไม่ขาดสาย|ลมหมุน|ข้อมือพลิ้ว|เร่งเครื่อง'],
+  cast: ['ร่ายเวทไว', { castp: 1 }, '#70c8ff', 'clock', 'castcancel freecast doublecasting memorize', 'ลิ้นว่องไว|ท่องในใจ|สมาธิเฉียบคม|คาถาย่อ|เวลาหยุดนิ่ง|ร่ายสองชั้น'],
+  hp: ['HP สูงสุด', { hpp: 1 }, '#e04870', 'heart', 'endure berserk recovery sacrifice', 'ร่างทรหด|หัวใจยักษ์|เลือดข้นคลั่ก|อึดไม่รู้จบ|ผิวหนังมังกร|ชีพจรนักรบ|ยืนหยัดจนวินาทีสุดท้าย'],
+  def: ['พลังป้องกัน', { defp: 2 }, '#9aa8c0', 'shield', 'autoguard ironhand steelbody defender', 'กำแพงเหล็ก|เกราะซ้อนเกราะ|ยืนเป็นหิน|โล่ไม่มีวันแตก|ปราการหน้าด่าน|แผ่นหลังไม่เคยเปิด'],
+  mdef: ['ต้านเวท', { mdef: 1, res_dark: 1 }, '#8a90e8', 'ward', 'energycoat magicrod trust assumptio', 'ม่านกันเวท|ใจไม่หวั่นไหว|ผ้าคลุมอักขระ|กลืนเวท|แสงคุ้มกาย'],
+  hit: ['ความแม่นยำ', { hit: 3 }, '#c8e070', 'aim', 'owl concentration vulture falcon', 'ไม่เคยพลาดเป้า|สายตานกฮูก|นิ่งก่อนยิง|อ่านทางลม|แนวเล็งคู่'],
+  flee: ['หลบหลีก', { flee: 3 }, '#70e0a8', 'boot', 'miss windwalk cloaking backsliding', 'เงาพริ้ว|ก้าวไร้เสียง|ใบไม้ต้องลม|ร่างลวงตา|หลบก่อนคิด|แตะไม่ถึงตัว'],
+  regen: ['ฟื้นฟู', { hpreg: 5, spreg: 4 }, '#7ae070', 'leaf', 'movingrecovery spiritsrecovery srecovery meditatio', 'ลมหายใจลึก|รากไม้โบราณ|ต้นน้ำแห่งชีวิต|พักสั้นหายเหนื่อย|แผลปิดเอง|น้ำค้างยามเช้า'],
+  sp: ['SP สูงสุด', { spp: 2 }, '#4a90f0', 'drop', 'manarecharge magnificat souldrain energygain', 'บ่อน้ำวิญญาณ|คลื่นใต้น้ำ|จิตกว้างใหญ่|สำรองพลัง|ไม่รู้จักหมด'],
+  fire: ['ธาตุไฟ', { el_fire: 2 }, '#ff6a30', 'fire', 'fireball meteor firepillar sightblaster', 'ลูกหลานเปลวเพลิง|เผาให้ราบ|ลาวาในสายเลือด|ประกายสุดท้าย|เตาหลอมโลก'],
+  water: ['ธาตุน้ำ', { el_water: 2 }, '#50b0ff', 'wave', 'frostnova waterball frostdiver deluge', 'หัวใจน้ำแข็ง|คลื่นยักษ์|ลมหายใจเหมันต์|กระแสน้ำลึก|หิมะแรก'],
+  wind: ['ธาตุลม', { el_wind: 2 }, '#70f0d0', 'cloud', 'thunderstorm jupitel lightningbolt violentgale', 'เสียงคำรามฟ้า|ผู้ขี่พายุ|สายฟ้าฟาดซ้ำ|ลมกรด|ตาพายุ'],
+  earth: ['ธาตุดิน', { el_earth: 2 }, '#c09050', 'peak', 'earthspike heavendrive quagmire earthshaker', 'แผ่นดินตื่น|หินผาไม่ไหวติง|หนามปฐพี|รอยแยกลึก|น้ำหนักภูเขา'],
+  holy: ['ธาตุศักดิ์สิทธิ์', { el_holy: 2 }, '#fff0a0', 'cross', 'holylight grandcross magnus judex', 'แสงแรกของวัน|ตราแห่งศรัทธา|คำพิพากษา|ปีกสีขาว|บทสวดชัยชนะ'],
+  dark: ['ธาตุมืด', { el_dark: 2 }, '#a050d8', 'moon', 'shadowbolt darktouch darkcross deathnova', 'กลืนแสง|คืนไร้จันทร์|สัญญาเงา|เสียงจากหลุมลึก|ม่านรัตติกาล'],
+  poison: ['พิษ', { el_poison: 2, inf_poison: 1 }, '#90d030', 'skull', 'enchantpoison venomdust edp plague', 'หยดเดียวพอ|เลือดปนพิษ|แมงป่องทอง|ควันเขียว|ยาพิษสูตรลับ'],
+  ghost: ['วิญญาณ', { el_ghost: 2 }, '#c0a0ff', 'ghost', 'soulburn bonespirit soulreap spiritrift', 'มือที่มองไม่เห็น|เรียกจากอีกฝั่ง|เสียงสะท้อนวิญญาณ|ไฟผี|ผู้เดินสองโลก'],
+  boss: ['ล่าบอส', { boss: 1 }, '#ff5080', 'crown', 'provoke lordfocus execution beastbane', 'ผู้ล้มราชา|ไม่กลัวตัวใหญ่|บัญชีค่าหัว|หอกปักมังกร|ศึกตัดสิน'],
+  steal: ['ดูดเลือด', { hpreg: 5, hpp: .5 }, '#c02848', 'fang', 'lifetap bloodlance hungerblade bloodpool', 'กระหายเลือด|เขี้ยวรัตติกาล|ชีวิตแลกชีวิต|งานเลี้ยงสีแดง'],
+  speed: ['ความเร็วเดิน', { spdp: 1 }, '#a0f0f0', 'wing', 'incagi voidstep lightningwalk sonicaccel', 'เท้าติดปีก|วิ่งนำลม|ถนนสั้นลง|ทะยาน'],
+  luck: ['โชคลาภ', { goldp: 2, dropp: 1 }, '#ffd040', 'coin', 'steal snatcher tarotcard stealcoin', 'กระเป๋าหนัก|จมูกไวต่อสมบัติ|เหรียญสองหัว|วันนี้วันดี'],
+  xp: ['ประสบการณ์', { xpp: 1 }, '#b0e0ff', 'star', 'advancedbook estimation infinitemind gloria', 'เรียนรู้จากแผล|จดทุกบทเรียน|หัวไวกว่าใคร|ครูที่ดีที่สุด'],
+  splash: ['กระจายดาเมจ', { splash: 2, atkp: .5 }, '#ff9860', 'wheel', 'windmill shockwave magiccrasher rampageblaster', 'กวาดทั้งแถว|คลื่นกระแทก|วงดาบกว้าง|ไม่มีใครรอด'],
+  dbl: ['โจมตีสองครั้ง', { dbl: 1 }, '#f0f0ff', 'twin', 'doublestrafe tripleattack blinkflurry chaincombo', 'เงาซ้อนดาบ|อีกทีหนึ่ง|จังหวะคู่|ภาพซ้อน'],
+  size: ['ล่าสัตว์ใหญ่', { size_L: 2, size_M: 1 }, '#d0b080', 'paw', 'dragonology steelcrow brandishspear beaststrafe', 'นักล่ายักษ์|ตีที่ข้อเท้า|ยิ่งใหญ่ยิ่งล้มดัง|รอยเท้ามหึมา'],
+  small: ['ล่าฝูงเล็ก', { size_S: 2, size_M: 1 }, '#b8d880', 'grid', 'shower arrowvulcan spiderweb throwstone', 'กวาดรัง|ไล่จับไม่เหนื่อย|ตัวเล็กก็ไม่เว้น|ตาข่ายล่าเหยื่อ'],
+  refl: ['สะท้อนดาเมจ', { reflect: 1, defp: 1 }, '#d0d8f0', 'mirror', 'reflectshield rejectsword poisonreact autocounter', 'หนามกุหลาบ|ตาต่อตา|กระจกแห่งกรรม|เจ็บกว่าเดิม'],
+  ail: ['สถานะผิดปกติ', { inf_bleed: 1, inf_stun: .5 }, '#e070c0', 'web', 'jointbeat intimidate stonecurse fear', 'ทุบให้มึน|แผลไม่หยุดไหล|ยาขมปลายดาบ|จับจุดชีพจร'],
+};
+/** the classes round the wheel, clockwise from the top, and what grows near each of them */
+const PTC = [
+  ['mage', 'matk cast fire water wind earth sp matk', 'INT'], ['void', 'matk dark aspd critd ghost atk sp crit', 'INT'], ['necro', 'matk dark ghost steal hp poison sp dark', 'INT'], ['assassin', 'crit critd poison flee dbl aspd ail atk', 'AGI'], ['archer', 'hit crit aspd critd dbl small speed atk', 'DEX'], ['monk', 'atk aspd crit dbl regen flee splash ail', 'STR'],
+  ['sword', 'atk hp critd splash steal aspd size atk', 'STR'], ['paladin', 'def hp holy refl mdef atk boss regen', 'VIT'], ['priest', 'holy regen matk sp mdef cast hp holy', 'INT'], ['puppet', 'cast aspd luck matk regen sp speed crit', 'DEX'], ['mystic', 'matk ail ghost fire cast poison crit dark', 'INT'],
+];
+/** big decisions at the ends of the tree: [name, text, icon, plain bonuses, hooks]. up(src, t, o) and dn(t, src) are damage factors */
+const PTK = {
+  glass: ['ร่างแก้ว', 'พลังโจมตีและพลังเวทแรงขึ้น 25% แต่ HP สูงสุดลดลง 25%', 'berserk', { hpp: -25 }, { up: () => 1.25 }],
+  fortress: ['ปราการมีชีวิต', 'รับดาเมจน้อยลง 20% แต่ทำดาเมจน้อยลง 12%', 'steelbody', {}, { up: () => .88, dn: () => .8 }],
+  opener: ['ดาบแรกคือดาบตาย', 'ทำดาเมจใส่ศัตรูที่ HP เกิน 80% แรงขึ้น 35%', 'backstap', {}, { up: (s, t) => t.hp > t.mhp * .8 ? 1.35 : 1 }],
+  reaper: ['เพชฌฆาต', 'ทำดาเมจใส่ศัตรูที่ HP ต่ำกว่า 35% แรงขึ้น 35%', 'execution', {}, { up: (s, t) => t.hp < t.mhp * .35 ? 1.35 : 1 }],
+  rage: ['เดือดดาล', 'โจมตีโดนสะสมความเดือดชั้นละ 2% สูงสุด 12 ชั้น หายใน 5 วินาที แต่รับดาเมจเพิ่ม 8%', 'provoke', {}, { dn: () => 1.08, up: () => 1 + .02 * (PT.st.rt > G.t ? PT.st.r : 0), hit: () => { const q = PT.st; if (q.rc > G.t) return; q.rc = G.t + .25; q.r = Math.min(12, (q.rt > G.t ? q.r : 0) + 1); q.rt = G.t + 5; } }],
+  fate: ['ลูกเต๋าแห่งโชคชะตา', 'ดาเมจแต่ละครั้งสุ่มตั้งแต่ 60% ถึง 170%', 'tarotcard', {}, { up: () => .6 + rnd() * 1.1 }],
+  far: ['ยิ่งไกลยิ่งแรง', 'ทำดาเมจใส่ศัตรูที่อยู่ไกลแรงขึ้น 22% แต่ศัตรูที่ประชิดตัวเบาลง 10%', 'sharpshooting', {}, { up: (s, t) => { const d = dist(P, t); return d > 130 ? 1.22 : d < 55 ? .9 : 1; } }],
+  near: ['เต้นรำในระยะประชิด', 'ทำดาเมจใส่ศัตรูที่อยู่ใกล้แรงขึ้น 20% แต่ศัตรูที่อยู่ไกลเบาลง 12%', 'bowlingbash', {}, { up: (s, t) => { const d = dist(P, t) - (t.r || 0); return d < 80 ? 1.2 : d > 150 ? .88 : 1; } }],
+  slayer: ['ผู้พิชิตราชัน', 'ทำดาเมจใส่บอสแรงขึ้น 25% แต่มอนทั่วไปเบาลง 10%', 'lordfocus', {}, { up: (s, t) => t.boss ? 1.25 : t.kind === 'mob' ? .9 : 1 }],
+  horde: ['หนึ่งต่อร้อย', 'แรงขึ้น 4% ต่อศัตรูทุกตัวรอบตัวคุณ สูงสุด 8 ตัว', 'windmill', {}, { up: () => 1 + .04 * PT.near() }],
+  duel: ['ดวลตัวต่อตัว', 'แรงขึ้น 22% เมื่อมีศัตรูใกล้ตัวไม่เกิน 1 ตัว', 'autocounter', {}, { up: () => PT.near() < 2 ? 1.22 : 1 }],
+  phoenix: ['เถ้าถ่านฟีนิกซ์', 'ตายแล้วลุกขึ้นใหม่ด้วย HP 40% ทุก 3 นาที แต่ HP สูงสุดลดลง 8%', 'resurrection', { hpp: -8 }, { save: () => { if (PT.st.ph > G.t) return false; PT.st.ph = G.t + 180; P.hp = Math.round(P.mhp * .4); P.inv = 2; P.st = {}; P.casting = null; fx('respawn', 0, 0, { follow: P }); say1(P, 'ฟีนิกซ์'); return true; } }],
+  karma: ['กงล้อแห่งกรรม', 'โดนตีแล้วระเบิดพลังใส่ศัตรูรอบตัว (ทุก 3 วินาที)', 'reflectshield', {}, { hurt: () => { if (PT.st.ka > G.t) return; PT.st.ka = G.t + 3; PT.boom(P.x, P.y, 90, 1.6, 'nova', 'holy'); } }],
+  brink: ['ลมหายใจสุดท้าย', 'ยิ่ง HP เหลือน้อยยิ่งแรง สูงสุด 40%', 'tensionrelax', {}, { up: () => 1 + .4 * (1 - P.hp / P.mhp) }],
+  mana: ['โล่จิต', 'ดาเมจ 25% ที่ได้รับหักจาก SP แทน ถ้า SP ยังพอ แต่ SP ฟื้นช้าลง', 'energycoat', { spreg: -30 }, { dn: () => P.mp > P.mmp * .1 ? .75 : 1, hurt: d => { P.mp = Math.max(0, P.mp - Math.min(P.mmp * .12, d / 3 * P.mmp / P.mhp)); } }],
+  surge: ['สายฟ้าลูกโซ่', 'ติดคริติคอลแล้วสายฟ้าแล่นใส่ศัตรูใกล้เป้าหมาย 3 ตัว (ทุก 1.5 วินาที)', 'jupitel', {}, { crit: t => { if (PT.st.su > G.t) return; PT.st.su = G.t + 1.5; for (const q of foes(P, t.x, t.y, 130).filter(q => q !== t).slice(0, 3)) PT.boom(q.x, q.y, 20, 1.1, 'zap', 'wind', 1); } }],
+  tempo: ['มือไวใจร้อน', 'ความเร็วโจมตีเพิ่ม 18% เวลาร่ายลดลง 18% แต่ทำดาเมจน้อยลง 6%', 'twohandquicken', { aspdp: 18, castp: 18 }, { up: () => .94 }],
+  greed: ['คำสาปแห่งความโลภ', 'โอกาสดรอปไอเทมและทองเพิ่ม 40% แต่ทำดาเมจน้อยลง 10%', 'stealcoin', { dropp: 40, goldp: 40 }, { up: () => .9 }],
+  precise: ['คมเดียวเปลี่ยนโลก', 'ความแรงคริติคอลเพิ่ม 70% แต่โอกาสคริติคอลลดลง 12', 'fatalblow', { critdp: 70, crit: -12 }, {}],
+  vamp: ['ราตรีสีเลือด', 'ดูดเลือดเพิ่ม 4% ของดาเมจ แต่ไม่ฟื้น HP เองตามเวลา', 'bloodpool', { steal: 4, hpreg: -100 }, {}],
+  sage: ['ปราชญ์เงียบงัน', 'พลังเวทเพิ่ม 20% SP สูงสุดเพิ่ม 20% แต่พลังป้องกันลดลง 25%', 'infinitemind', { matkp: 20, spp: 20, defp: -25 }, {}],
+  titan: ['สายเลือดไททัน', 'HP สูงสุดเพิ่ม 30% แต่หลบหลีกลดลง 60 และเดินช้าลง 6%', 'endure', { hpp: 30, flee: -60, spdp: -6 }, {}],
+};
+const PTG = Object.fromEntries('sword:.....##....###...###.#.###...###.....##....#..#.. staff:....###....#.#....###...#.....#.....#.....#...... eye:.........###...#...#.#..#..#.#...#...###......... burst:#..#..#.#.#.#...###..#######..###...#.#.#.#..#..# bolt:...###...###...###...#####....##....##.....#..... clock:..###...#.#.#.#..#..##..##.##.....#.#...#...###.. heart:.##.##.###################.#####...###.....#..... shield:#######################.#####..###...###....#.... ward:..###...#...#.#.#.#.##.###.##..#..#.#...#...###.. aim:...#.....###...#...#.##.#.##.#...#...###.....#... boot:.###....###....###....####...######.######.#.#.#. leaf:....##...####..#####..####.#.###.#...#.#...#..... drop:...#.....###....###...#####..#####..#####...###.. fire:...#......##...#.##...#####.##.######..###.####.. wave:........##...##..#.#.....#...##...##..#.#.....#.. cloud:.........##....####..##############.#####........ peak:..........#.....###....#.##..##..#########....... cross:...#......#....#####....#......#......#......#... moon:..###...###...###....###....###....####....#####. skull:.#####.##########.#.###.#.####.###..#####..#.#.#. ghost:..###...#####.##.#.#########################.#.#. crown:.......#..#..###.#.################.#####........ fang:#######.#####..##.##..##.##...#.#....#.#......... wing:##.....####...######...#####....####....##....... coin:..###...#...#.#..#..##.###.##..#..#.#...#...###.. star:...#......#....#####...###....###...##.##..#...#. wheel:..###...#.#.#.#..#..#########..#..#.#.#.#...###.. twin:.#...#..#...#..#...#..#...#..#...#.###.###.#...#. paw:.#...#.##...###..#..#..###...#####..#####...#.#.. grid:#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.# mirror:..####..#...##..#..#.#..#.#...#.#....#....##..... web:#..#..#.#####..#.#.#.###.###.#.#.#..#####.#..#..#'.split(' ').map(s => s.split(/:(.+)/)));
+const PT = {
+  V: 1, LV0: 10, st: {}, v: { x: 0, y: 0, z: .5 }, sel: -1, path: null, find: '',
+  /** the kinds of things people look for */
+  FIND: [['atk', 'โจมตี', 'atkp'], ['matk', 'เวท', 'matkp'], ['crit', 'คริติคอล', 'crit critdp'], ['spd', 'ความเร็ว', 'aspdp castp spdp dbl'], ['hp', 'HP', 'hpp hpreg steal'], ['def', 'ป้องกัน', 'defp mdef reflect flee dmgred'], ['el', 'ธาตุ', 'el_'], ['boss', 'บอส', 'boss size_'], ['luck', 'โชค', 'goldp dropp xpp'], ['key', 'พลังหลัก', '*']],
+  data() { const p = S.pt; if (!p || p.v !== this.V) S.pt = { v: this.V, a: [], x: p?.x || 0, au: p?.au || 0 }; if (S.pt.c !== S.cls) { S.pt.c = S.cls; this.prune(); } return S.pt; },
+  total() { return Math.max(0, S.lv - this.LV0 + 1) + (this.data().x || 0); }, left() { return this.total() - this.data().a.length; },
+  get T() { return this._t ||= this.build(); }, start() { return PTC.findIndex(c => c[0] === S.cls); },
+  // ---------------------------------------------------------------- the shape
+  build() {
+    let sd = 20261; const r = () => { sd = sd + 0x6D2B79F5 | 0; let t = Math.imul(sd ^ sd >>> 15, 1 | sd); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }, pk = L => L[Math.floor(r() * L.length)];
+    const N = [], E = [], A = TAU / 11, at = (R_, a) => [Math.round(Math.sin(a) * R_), Math.round(-Math.cos(a) * R_)], add = (x, y, k, o = {}) => (N.push({ i: N.length, x: Math.round(x), y: Math.round(y), k, ad: [], ...o }), N.length - 1), link = (a, b, c) => { if (a === b || N[a].ad.includes(b)) return; N[a].ad.push(b); N[b].ad.push(a); E.push([a, b, c || 0]); };
+    const ST = { STR: 'str', AGI: 'agi', VIT: 'vit', INT: 'int', DEX: 'dex' }, stat = a => { const c = PTC[(Math.round(a / A) % 11 + 11) % 11][2]; return ST[r() < .7 ? c : pk(['STR', 'AGI', 'VIT', 'INT', 'DEX'])]; }, trav = (x, y, a) => add(x, y, 0, { b: { [r() < .06 ? 'luk' : stat(a)]: 2 } });
+    for (let i = 0; i < 11; i++) { const [x, y] = at(330, i * A); add(x, y, 4, { c: PTC[i][0], b: {} }); }
+    const RR = [640, 1280, 1920, 2560], CN = [33, 66, 88, 110], ring = RR.map((R_, k) => Array.from({ length: CN[k] }, (_, i) => { const a = i / CN[k] * TAU, [x, y] = at(R_, a); return trav(x, y, a); })), used = {}, name = th => { const L = PTH[th][5].split('|'), n = used[th] = (used[th] || 0) + 1; return L[(n - 1) % L.length] + (n > L.length ? ' ' + ['', 'II', 'III', 'IV', 'V', 'VI'][Math.floor((n - 1) / L.length)] : ''); };
+    const small = (x, y, th) => add(x, y, 1, { th, b: Object.fromEntries(Object.entries(PTH[th][1]).map(([k, v]) => [k, Math.max(.5, Math.round(v * 2) / 2)])) });
+    const big = (x, y, th, near) => { const o = pk(near.filter(q => q !== th)), b = {}, put = (t, m) => { for (const [k, v] of Object.entries(PTH[t][1])) b[k] = (b[k] || 0) + Math.max(.5, Math.round(v * m * 2) / 2); }; put(th, 5); put(o, 2); if (th === 'steal') b.steal = 1; if (th === 'sp' && r() < .5) b.spsteal = 1; return add(x, y, 2, { th, n: name(th), ic: pk(PTH[th][4].split(' ')), b }); };
+    // rings, with gaps; the spokes keep everything together
+    ring.forEach((L, k) => { const every = [3, 3, 4, 5][k]; L.forEach((n, i) => { if (!(k && i % (every * 2) === every && r() < .45)) link(n, L[(i + 1) % L.length], [0, 0, RR[k]]); }); });
+    const walk = (a, b, n, ang) => { let p = a; const q = N[a], w = N[b]; for (let i = 1; i <= n; i++) { const f = i / (n + 1), c = trav(q.x + (w.x - q.x) * f, q.y + (w.y - q.y) * f, ang); link(p, c); p = c; } link(p, b); };
+    for (let i = 0; i < 11; i++) {
+      const near = PTC[i][1].split(' '), m = i * 3; walk(i, ring[0][m], 1, i * A);
+      for (const s of [-1, 1]) { const [x, y] = at(440, i * A + s * .13), [x2, y2] = at(535, i * A + s * .17), a = small(x, y, near[s < 0 ? 0 : 1]), b = small(x2, y2, near[s < 0 ? 0 : 1]); link(i, a); link(a, b); link(b, ring[0][(m + s + 33) % 33]); }
+      walk(ring[0][m], ring[1][i * 6], 4, i * A);
+    }
+    for (let i = 0; i < 22; i++) { walk(ring[1][i * 3], ring[2][i * 4], 4, i * TAU / 22); walk(ring[2][i * 4], ring[3][i * 5], 4, i * TAU / 22); }
+    const road = N.length, near = (x, y) => { let b = 0, d = 1e9; for (let i = 11; i < road; i++) { if (N[i].k) continue; const q = Math.round(Math.hypot(N[i].x - x, N[i].y - y)) + (N[i].ad.length > 2 ? 60 : 0) + (N[i].w || 0) * 70; if (q < d) { d = q; b = i; } } N[b].w = (N[b].w || 0) + 1; return b; };
+    let last = ''; const themes = (a, far) => { const i = (Math.round(a / A) % 11 + 11) % 11; let L = PTC[i][1].split(' '); if (far) L = [...L, ...PTC[(i + (r() < .5 ? 1 : 10)) % 11][1].split(' '), 'boss', 'hp', 'size', 'small', 'luck', 'xp', 'speed', 'mdef', 'refl', 'hp']; return L; };
+    /** one group: small nodes that lead to one, two or three big ones */
+    const group = (R_, a, far, z = 1) => {
+      const L = themes(a, far); let th = pk(L); for (let i = 0; i < 6 && th === last; i++) th = pk(L); last = th; const [cx, cy] = at(R_, a), g = near(cx, cy), dir = Math.atan2(N[g].y - cy, N[g].x - cx), p = (rad, t) => [cx + Math.cos(dir + t) * rad * z, cy + Math.sin(dir + t) * rad * z], S_ = (rad, t) => small(...p(rad, t), th), B_ = (rad, t) => big(...p(rad, t), th, L), arc = [cx, cy, 84 * z], k = Math.floor(r() * 6); let e;
+      if (k === 0) { const o = Array.from({ length: 8 }, (_, i) => S_(84, i * TAU / 8)); o.forEach((n, i) => link(n, o[(i + 1) % 8], arc)); link(o[4], B_(0, 0)); e = o[0]; }
+      else if (k === 1) { e = S_(84, 0); for (const s of [1, -1]) { let q = e; for (const t of [.8, 1.6]) { const n = S_(84, s * t); link(q, n, arc); q = n; } const b = B_(84, s * 2.45); link(q, b, arc); } }
+      else if (k === 2) { e = S_(84, 0); const c = S_(18, 0); link(e, c); for (const t of [Math.PI, 1.95, -1.95]) { const n = S_(48, t); link(c, n); link(n, B_(104, t)); } }
+      else if (k === 3) { e = S_(84, 0); const q = [S_(66, 1.1), S_(84, 2.1), S_(84, -2.1), S_(66, -1.1)], b = B_(86, Math.PI); link(e, q[0]); link(q[0], q[1]); link(q[1], b); link(b, q[2]); link(q[2], q[3]); link(q[3], e); const m = B_(8, 0); link(e, m); }
+      else if (k === 4) { let q = e = S_(92, 0); for (const [d, t] of [[92, .72], [90, 1.45], [86, 2.2], [80, 3], [70, 3.9]]) { const n = S_(d, t); link(q, n, 0); q = n; } link(q, B_(10, 4)); }
+      else { const o = Array.from({ length: 6 }, (_, i) => i === 2 || i === 4 ? B_(84, i * TAU / 6) : S_(84, i * TAU / 6)); o.forEach((n, i) => link(n, o[(i + 1) % 6], arc)); link(o[0], S_(20, 0)); e = o[0]; }
+      const u = N[e], v = N[g], d = Math.hypot(u.x - v.x, u.y - v.y); if (d > 125) { const c = small((u.x + v.x) / 2, (u.y + v.y) / 2, th); link(g, c); link(c, e); } else link(g, e);
+    };
+    const KS = Object.keys(PTK), keyAt = (R_, a, k, n) => { const [x, y] = at(R_, a), g = near(x, y); let q = g; const th = pk(themes(a, 1)); for (let i = 1; i <= n; i++) { const f = i / (n + 1), c = small(N[g].x + (x - N[g].x) * f, N[g].y + (y - N[g].y) * f, th); link(q, c); q = c; } const [nm, , ic_, b] = PTK[k]; link(q, add(x, y, 3, { key: k, n: nm, ic: ic_, b })); };
+    /** which big decision stands at which place: close to those it suits */
+    const MID = 'sage surge vamp opener far duel near fortress phoenix fate mana'.split(' '), OUT = KS.filter(k => !MID.includes(k)), OUTA = 'tempo greed brink precise horde rage slayer titan karma glass reaper'.split(' ');
+    for (let i = 0; i < 11; i++) for (const [R_, f] of [[812, .5], [1085, .29], [1085, .71]]) group(R_, (i + f) * A, 0);
+    for (let i = 0; i < 22; i++) { const a = (i + .5) * TAU / 22; group(1452, a, 0, .95); if (i & 1) keyAt(1730, a, MID[(i + 1) / 2 % 11], 2); else group(1742, a, 1); }
+    for (let i = 0; i < 22; i++) { group(2095, (i + .27) * TAU / 22, 1); group(2095, (i + .73) * TAU / 22, 1); group(2372, (i + .5) * TAU / 22, 1, 1.1); const a = (i + .5) * TAU / 22; if (i & 1) group(2745, a, 1, 1.1); else keyAt(2760, a, OUTA[i / 2] || OUT[i / 2], 2); }
+    // whatever a gap cut off is tied back on
+    const seen_ = new Uint8Array(N.length), flood = s => { const q = [s]; seen_[s] = 1; for (let i = 0; i < q.length; i++) for (const n of N[q[i]].ad) if (!seen_[n]) { seen_[n] = 1; q.push(n); } }; flood(0);
+    for (let i = 0; i < road; i++) if (!seen_[i]) { let b = -1, d = 1e9; for (let j = 0; j < road; j++) if (seen_[j]) { const q = Math.round(Math.hypot(N[i].x - N[j].x, N[i].y - N[j].y)); if (q < d) { d = q; b = j; } } link(i, b); flood(i); }
+    return { N, E, R: 2900 };
+  },
+  // ---------------------------------------------------------------- what is taken
+  set() { const a = S.pt?.a; if (this._sa !== a || this._sn !== a?.length) { this._sa = a; this._sn = a?.length; this._s = new Set(a); this._k = null; } return this._s; },
+  reach(set) { const N = this.T.N, s = this.start(), q = [s], on = new Set(q); for (let i = 0; i < q.length; i++) for (const n of N[q[i]].ad) if (set.has(n) && !on.has(n)) { on.add(n); q.push(n); } on.delete(s); return on; },
+  prune() { const a = S.pt.a; S.pt.a = [...this.reach(new Set(a))]; },
+  /** shortest way from what is taken to a node: the nodes to take in order */
+  way(to) { const N = this.T.N, s = this.set(), q = [to], from = new Map([[to, -1]]), st = this.start(); if (s.has(to) || N[to].k === 4) return []; for (let i = 0; i < q.length; i++) { const c = q[i]; for (const n of N[c].ad) { if (n === st || s.has(n)) { const L = []; for (let k = c; k !== -1; k = from.get(k)) L.push(k); return L; } if (N[n].k !== 4 && !from.has(n)) { from.set(n, c); q.push(n); } } } return null; },
+  take(L) { const n = L.length; if (!n) return false; if (n > this.left()) { UI.toast(`แต้มไม่พอ ต้องใช้ ${n} แต้ม`, '#ff9aa8'); return false; } this.data().a = [...S.pt.a, ...L]; this.after(); return true; },
+  /** what goes when a node is given back: itself and all that hung on it */
+  drop(i) { const s = new Set(this.set()); s.delete(i); const keep = this.reach(s); return S.pt.a.filter(n => !keep.has(n)); },
+  give(i) { const D = new Set(this.drop(i)); S.pt.a = S.pt.a.filter(n => !D.has(n)); this.after(); },
+  after() { this.path = null; refresh(); save(); UI.dirty = 1; },
+  sum() { const t = {}; for (const i of S.pt?.a || []) mergeB(t, this.T.N[i]?.b); return t; },
+  keys() { this.set(); return this._k ||= (S.pt?.a || []).map(i => this.T.N[i]).filter(n => n?.key).map(n => PTK[n.key][4]); },
+  /** does this hero fight with spells? the skills learned decide, then the class */
+  mag() { let a = 0; for (const id in S.sk) { const k = SKILLS[id]; if (k && !k.passive) a += k.ty === 'm' ? S.sk[id] : k.ty === 'p' ? -S.sk[id] : 0; } return a ? a > 0 : PTC[this.start()][2] === 'INT'; },
+  /** how much a bonus is worth to this hero, for the button that spends points by itself */
+  worth(b) {
+    const mag = this.mag(), w = this._w, W_ = { atkp: mag ? .1 : 1, matkp: mag ? 1 : .05, crit: .55, critdp: .22, aspdp: mag ? .3 : .75, castp: mag ? .7 : .1, hpp: .75, defp: .22, mdef: .25, hit: mag ? .02 : .1, flee: .08, hpreg: .03, spreg: mag ? .05 : .03, spp: mag ? .12 : .06, boss: .6, steal: 2.5, spsteal: 1, spdp: .3, goldp: .12, dropp: .2, xpp: S.lv < MAXLV ? .5 : 0, dbl: mag ? 0 : .5, reflect: .1, splash: mag ? 0 : .12, size_L: .2, size_M: .25, size_S: .2 };
+    let v = 0; for (const k in b) { const [p, q] = k.split('_'); v += b[k] * (W_[k] ?? (p === 'el' ? (w[q] || 0) : p === 'inf' ? .2 : /^(str|agi|vit|int|dex|luk)$/.test(k) ? (mag ? { int: .3, dex: .15, vit: .1 } : P.wt === 'bow' ? { dex: .3, agi: .15, vit: .1 } : { str: .3, agi: .15, dex: .1, vit: .1 })[k] || .04 : .05)); } return v;
+  },
+  auto() {
+    const N = this.T.N, d = this.data(), els = {}; let n0 = d.a.length; for (const id in S.sk) { const k = SKILLS[id]; if (k && !k.passive && k.el && S.sk[id]) els[k.el] = (els[k.el] || 0) + S.sk[id]; } const all = Object.values(els).reduce((a, b) => a + b, 0) || 1; this._w = {}; for (const e in els) this._w[e] = .6 * els[e] / all;
+    const val = N.map(n => n.k === 3 || n.k === 4 ? 0 : this.worth(n.b));
+    for (let g = 0; g < 400 && this.left() > 0; g++) {
+      const s = this.set(), st = this.start(), left = this.left(), D = new Map(), q = []; for (const i of [st, ...s]) for (const n of N[i].ad) if (!s.has(n) && N[n].k < 3 && !D.has(n)) { D.set(n, [1, val[n], -1]); q.push(n); }
+      let b = -1, bv_ = 0; for (let i = 0; i < q.length; i++) { const c = q[i], [l, v] = D.get(c); if (l <= left) { const e = v / l + (N[c].k === 2 ? .15 : 0); if (e > bv_) { bv_ = e; b = c; } if (l < 13) for (const n of N[c].ad) if (!s.has(n) && N[n].k < 3) { const o = D.get(n); if (!o) { D.set(n, [l + 1, v + val[n], c]); q.push(n); } else if (o[0] === l + 1 && o[1] < v + val[n]) { o[1] = v + val[n]; o[2] = c; } } } }
+      if (b < 0) break; const L = []; for (let c = b; c !== -1; c = D.get(c)[2]) L.push(c); d.a = [...d.a, ...L];
+    }
+    n0 = d.a.length - n0; if (n0) this.after(); return n0;
+  },
+  // ---------------------------------------------------------------- in a fight
+  near() { const q = this.st; if (!(q.nt > G.t)) { q.nt = G.t + .3; q.n = Math.min(8, foes(P, P.x, P.y, 150).length); } return q.n; },
+  boom(x, y, r, m, f, el, one) { fx(f, x, y - (one ? 14 : 0)); for (const q of foes(P, x, y, r).slice(0, one ? 1 : 8)) hurt(P, q, { type: P.matk > P.atk ? 'magic' : 'phys', m, el, sure: 1, refl: 1, gst: 1, ptk: 1 }); },
+};
+window.PT = PT;
+window.XBS.push(s => s === S && s.pt?.a?.length && s.pt.c === s.cls && s.pt.v === PT.V ? PT.sum() : {});
+{
+  const live = e => e === P && S?.pt?.a?.length && !G.trial && !(window.LMS?.on()) ? PT.keys() : null;
+  const h0 = hurt; hurt = function (src, t, o = {}) {
+    const A = !o.self && !o.dot && !o.ptk && src && live(src.kind === 'minion' && src.owner || src), B = !o.self && live(t); let k = 1; if (A?.length && t) for (const q of A) if (q.up) k *= q.up(src, t, o); if (B?.length) for (const q of B) if (q.dn) k *= q.dn(t, src);
+    if (k !== 1) o = { ...o, m: (o.m ?? 1) * k, ...(o.f ? { f: o.f * k } : {}), ...(o.flat ? { flat: o.flat * k } : {}) }; const d = h0(src, t, o);
+    if (d > 0) { if (A?.length && t !== P) for (const q of A) { q.hit?.(t); if (t.lcr) q.crit?.(t); } if (B?.length && t.hp > 0 && !o.dot && !o.refl) for (const q of B) q.hurt?.(d, src); } return d;
+  };
+  const d0 = die; die = function (t, src) { if (t === P && !t.dead) for (const q of live(t) || []) if (q.save?.()) return; d0(t, src); };
+  const a0 = autoBuild; autoBuild = function () { a0(); if (S.pt?.au && !G.trial && PT.left() > 0) PT.auto(); };
+  // AI players grow a tree as well
+  const p0 = BG.pow; BG.pow = lv => { const o = p0(lv), n = Math.max(0, lv - PT.LV0); o.atkp += n * .25; o.matkp += n * .25; o.hpp += n * .2; return o; };
+  const hud0 = UI.hud; UI.hud = function () { hud0.call(this); const e = document.getElementById('n_ptree'); if (e && S && !G.title) { const v = !(S.lv >= PT.LV0 && PT.left() > 0); if (e.hidden !== v) e.hidden = v; } };
+}
+// ---------------------------------------------------------------- the picture
+const PTD = {
+  spr: {},
+  /** a round pixel frame with something in the middle; st 0 off, 1 can be taken, 2 taken */
+  node(n, st) {
+    const key = n.k + '|' + st + '|' + (n.k === 0 ? Object.keys(n.b)[0] : n.k === 1 ? n.th : n.ic || n.c); let c = this.spr[key]; if (c) return c; const D = [13, 17, 29, 43, 27][n.k], U = 2, col = n.k === 0 ? { str: '#e06050', agi: '#60d890', vit: '#e0a050', int: '#7088f0', dex: '#d8d060', luk: '#f080c0' }[Object.keys(n.b)[0]] : n.th ? PTH[n.th][2] : n.k === 3 ? '#ff5a6a' : '#ffd860';
+    c = mkCanvas(D * U, D * U); const g = c.getContext('2d'), m = (D - 1) / 2, M_ = st === 2 ? ['#fff4b8', '#ffc840', '#a86820'] : st ? ['#d8d0f0', '#8c80b8', '#4c4270'] : ['#9c92bc', '#685c8c', '#3e345a'], rim = [2, 2, 3.4, 5, 3.4][n.k], px = (x, y, q) => { g.fillStyle = q; g.fillRect(x * U, y * U, U, U); };
+    const mix = (a, f) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * f).toString(16).padStart(2, '0')).join(''), fill = mix(col, st === 2 ? .85 : st ? .55 : .4), dk = mix(col, st === 2 ? .55 : .26);
+    for (let y = 0; y < D; y++) for (let x = 0; x < D; x++) { const a = x - m, b = y - m; let d = Math.hypot(a, b); if (n.k === 3) d = Math.max(Math.abs(a), Math.abs(b), (Math.abs(a) + Math.abs(b)) * .74); const R_ = m + .3; if (d > R_) continue; if (d > R_ - 1) px(x, y, '#120c20'); else if (d > R_ - 1 - rim) { const q = a + b, e = d < R_ - rim; px(x, y, e ? M_[2] : M_[q < -m * .5 ? 0 : q < m * .7 ? 1 : 2]); } else px(x, y, a + b > m * .5 ? dk : fill); }
+    if (n.k === 2 || n.k === 3 || n.k === 4) {
+      const I = IMG.skillicons, w = I.ok ? I.width / 16 : 0, id = META.skillicons[n.ic] ?? 0, r = (m - rim - (n.k === 3 ? 2 : 1)) * U, C = D * U / 2; if (n.k !== 4) { if (!w) return c; g.save(); g.beginPath(); g.arc(C, C, r, 0, 7); g.clip(); g.imageSmoothingEnabled = true; g.drawImage(I, id % 16 * w, Math.floor(id / 16) * w, w, w, C - r - 2, C - r - 2, r * 2 + 4, r * 2 + 4); if (st < 2) { g.fillStyle = st ? '#120c2060' : '#120c2090'; g.fillRect(0, 0, D * U, D * U); } g.restore(); }
+      if (n.k === 3) for (const [x, y] of [[m, 1], [m, D - 2], [1, m], [D - 2, m]]) for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) px(x + a, y + b, a || b ? (st === 2 ? '#c02848' : '#3a2440') : st === 2 ? '#ffd0c8' : '#8a6a90');
+    }
+    if (n.k === 1) { const q = PTG[PTH[n.th][3]], o = (D - 7) / 2; for (let i = 0; i < 49; i++) if (q[i] === '#') px(o + i % 7, o + (i / 7 | 0), st === 2 ? '#fff' : st ? '#d8cce8' : '#8d82a3'); }
+    if (n.k === 4) { const o = (D - 7) / 2, q = PTG.star; for (let i = 0; i < 49; i++) if (q[i] === '#') px(o + i % 7, o + (i / 7 | 0), st === 2 ? '#fff' : '#fff0b8'); }
+    if (n.k === 0) { const o = (D - 3) / 2; for (let i = 0; i < 9; i++) if (i % 2) px(o + i % 3, o + (i / 3 | 0), st === 2 ? '#fff' : '#a89cc0'); px(o + 1, o + 1, st === 2 ? '#fff' : '#a89cc0'); }
+    return this.spr[key] = c;
+  },
+  stars() { if (this.st) return this.st; const c = mkCanvas(256, 256), g = c.getContext('2d'); let s = 7; const r = () => (s = s * 16807 % 2147483647) / 2147483647; g.fillStyle = '#140e22'; g.fillRect(0, 0, 256, 256); for (let i = 0; i < 60; i++) { const b = r(); g.fillStyle = b > .85 ? '#6a5c90' : b > .5 ? '#3a3056' : '#251c3a'; const z = b > .9 ? 3 : 2; g.fillRect(r() * 250 | 0, r() * 250 | 0, z, z); } return this.st = c; },
+  paths() { if (this.pp) return; const { N, E } = PT.T; this.ed = E.map(([a, b, c]) => { const p = new Path2D(), A = N[a], B = N[b]; if (c) { let u = Math.atan2(A.y - c[1], A.x - c[0]), v = Math.atan2(B.y - c[1], B.x - c[0]), d = v - u; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU; p.moveTo(A.x, A.y); p.arc(c[0], c[1], c[2], u, u + d, d < 0); } else { p.moveTo(A.x, A.y); p.lineTo(B.x, B.y); } return { a, b, p }; }); this.pp = new Path2D(); for (const e of this.ed) this.pp.addPath(e.p); },
+  hot(n) { const f = PT.FIND.find(x => x[0] === PT.find); if (!f) return false; if (f[2] === '*') return n.k === 3; const L = f[2].split(' '); return n.k > 0 && n.k < 4 && Object.keys(n.b).some(k => L.some(q => q.endsWith('_') ? k.startsWith(q) : k === q) && n.b[k] > 0); },
+  draw(t) {
+    const c = document.getElementById('ptc'); if (!c) return false; this.paths(); const css = Math.min(2, devicePixelRatio || 1), w = Math.round(c.clientWidth * css), h = Math.round(c.clientHeight * css); if (!w) return true; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    const g = c.getContext('2d'), v = PT.v, z = v.z * css, { N } = PT.T, on = PT.set(), st = PT.start(), way = new Set(PT.path || []), X = w / 2 - v.x * z, Y = h / 2 - v.y * z, fl = Math.floor(t * 12);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = false; { const b = this.stars(), k = 256 * css, ox = (((X * .5) % k) + k) % k - k, oy = (((Y * .5) % k) + k) % k - k; for (let y = oy; y < h; y += k) for (let x = ox; x < w; x += k) g.drawImage(b, Math.round(x), Math.round(y), k, k); }
+    g.setTransform(z, 0, 0, z, X, Y); g.lineCap = 'butt'; g.strokeStyle = '#201832'; g.lineWidth = 26; for (const R_ of [640, 1280, 1920, 2560]) { g.beginPath(); g.arc(0, 0, R_, 0, 7); g.stroke(); }
+    const lw = Math.max(5, 1.3 * css / z); g.strokeStyle = '#0d0818'; g.lineWidth = lw + 5; if (v.z > .3) g.stroke(this.pp); g.strokeStyle = '#6a5c90'; g.lineWidth = lw; g.stroke(this.pp);
+    const lit = i => i === st || on.has(i), A = [], W_ = []; for (const e of this.ed) { if (lit(e.a) && lit(e.b)) A.push(e.p); else if (way.size && (way.has(e.a) && (way.has(e.b) || lit(e.b)) || way.has(e.b) && lit(e.a))) W_.push(e.p); }
+    g.strokeStyle = '#a86820'; g.lineWidth = lw + 5; for (const p of A) g.stroke(p); g.strokeStyle = '#ffc840'; g.lineWidth = lw; for (const p of A) g.stroke(p); if (v.z > .22) { g.strokeStyle = '#fff8d0'; g.lineWidth = lw * .6; g.setLineDash([10, 34]); g.lineDashOffset = -fl * 5.5 % 44; for (const p of A) g.stroke(p); g.setLineDash([]); }
+    g.strokeStyle = fl % 8 < 4 ? '#8ff4ff' : '#48b8e0'; g.lineWidth = lw + 2; for (const p of W_) g.stroke(p);
+    // the middle: a ring with the hero in it
+    g.fillStyle = '#1b1226'; g.beginPath(); g.arc(0, 0, 250, 0, 7); g.fill(); for (const [r, q, l] of [[250, '#120c20', 22], [250, '#b0683c', 14], [246, '#ffb070', 4], [222, '#4c3a66', 5]]) { g.strokeStyle = q; g.lineWidth = l; g.beginPath(); g.arc(0, 0, r, 0, 7); g.stroke(); }
+    for (let i = 0; i < 22; i++) { const a = i / 22 * TAU + fl * .01, x = Math.round(Math.sin(a) * 222), y = Math.round(-Math.cos(a) * 222), b = i % 2 ? 8 : 12; g.fillStyle = i % 2 ? '#8268ac' : '#93ece6'; g.fillRect(x - b / 2, y - b / 2, b, b); }
+    if (!this.hc) { this.hc = mkCanvas(96, 96); fineCv(this.hc); } if (this.hf !== fl) { this.hf = fl; const q = this.hc.getContext('2d'); q.clearRect(0, 0, this.hc.width, this.hc.height); q.imageSmoothingEnabled = false; drawHeroPreview(q, S, Math.floor(fl / 2), 0, 1, { x: 48, y: 84 }); } g.drawImage(this.hc, -190, -215, 380, 380);
+    const x0 = -X / z - 60, y0 = -Y / z - 60, x1 = (w - X) / z + 60, y1 = (h - Y) / z + 60, find = PT.find, can = new Set(); if (PT.left() > 0) for (const i of [st, ...on]) for (const n of N[i].ad) can.add(n);
+    const tiny = v.z < .17, pul = fl % 12 < 6; for (const n of N) {
+      if (n.x < x0 || n.y < y0 || n.x > x1 || n.y > y1) continue; const o = lit(n.i), a = way.has(n.i) || can.has(n.i), hot = find && this.hot(n);
+      if (hot) { const r = [20, 30, 46, 64, 0][n.k] + (tiny ? 12 : 0); g.fillStyle = pul ? '#58f0a0' : '#2fae78'; g.beginPath(); g.arc(n.x, n.y, r, 0, 7); g.fill(); }
+      if (tiny && n.k < 2) { const r = n.k ? 15 : 11; g.fillStyle = o ? '#ffe080' : hot ? '#d0ffe4' : n.th ? PTH[n.th][2] : '#6a5c90'; g.globalAlpha = o || hot ? 1 : .6; g.fillRect(n.x - r, n.y - r, r * 2, r * 2); g.globalAlpha = 1; continue; }
+      if (n.i === PT.sel) { g.strokeStyle = '#8ff4ff'; g.lineWidth = 5; g.beginPath(); g.arc(n.x, n.y, [24, 29, 43, 62, 42][n.k] + (pul ? 3 : 0), 0, 7); g.stroke(); }
+      const c = this.node(n, o ? 2 : a ? 1 : 0), s = c.width * 1.22; g.drawImage(c, n.x - s / 2, n.y - s / 2, s, s);
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0); g.textAlign = 'center'; const txt = (s, x, y, f, q) => { g.font = `700 ${f}px Chakra, sans-serif`; g.lineWidth = f * .28; g.lineJoin = 'round'; g.strokeStyle = '#120c20'; g.strokeText(s, x, y); g.fillStyle = q; g.fillText(s, x, y); };
+    if (v.z > .24) for (let i = 0; i < 11; i++) { const n = N[i]; txt(CLASSES[n.c].n, X + n.x * z, Y + n.y * z + 44 * z + 12 * css, 12 * css, i === st ? '#ffd860' : '#c8bcdc'); } if (v.z >= .55) for (const n of N) if (n.k > 1 && n.k < 4 && n.x > x0 && n.x < x1 && n.y > y0 && n.y < y1) txt(n.n, X + n.x * z, Y + n.y * z + (n.k === 3 ? 50 : 36) * z + 10 * css, (n.k === 3 ? 13 : 11) * css, n.k === 3 ? '#ffb0b8' : lit(n.i) ? '#ffe890' : '#cfc4e4');
+    return true;
+  },
+  loop() { const me = this.lp = {}, L = this; let last = 0; const f = n => { if (L.lp !== me || !document.getElementById('ptc')) return; requestAnimationFrame(f); if (n - last < (L.mv ? 14 : 80)) return; last = n; L.mv = 0; L.draw(n / 1000); }; requestAnimationFrame(f); },
+};
+PT.zoomTo = function (k, cx, cy) { const c = document.getElementById('ptc'), v = this.v; if (!c) return; const w = c.clientWidth, h = c.clientHeight, x = (cx ?? w / 2) - w / 2, y = (cy ?? h / 2) - h / 2, mn = Math.min(w, h) / 6000, z = clamp(v.z * k, mn, 1.6); v.x += x / v.z - x / z; v.y += y / v.z - y / z; v.z = z; this.hold(); };
+PT.hold = function () { const v = this.v; v.x = clamp(v.x, -2900, 2900); v.y = clamp(v.y, -2900, 2900); PTD.mv = 1; };
+PT.home = function () { const n = this.T.N[this.start()] || this.T.N[0], z = onPC() ? .6 : .5; this.v = { x: n.x * 1.25, y: n.y * 1.25, z }; };
+PT.nodeAt = function (px, py) { const c = document.getElementById('ptc'), v = this.v, x = (px - c.clientWidth / 2) / v.z + v.x, y = (py - c.clientHeight / 2) / v.z + v.y; let b = -1, bd = 1e9; for (const n of this.T.N) { const d = Math.hypot(n.x - x, n.y - y) - [2, 8, 20, 34, 14][n.k]; if (d < bd) { bd = d; b = n.i; } } return bd * v.z < 24 ? b : -1; };
+PT.pick = function (i) { this.sel = i; this.path = i >= 0 ? this.way(i) : null; this.card(); PTD.mv = 1; };
+PT.lines = b => cardText(b).map(x => `<li>${x}</li>`).join('');
+PT.card = function () {
+  const e = document.getElementById('pti'); if (!e) return; const n = this.T.N[this.sel], left = this.left(), a = this.data().a; document.getElementById('ptn').innerHTML = `<b>${left}</b> แต้มเหลือ <small>ใช้ไป ${a.length}</small>`;
+  if (!n) { const b = this.sum(), K = a.map(i => this.T.N[i]).filter(n => n.key); e.classList.add('nil'); e.innerHTML = `<h3>${a.length ? 'โบนัสรวมจากผัง' : 'ผังพาสซีฟ'}</h3>${a.length ? `${K.map(n => `<p class="ky"><b>${n.n}</b> ${PTK[n.key][1]}</p>`).join('')}<ul>${this.lines(b)}</ul>` : `<p class="dim">ได้ 1 แต้มต่อเลเวลตั้งแต่ Lv.${this.LV0} แตะโหนดที่อยากได้ แล้วระบบจะหาทางเดินที่สั้นที่สุดให้ คืนแต้มได้ฟรีทุกเมื่อ</p>`}`; return; }
+  e.classList.remove('nil'); const on = this.set().has(n.i), w = this.path, tag = n.k === 4 ? 'จุดเริ่ม' : n.k === 3 ? 'พลังหลัก มีทั้งข้อดีและข้อเสีย' : n.k === 2 ? 'โหนดใหญ่ · ' + PTH[n.th][0] : n.k ? PTH[n.th][0] : 'ค่าสเตตัส'; let bt = '';
+  if (n.k !== 4) if (on) { const d = this.drop(n.i).length; bt = `<button class="btn" data-a="pt:give">คืน ${d} แต้ม</button>`; } else if (w?.length) bt = `<button class="btn gold" data-a="pt:take" ${w.length > left ? 'disabled' : ''}>${w.length > 1 ? `อัปเส้นทาง ${w.length} แต้ม` : 'อัป 1 แต้ม'}</button>`;
+  e.innerHTML = `<h3>${n.k === 4 ? CLASSES[n.c].n : n.n || (n.k ? PTH[n.th][0] : cardText(n.b)[0])}</h3><small class="dim">${tag}${on ? ' · อัปแล้ว' : ''}</small>${n.key ? `<p>${PTK[n.key][1]}</p>` : `<ul>${this.lines(n.b)}</ul>`}${!on && w?.length > left ? `<p class="dim">ต้องใช้ ${w.length} แต้ม</p>` : ''}<div class="btns">${bt}<button class="btn" data-a="pt:none">ปิด</button></div>`;
+};
+UI.titles.ptree = 'ผังพาสซีฟ';
+UI.w_ptree = function () { PT.data(); return `<div class="ptw"><div class="ptv"><canvas id="ptc"></canvas><div class="ptz"><button class="btn" data-a="pt:in" aria-label="ขยาย">+</button><button class="btn" data-a="pt:out" aria-label="ย่อ">−</button><button class="btn" data-a="pt:home" aria-label="กลับจุดเริ่ม">⌂</button></div></div><div class="pts"><div class="ptn" id="ptn"></div><div class="ptf">${PT.FIND.map(f => `<button class="${PT.find === f[0] ? 'on' : ''}" data-a="pt:find:${f[0]}">${f[1]}</button>`).join('')}</div><div class="pti" id="pti"></div><div class="btns pta"><button class="btn gold" data-a="pt:auto">อัปให้อัตโนมัติ</button><button class="btn" data-a="pt:reset">คืนทั้งหมด</button></div><label class="chk" title="อัปเองเมื่อเลเวลขึ้น"><input type="checkbox" id="ptau" ${S.pt.au ? 'checked' : ''}> อัปเองเมื่อเลเวลขึ้น</label></div></div>`; };
+UI.after_ptree = function (keep) {
+  const c = document.getElementById('ptc'), Q = new Map(); let mv = 0, g0 = 0; if (!keep) { PT.sel = -1; PT.path = null; PT.find = ''; PT.home(); } PT.card(); IMG.skillicons.ready?.then?.(() => { PTD.spr = {}; });
+  const at = e => { const r = c.getBoundingClientRect(), k = c.clientWidth / r.width || 1; return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k }; }, two = () => { const [a, b] = [...Q.values()]; return [Math.hypot(a.x - b.x, a.y - b.y), (a.x + b.x) / 2, (a.y + b.y) / 2]; };
+  c.onpointerdown = e => { if (e.isPrimary) Q.clear(); try { c.setPointerCapture(e.pointerId); } catch { } Q.set(e.pointerId, at(e)); if (Q.size === 1) mv = 0; if (Q.size === 2) { g0 = two()[0]; mv = 99; } };
+  c.onpointermove = e => { const o = Q.get(e.pointerId); if (!o) return; const p = at(e); if (Q.size === 1) { mv += Math.abs(p.x - o.x) + Math.abs(p.y - o.y); if (mv > 7) { PT.v.x -= (p.x - o.x) / PT.v.z; PT.v.y -= (p.y - o.y) / PT.v.z; PT.hold(); } } Q.set(e.pointerId, p); if (Q.size === 2) { const [d, x, y] = two(); if (g0) PT.zoomTo(d / g0, x, y); g0 = d; } };
+  c.onpointerup = e => { const p = Q.get(e.pointerId); Q.delete(e.pointerId); if (p && !Q.size && mv <= 7) { const i = PT.nodeAt(p.x, p.y); if (i >= 0 && i === PT.sel && !PT.set().has(i) && PT.path?.length && e.detail !== 1 && G.now2 > performance.now()) ACTS.pt('take'); else { PT.pick(i); if (i >= 0) Snd.play('item'); } G.now2 = performance.now() + 350; } }; c.onpointercancel = e => Q.delete(e.pointerId);
+  c.onwheel = e => { e.preventDefault(); const p = at(e); PT.zoomTo(e.deltaY < 0 ? 1.18 : 1 / 1.18, p.x, p.y); }; const k = document.getElementById('ptau'); if (k) k.onchange = () => { S.pt.au = k.checked ? 1 : 0; if (S.pt.au) ACTS.pt('auto'); save(); }; PTD.loop();
+};
+ACTS.pt = (a, k) => {
+  if (a === 'in' || a === 'out') return PT.zoomTo(a === 'in' ? 1.35 : 1 / 1.35); if (a === 'home') { PT.home(); PTD.mv = 1; return; } if (a === 'none') return PT.pick(-1);
+  if (a === 'find') { PT.find = PT.find === k ? '' : k; document.querySelectorAll('.ptf button').forEach(b => b.classList.toggle('on', b.dataset.a === 'pt:find:' + PT.find)); if (PT.find && PT.v.z > .35) PT.zoomTo(.3 / PT.v.z); return; }
+  if (a === 'take') { if (PT.path?.length && PT.take(PT.path)) { Snd.play('learn'); PT.pick(PT.sel); } return; } if (a === 'give') { PT.give(PT.sel); Snd.play('point'); return PT.pick(PT.sel); }
+  if (a === 'auto') { const n = PT.auto(); if (n) Snd.play('learn'); UI.toast(n ? `อัปพาสซีฟ ${n} แต้ม` : 'ไม่มีแต้มเหลือ', n ? 'gold' : undefined); PT.pick(-1); return; }
+  if (a === 'reset') { if (!S.pt.a.length) return; S.pt.a = []; S.pt.au = 0; const e = document.getElementById('ptau'); if (e) e.checked = false; PT.after(); Snd.play('point'); UI.toast('คืนแต้มพาสซีฟทั้งหมดแล้ว'); PT.pick(-1); }
+};
+window.GMX = window.GMX || {}; GMX.ptree = { n: 'ผังพาสซีฟ', html: () => '<div class="btns"><button class="btn" data-a="ptgm:50">เพิ่ม 50 แต้ม</button><button class="btn" data-a="ptgm:0">ล้างแต้มพิเศษ</button></div>' }; ACTS.ptgm = n => { const p = PT.data(); p.x = +n ? (p.x || 0) + +n : 0; if (PT.left() < 0) p.a = []; PT.after(); UI.toast('เรียบร้อย', 'gold'); };
