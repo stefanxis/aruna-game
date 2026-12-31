@@ -1,0 +1,44 @@
+// What a dungeon holds: pictures of the things it gives (with their grade and chance) and of the monsters inside, for the level that is picked.
+'use strict';
+const DUNL = {
+  /** the ten kinds a room of this level draws from (mobsNear takes some of them at random) */
+  pool: lv => mobsNear(lv, 10).sort((a, b) => MOBS[a].lv - MOBS[b].lv),
+  tier: lv => { let t = 0; TIER_LV.forEach((v, i) => { if (lv >= v - 1) t = i; }); return t; },
+  tile: (pic, n, name, note = '', r = -1) => `<div class="dl${r >= 0 ? ' r' + r : ''}"><span class="slot${r >= 0 ? ' r' + r : ''}">${pic}${n ? `<em>${n}</em>` : ''}</span><b${r >= 0 ? ` style="color:${RAR[r].c}"` : ''}>${esc(name)}</b>${note ? `<small>${note}</small>` : ''}</div>`,
+  good(k, n, note) { const g = goodOf(k); return this.tile(ic(g.ic || k, 40), n ? '×' + fmt(n) : '', k === 'gold' ? 'ทอง' : g.n, note); },
+  /** the seven slots of the tier, then how likely each grade is */
+  gear(lv, minR, head, Q0) {
+    const t = this.tier(Math.min(MAXLV, lv)), P_ = [52, 30, 13, 4, 1], Q = Q0 || P_.map((p, i) => i < minR ? 0 : i === minR ? P_.slice(0, i + 1).reduce((a, b) => a + b) : p);
+    return `<h5>${head} <small>Lv.${t ? TIER_LV[t - 1] + '–' : ''}${TIER_LV[t]}</small></h5><div class="dls">${Object.keys(SLOTS).map(s => this.tile(ic(itemIcon({ s, w: wtsOf(S)[0], t, r: minR }), 40), '', SLOTS[s], '', minR)).join('')}</div><p class="dlr">${Q.map((q, i) => q ? `<em style="--c:${RAR[i].c}">${RAR[i].n} ${q}%</em>` : '').join('')}</p>`;
+  },
+  mobs: (L, head, lv) => `<h4>${head}</h4><div class="dls mb">${L.map(k => { const d = MOBS[k]; return `<div class="dl">${MUI.mob(k)}<b>${esc(d.n)}</b><small>Lv.${lv ?? d.lv} · ธาตุ${EL_TH[d.el] || d.el}</small></div>`; }).join('')}</div>`,
+  mat: L => [...new Set(L.map(k => MOBS[k].drop).filter(d => d && !GOODS[d]?.d && !['gold', 'gear', 'card'].includes(d)))],
+  item(k, t) {
+    const lv = ILV[t] + 6, L = this.pool(ILV[t] + 3), N = this.pool(lv), pot = 1 + (lv >= 20) + (lv >= 45) + (lv >= 70), A = [this.good('gold', k === 'gold' ? goldU(lv) * 12 : goldU(lv))]; let g = '', note = 'จำนวนที่เห็นคือแรงก์ S · แรงก์ A ได้ 70% · B ได้ 40% · C ได้ 12%';
+    if (k === 'ore') { A.push(this.good('ore', 8 + t * 3)); if (t) A.push(this.good('crystal', 2, 'A และ B ได้ 1')); }
+    if (k === 'gear') { note = 'แรงก์ S ได้ 3 ชิ้น · A 2 ชิ้น · B 1 ชิ้น · C ได้แร่ 1 ก้อน'; g = this.gear(lv, 2, 'ชิ้นแรก') + this.gear(lv, 1, 'ชิ้นที่ 2 และ 3'); }
+    if (k === 'card') { note = `แรงก์ S มีโอกาสได้การ์ด ${CDROP.pc(CDROP.dun)} · A ${CDROP.pc(CDROP.dun * .7)} · B ${CDROP.pc(CDROP.dun * .4)} · C ${CDROP.pc(CDROP.dun * .12)} ถ้าไม่ได้การ์ดจะได้แร่แทน`; A.push(this.good('ore', 4, 'เมื่อไม่ได้การ์ด')); g = `<h5>การ์ดที่อาจได้ 1 ใบ</h5><div class="dls">${N.map(m => this.tile(ic('card', 40), '', CARDS[m]?.n || 'การ์ด' + MOBS[m].n, CARDS[m] ? 'ใส่' + SLOTS[CARDS[m].slot] : '')).join('')}</div>`; }
+    if (k === 'exp') { const x = xpU(Math.min(S.lv, lv + 8)) * 10; A.push(this.tile(ic('ui_star', 40), '', 'EXP ' + fmt(Math.round(x))), this.tile(ic('ui_star', 40), '', 'Job EXP ' + fmt(Math.round(x)))); }
+    if (k === 'mat') { A.push(this.good('hp' + pot, 16), this.good('mp' + pot, 10)); if (t > 1) A.push(this.good('elixir', 1, 'เฉพาะแรงก์ S')); const M_ = this.mat(N); g = `<h5>วัตถุดิบ สุ่มไม่เกิน 3 ชนิด ชนิดละ 8 ขึ้นไป</h5><div class="dls">${M_.map(m => this.good(m)).join('')}</div>`; }
+    return `<h4>ของที่ได้รับ</h4><p class="dim">${note}</p><div class="dls">${A.join('')}</div>${g}${this.mobs(L, 'มอนสเตอร์ในดันเจียนนี้ สุ่ม 3 จาก 10 ชนิด', ILV[t] + 3)}`;
+  },
+  /** what the monsters themselves leave behind on open floors */
+  field(lv, boss) { const L = this.pool(lv); return `<h5>มอนสเตอร์ดรอป</h5><div class="dls">${this.mat(L).map(m => this.good(m, 0, '40%')).join('')}${this.good('ore', 0, '6%')}${this.tile(ic('card', 40), '', 'การ์ดของตัวที่ล้ม', CDROP.pc(CDROP.mob))}</div>${this.gear(lv, 0, 'อุปกรณ์จากมอนสเตอร์')}<h5>บอสดรอป (ทุก 5 ชั้น)</h5><div class="dls">${this.good('chest', 1)}${lv > 30 ? this.good('crystal', 1) : ''}${this.good('ore', 0, '4–7 ก้อน')}${this.tile(ic('card', 40), '', 'การ์ดบอส', CDROP.pc(CDROP.boss))}</div>${this.gear(lv, 1, 'อุปกรณ์จากบอส 3 ชิ้น', [0, 32, 49, 17, 2])}`; },
+  inf() {
+    const lv = Math.max(1, S.lv - 3), B = WB_LIST.filter(b => Math.abs(MOBS[b].lv - (lv + 3)) < 25).concat('b_demon').slice(0, 6);
+    return `<h4>ของที่ได้รับ</h4><h5>ผ่านแต่ละชั้น</h5><div class="dls">${this.good('gold', goldU(lv) * .7)}${this.tile(ic('ui_star', 40), '', 'EXP และ Job EXP')}${this.good('chest2', 1, 'ทุก 5 ชั้น')}${this.good('ore', 3, 'ทุก 5 ชั้น')}</div><h5>หีบสมบัติในชั้น</h5><div class="dls">${this.good('gold')}${this.good('ore', 0, '40% · 1–2 ก้อน')}${this.good(shopPot('hp'), 1, '40%')}${this.tile(ic(itemIcon({ s: 'armor', t: this.tier(lv), r: 1 }), 40), '', 'อุปกรณ์', '30% · ' + RAR[1].n + 'ขึ้นไป', 1)}</div>${this.field(lv)}${this.mobs(this.pool(lv), `มอนสเตอร์ชั้นแรก Lv.${lv} สุ่ม 3 จาก 10 ชนิด`, lv)}${this.mobs(B, 'บอสที่อาจเจอทุก 5 ชั้น', lv + 3)}`;
+  },
+  tow(f) {
+    const lv = towLv(f), n5 = Math.ceil(f / 5) * 5, n10 = Math.ceil(f / 10) * 10, n20 = Math.ceil(f / 20) * 20, n30 = Math.ceil(f / 30) * 30, nx = n => 'ครั้งถัดไปชั้น ' + n;
+    return `<h4>ของที่ได้รับ</h4><h5>รางวัลผ่านชั้น สัปดาห์ละครั้ง</h5><div class="dls">${this.good('gold', goldU(lv), 'ทุกชั้น · ทุก 5 ชั้น ×3')}${this.tile(ic('ui_star', 40), '', 'EXP และ Job EXP', 'ทุกชั้น')}${this.good('ore', 3, 'ทุก 5 ชั้น<br>' + nx(n5))}${this.good('chest2', 1, 'ทุก 5 ชั้น<br>' + nx(n5))}${this.good('key_boss', 1, 'ทุก 10 ชั้น<br>' + nx(n10))}${this.good('crystal', 1, 'ทุก 10 ชั้น<br>' + nx(n10))}${this.good('lgcore', f > 50 ? 2 : 1, 'ทุก 10 ชั้น<br>' + nx(n10))}${this.good('chest3', 1, 'ทุก 20 ชั้น<br>' + nx(n20))}${this.tile(ic('mn_legend', 40), '', 'ของในตำนาน', 'ทุก 30 ชั้น<br>' + nx(n30))}</div>${this.field(lv)}${this.mobs(this.pool(lv), `มอนสเตอร์ชั้น ${f} Lv.${lv} สุ่ม 3 จาก 10 ชนิด`, lv)}`;
+  },
+};
+addEventListener('load', () => {
+  const w0 = UI.w_dungeon, put_ = (h, mark, add) => { const i = h.indexOf(mark); return i < 0 ? h + add : h.slice(0, i) + add + h.slice(i); };
+  UI.w_dungeon = function () {
+    const h = w0.call(this), t = this.tabs.dungeon;
+    if (t === 'inf') return put_(h, '<h4>เงื่อนไขที่อาจพบ</h4>', DUNL.inf());
+    if (t === 'tow') { const cp = towCheck(); return put_(h, '<h4>กฎที่อาจพบ</h4>', DUNL.tow((this.tf != null && this.tf <= cp ? this.tf : cp) + 1)); }
+    const k = this.idk || 'gold'; return h + DUNL.item(k, this.idt?.[k] ?? Math.max(0, ILV.filter(l => S.lv >= l).length - 1));
+  };
+});
