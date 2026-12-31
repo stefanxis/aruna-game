@@ -1,0 +1,36 @@
+// Added to the page only inside the Android app: save files go through the phone's own file picker, and the back button closes windows.
+'use strict';
+{
+  const wait = {}; let n = 0;
+  window.claude = { use: async k => k !== 'downloads' ? null : { save: ({ filename, data }) => new Promise((ok, no) => { const id = ++n; wait[id] = r => r === 'ok' ? ok() : no(Object.assign(Error(r), { code: r })); ArunaApp.save(id, String(filename), String(data)); }) } };
+  window.appSaved = (id, r) => { const f = wait[id]; delete wait[id]; f?.(r); };
+  /** 1 = the game used the back button, 0 = nothing was open */
+  window.appBack = () => { try { for (const i of ['pevo', 'gwev']) { const e = document.getElementById(i); if (e) { e.click(); return 1; } } const w = UI.win, k = document.body.childElementCount, e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }); document.dispatchEvent(e); return w || e.defaultPrevented || document.body.childElementCount !== k ? 1 : 0; } catch (e) { return 0; } };
+  window.appSave = () => { try { if (!G.title && S) save(); } catch (e) { } return 1; };
+  // settings: which way the screen turns
+  addEventListener('DOMContentLoaded', () => {
+    const w0 = UI.w_set; UI.w_set = function () { return w0.call(this).replace('<div class="srw"><span>จำนวนเอฟเฟกต์', () => SROW('ทิศทางหน้าจอ', SEG('appdir', [[0, 'อัตโนมัติ'], [1, 'แนวตั้ง'], [2, 'แนวนอน']], ArunaApp.turn(-1)), 'อัตโนมัติ คือหมุนตามการถือเครื่อง') + '<div class="srw"><span>จำนวนเอฟเฟกต์'); };
+    ACTS.appdir = v => { ArunaApp.turn(+v); Snd.play('open'); UI.open('set', true); };
+  });
+  // ---------------------------------------------------------------- updates
+  const box = () => { let e = document.getElementById('appu'); if (!e) { e = document.createElement('div'); e.id = 'appu'; e.style.cssText = 'position:fixed;z-index:60;left:0;right:0;margin:auto;width:fit-content;display:flex;align-items:center;gap:8px;max-width:94vw;box-sizing:border-box;padding:5px 6px 5px 12px;background:#1b1226;border:2px solid #e0982c;color:#fff;font-size:14px;line-height:1.25'; document.body.append(e); } return e; };
+  const show = (t, B = [], secs = 0) => { const e = box(); e.textContent = ''; e.style.top = innerWidth < 600 ? '18%' : 'calc(6px + env(safe-area-inset-top,0px))'; const s = document.createElement('span'); s.textContent = t; e.append(s); for (const [n, f] of B) { const b = document.createElement('button'); b.className = 'btn'; b.style.whiteSpace = 'nowrap'; b.textContent = n; b.onclick = v => { v.stopPropagation(); f(); }; e.append(b); } clearTimeout(show.t); if (secs) show.t = setTimeout(hide, secs * 1000); }, hide = () => document.getElementById('appu')?.remove();
+  let late = null;
+  const go = () => { show('กำลังอัปเดต'); try { sessionStorage.aruna_in = 1; if (!G.title && S) { save(); sessionStorage.aruna_play = G.slot | 0; } } catch (e) { } ArunaApp.apply(); };
+  window.appUpd = o => {
+    if (typeof G === 'undefined' || document.getElementById('load')) { late = o; return; } const n = o.name || 'รุ่นใหม่';
+    if (o.st === 'down') show(`กำลังโหลด ${n} ${o.pct}%`, [], 20); else if (o.st === 'ask') show(`${n} ขนาด ${o.mb} MB`, [['โหลด', () => { show('กำลังเริ่มโหลด', [], 20); ArunaApp.fetch(); }], ['ไว้ก่อน', hide]]);
+    else if (o.st === 'ready') { if (G.title && document.getElementById('t_make')?.hidden !== false) return go(); show(`${n} พร้อมแล้ว${o.note ? `: ${o.note}` : ''}`, [['ใช้เลย', go], ['ไว้ก่อน', hide]]); }
+    else if (o.st === 'app') show('มีแอปรุ่นใหม่ ต้องติดตั้ง APK ใหม่ เซฟเดิมยังอยู่', [['ปิด', hide]]); else if (o.st === 'full') show(`พื้นที่ในเครื่องไม่พอ ต้องใช้ ${o.mb} MB`, [['ปิด', hide]]);
+    else if (o.st === 'same') show('เป็นรุ่นล่าสุดแล้ว', [], 3); else if (o.st === 'fail') show('โหลดอัปเดตไม่ได้ เกมเล่นต่อได้ตามปกติ', [], 4);
+  };
+  addEventListener('DOMContentLoaded', () => {
+    const w0 = UI.w_set; UI.w_set = function () { const h = w0.call(this); return this.st === 'save' ? h + SROW('รุ่นของเกม', '<button class="btn" data-a="appchk">ตรวจอัปเดต</button>', ArunaApp.version()) : h; }; ACTS.appchk = () => { show('กำลังตรวจอัปเดต', [], 25); ArunaApp.check(); };
+    const t = setInterval(() => {
+      if (document.getElementById('load') || !R.g || !G.title && !P) return; clearInterval(t); let i = null; try { i = sessionStorage.aruna_play; delete sessionStorage.aruna_play; } catch (e) { }
+      if (i != null && G.title && ACC.cur != null && title.slots?.[+i]) { title.at = +i; title.cont(); setTimeout(() => show(`อัปเดตเป็น ${ArunaApp.version()} แล้ว`, [], 4), 1500); }
+      const tl = document.getElementById('title'); if (tl && !document.getElementById('appv')) { const v = document.createElement('button'); v.id = 'appv'; v.textContent = `รุ่น ${ArunaApp.version()}`; v.style.cssText = 'position:fixed;left:calc(8px + env(safe-area-inset-left,0px));top:calc(3px + env(safe-area-inset-top,0px));background:none;border:0;padding:2px 4px;color:#d8c8f0;font:inherit;font-size:12px;line-height:1.2;text-decoration:underline'; v.onclick = e => { e.stopPropagation(); ACTS.appchk(); }; tl.append(v); }
+      setTimeout(() => { ArunaApp.running(); if (late) { const o = late; late = null; appUpd(o); } }, 2500);
+    }, 200);
+  });
+}
