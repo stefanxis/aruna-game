@@ -1,0 +1,732 @@
+// Combat engine: derived stats, damage, statuses, casting, ground skills, songs, minions, monster skills, battle AI. Data lives in skills.js / monsters.js.
+const CELL = 16;
+window.STATS = ['STR', 'AGI', 'VIT', 'INT', 'DEX', 'LUK']; // a window property, so a later const STATS elsewhere is still legal
+// ---------------------------------------------------------------- tables
+const EL_ORD = ['neutral', 'water', 'earth', 'fire', 'wind', 'poison', 'holy', 'dark', 'ghost', 'undead'];
+// rows = attack, columns = defence. RO level-1 table; the zero cells are softened so no class is ever stuck against its own element
+const EL_TAB = { neutral: [1, 1, 1, 1, 1, 1, 1, 1, .5, 1], water: [1, .25, 1, 1.5, .5, 1, .75, 1, 1, 1], earth: [1, 1, .25, .5, 1.5, 1, .75, 1, 1, 1], fire: [1, .5, 1.5, .25, 1, 1, .75, 1, 1, 1.25], wind: [1, 1.75, .5, 1, .25, 1, .75, 1, 1, 1],
+  poison: [1, 1, 1.25, 1.25, 1.25, .25, .75, .5, .5, .25], holy: [1, .75, .75, .75, .75, .75, .25, 1.25, .75, 1.5], dark: [1, 1, 1, 1, 1, .5, 1.25, .35, .75, .5], ghost: [1, 1, 1, 1, 1, 1, .75, .75, 1.25, 1], undead: [1, 1, 1, 1, 1, .25, 1, .25, 1, .25] };
+const elMul = (a, d) => (EL_TAB[a] || EL_TAB.neutral)[EL_ORD.indexOf(d)] ?? 1;
+const SIZE_TAB = { dagger: [1, .9, .7], katar: [.75, 1, .75], sword: [.75, 1, .75], holy: [.75, 1, .75], spear: [.75, .75, 1], bow: [1, 1, .75], mace: [.75, 1, 1], fist: [1, 1, .75] }, SZI = { S: 0, M: 1, L: 2 };
+// ---------------------------------------------------------------- small accessors (also used by the formulas in skills.js)
+/** sum of an active-buff value; strings (elements) return the newest */
+const buff = (e, k) => { let s = 0; if (e.buffs) for (const b of e.buffs) { const v = b.b && b.b[k]; if (v !== undefined) typeof v === 'number' ? s += v : s = v; } return s; };
+/** any bonus: heroes keep the full sum (gear, cards, passives, buffs) in e.b */
+const bv = (e, k) => e.hero ? k === 'atkel' && e === P ? arwEl(e) : (e.b && e.b[k]) || 0 : buff(e, k);
+const skLv = (e, id) => (e.sk && e.sk[id]) || 0, hasSt = (e, n) => !!e.st && e.st[n] > G.t;
+const ds = (e, k) => e.stat?.[k] ?? Math.round((e.lv || 1) * .6 + 5);
+const sizeOf = t => !t || t.hero ? 'M' : t.size || 'M', raceOf = t => !t ? 'formless' : t.hero ? 'demihuman' : t.race || 'formless';
+const defElOf = t => hasSt(t, 'freeze') ? 'water' : hasSt(t, 'stone') ? 'earth' : bv(t, 'defel') || (t.hero ? 'neutral' : t.el || 'neutral');
+/** player against player: damage factor per class for first, second and advanced jobs, from duel tables (no single hit takes more than a fifth of max HP) */
+/** fine balance by level: one row per job, four anchor levels each; v is the damage against monsters, p against players */
+const BAL_LV = [[8, 12, 16, 26, 37], [42, 50, 60, 69], [42, 50, 60, 69], [73, 86, 101, 118, 187], [73, 86, 101, 118, 187]], /* solved by simulation: v against monsters, p against players; [class][job][level anchor] */ BAL = {v: {monk: [[1.873, 2.954, 4.312, 2.192, 1.523], [1.237, 1.551, 0.976, 1.115], [0.516, 0.538, 0.575, 0.706], [1.975, 1.773, 1.664, 1.715, 1.6], [1.439, 1.639, 1.668, 1.619, 1.439]], priest: [[1.057, 1.355, 1.099, 0.957, 0.742], [0.972, 1.046, 1.04, 1.113], [0.74, 0.663, 0.707, 0.792], [0.872, 0.989, 0.915, 0.847, 0.599], [0.466, 0.441, 0.455, 0.436, 0.457]], puppet: [[2.29, 0.813, 0.67, 0.754, 0.494], [0.878, 1.118, 1.19, 1.235], [0.488, 0.404, 0.324, 0.342], [0.498, 0.51, 0.616, 0.572, 0.538], [0.544, 0.463, 0.448, 0.434, 0.438]], mystic: [[1.163, 1.14, 1.016, 1.162, 0.654], [0.607, 0.762, 0.595, 0.556], [0.691, 0.876, 0.761, 0.927], [0.637, 0.615, 0.666, 0.609, 0.59], [0.807, 0.786, 0.622, 0.785, 0.881]], sword: [[2.834, 2.232, 1.755, 1.487, 1.42], [0.698, 0.567, 0.515, 0.564], [0.621, 0.472, 0.55, 0.592], [0.466, 0.575, 0.566, 0.631, 0.709], [0.312, 0.454, 0.479, 0.565, 0.643]], archer: [[2.616, 2.886, 2.385, 1.413, 0.74], [1.782, 1.964, 1.919, 2.634], [0.873, 0.783, 1.42, 1.844], [0.851, 0.922, 0.85, 0.79, 0.621], [0.806, 0.943, 1.033, 0.95, 0.886]], mage: [[0.631, 0.722, 0.628, 0.921, 0.699], [0.792, 0.821, 0.581, 0.66], [0.523, 0.631, 0.984, 0.793], [0.849, 0.805, 0.801, 0.77, 0.769], [0.548, 0.565, 0.591, 0.582, 0.572]], assassin: [[0.935, 1.628, 1.74, 1.755, 1.185], [1.373, 1.449, 1.349, 1.298], [1.046, 1.08, 1.296, 1.391], [1.309, 1.657, 1.725, 1.831, 2.05], [0.852, 0.991, 0.953, 0.978, 1.197]], paladin: [[1.444, 1.622, 1.535, 1.643, 1.603], [1.02, 0.97, 0.755, 0.816], [0.298, 0.282, 0.369, 0.379], [0.939, 1.081, 1.191, 1.266, 1.342], [0.521, 0.637, 0.498, 0.66, 0.782]], necro: [[0.925, 0.78, 0.647, 0.83, 0.683], [1.073, 1.238, 1.226, 1.556], [0.343, 0.306, 0.293, 0.324], [0.71, 0.792, 0.841, 0.82, 0.854], [0.444, 0.562, 0.655, 0.778, 0.712]], void: [[0.963, 0.61, 0.584, 0.637, 0.652], [0.357, 0.398, 0.267, 0.328], [1.089, 1.269, 0.816, 0.593], [0.403, 0.586, 0.701, 0.833, 0.782], [1.119, 1.129, 1.119, 1.069, 1.214]]}, p: {monk: [[0.934, 1.355, 1.412, 1.363, 2.88], [1.594, 1.28, 0.923, 0.623], [1.248, 2.046, 3.126, 2.123], [1.423, 1.194, 3.024, 2.239, 1.489], [4.429, 3.613, 4.647, 5.469, 2.506]], priest: [[1.024, 0.921, 0.956, 0.656, 1.021], [0.993, 1.337, 1.114, 1.872], [0.405, 0.511, 0.646, 0.606], [0.551, 0.634, 0.847, 0.767, 0.821], [2.384, 2.343, 1.291, 1.477, 1.368]], puppet: [[1.239, 0.783, 0.746, 0.953, 0.993], [1.13, 1.286, 1.864, 2.085], [0.99, 0.739, 1.015, 1.162], [0.95, 0.8, 0.918, 0.808, 1.395], [2.125, 2.009, 1.194, 1.874, 3.421]], mystic: [[1.162, 1.162, 1.162, 1.088, 1.088], [0.959, 0.626, 0.643, 0.478], [1.202, 1.466, 1.368, 2.056], [0.445, 0.323, 0.519, 0.352, 0.428], [2.163, 1.645, 2.202, 2.381, 4.422]], sword: [[0.945, 1.451, 2.306, 2.218, 3.531], [1.095, 1.276, 0.78, 0.786], [0.998, 0.472, 0.789, 0.927], [0.7, 0.736, 0.47, 0.43, 0.506], [0.556, 0.236, 0.29, 0.269, 0.341]], archer: [[1.211, 1.452, 1.336, 1.691, 1.972], [0.943, 1.121, 0.951, 0.904], [1.054, 1.11, 1.358, 0.849], [0.852, 0.704, 0.519, 0.527, 0.323], [0.682, 0.748, 0.743, 0.879, 0.967]], mage: [[1.01, 1.14, 0.86, 0.805, 1.027], [0.979, 0.941, 1.302, 1.126], [1.23, 1.415, 1.665, 2.025], [1.645, 0.805, 0.888, 0.624, 0.434], [3.187, 3.717, 3.841, 5.074, 2.322]], assassin: [[0.434, 0.449, 0.47, 0.448, 0.556], [1.2, 0.942, 0.723, 0.783], [1.069, 1.363, 1.604, 2.152], [0.588, 0.469, 0.579, 0.562, 0.761], [2.195, 2.535, 2.753, 2.164, 3.183]], paladin: [[0.717, 0.697, 0.852, 1.289, 1.795], [1.811, 0.834, 0.596, 0.545], [2.033, 1.646, 1.13, 1.084], [0.595, 0.466, 0.616, 0.655, 0.83], [0.909, 1.189, 1.568, 1.425, 0.43]], necro: [[1.357, 1.004, 0.899, 0.842, 1.864], [2.104, 1.787, 2.656, 2.449], [1.427, 1.859, 0.891, 0.825], [0.679, 0.467, 0.417, 0.441, 0.56], [0.574, 0.342, 0.256, 0.269, 0.338]], void: [[1.419, 1.254, 0.914, 1.233, 1.268], [0.666, 0.605, 0.475, 0.513], [0.825, 0.853, 0.703, 0.579], [0.442, 0.601, 0.574, 0.576, 0.851], [0.972, 0.875, 0.784, 0.743, 1.37]]}};
+const balOf = (w, cls, job, lv) => { const T = BAL[w][cls]?.[job | 0], A = BAL_LV[job | 0]; if (!T) return 1; if (lv <= A[0]) return T[0]; for (let i = 1; i < A.length; i++) if (lv <= A[i]) return lerp(T[i - 1], T[i], (lv - A[i - 1]) / (A[i] - A[i - 1])); return T[A.length - 1]; };
+const PVPM = { monk: [.9, 1.5, 2.2, 1.6, 2.75], priest: [.8, 1, 1, 1, 1], puppet: [.6, .7, .8, .8, .8], mystic: [.7, .9, .8, 1, .8], sword: [0.76, 1.236, 1.1, 1.232, 1.1], archer: [0.962, 1.978, 0.989, 3.202, 0.895], mage: [0.561, 1.299, 0.586, 0.922, 0.542], assassin: [1.796, 1.545, 0.895, 1.855, 0.629], paladin: [1.667, 1.176, 1.15, 1.127, 1.15], necro: [0.27, 0.526, 0.372, 0.573, 0.609], void: [1.107, 0.766, 0.704, 1.061, 0.93] };
+/** normal attack of a hero; a class may give some jobs their own */
+let basicOf = e => e === P && arwOut(e) ? ARWM : e.C.jb?.[e.job | 0] || e.C.basic;
+const isUndead = t => !t.hero && (t.race === 'undead' || t.el === 'undead'), isEvil = t => isUndead(t) || !t.hero && (t.race === 'demon' || t.el === 'dark');
+const isHid = e => !!buff(e, 'hide'), behind = (e, t) => !!t && (t.tgt !== e || hasSt(t, 'stun') || hasSt(t, 'freeze') || hasSt(t, 'sleep') || hasSt(t, 'blind') || !t.hero && t.flip === (t.x < e.x));
+const miscK = e => 1 + (e.lv || 1) / 45, blitz = e => 80 + 6 * skLv(e, 'steelcrow') + ds(e, 'AGI') + ds(e, 'LUK') + (ds(e, 'DEX') / 10 | 0) * 2 + (e.atk || 0) * .25;
+// skill options from gear, runes and affixes: sk_ damage %, hit_ extra hits, area_ radius %, cd_ cooldown -%, sp_ SP -%, vct_ cast -%, rg_ range px; sk_all / area_all / cd_all hit every skill
+const MOD0 = { dmg: 0, hit: 0, area: 0, cd: 0, sp: 0, vct: 0, rg: 0 }, MODK = /^(sk|hit|area|cd|sp|vct|rg)_/;
+function skMod(e, id) { if (!e.hasMod) return MOD0; const b = e.b, n = k => +b[k] || 0; return (e.mod ||= {})[id] ||= { dmg: n('sk_' + id) + n('sk_all'), hit: Math.floor(n('hit_' + id)), area: n('area_' + id) + n('area_all'), cd: Math.min(80, n('cd_' + id) + n('cd_all')), sp: Math.min(80, n('sp_' + id) + n('sp_all')), vct: n('vct_' + id), rg: n('rg_' + id) }; }
+window.skillAffix = skMod;
+/** the skill as this caster owns it: larger radius, extra hits (xh) */
+function kFor(e, id) { const k = SKILLS[id]; if (!e.hasMod || !k) return k; const M = skMod(e, id); if (!M.hit && !M.area) return k; return M.k ||= Object.assign(Object.create(k), { r: k.r * (1 + M.area / 100), xh: M.hit, ...(k.r2 ? { r2: k.r2 * (1 + M.area / 100) } : {}) }); }
+const gd = (e, x, y) => Math.hypot(e.x - x, (e.y - y) * 1.5);
+const inZone = (e, act) => (G.zones || []).some(z => (z.act === act || z.id === act) && gd(e, z.x, z.y) < z.r);
+const minionsOf = (e, k) => G.ents.filter(m => m.kind === 'minion' && m.owner === e && !m.dead && !m.pet && (!k || m.k === k));
+const corpses = (p, r) => (G.corpses || []).filter(c => gd(c, p.x, p.y) < r);
+const foes = (e, x, y, r) => G.ents.filter(m => m.team && !m.dead && hostile(e, m) && gd(m, x, y) < r + (m.r || 9) * .7);
+/** in guild wars and team duels everybody on a side shares heals and blessings, ours as well as theirs */
+const teamWar = () => typeof M !== 'undefined' && !!M && (M.k === 'gwar' || M.k === 'pvp');
+const allies = (e, r = 220) => G.ents.filter(m => !m.dead && m.team === e.team && !m.pet && (m === e || m.hero || m.kind === 'minion') && (m.hero && e.hero && teamWar() || (m === e || e !== P && !e.party ? m === e || m.owner === e || e.team !== 1 && m.hero : m === P || m.party || m.owner === P)) && dist(m, e) < r);
+const aimOf = (e, t) => t ? Math.atan2(t.y - e.y, t.x - e.x) : e.dir === 'u' ? -Math.PI / 2 : e.dir === 's' ? (e.flip ? Math.PI : 0) : e.hero ? Math.PI / 2 : e.flip ? Math.PI : 0;
+// ---------------------------------------------------------------- effects: never invisible, never crash
+const FX_EL = { fire: 'boom', water: 'nova', wind: 'zap', earth: 'quake', poison: 'poison', holy: 'smite', dark: 'dark', ghost: 'orbhit', undead: 'dark', neutral: 'hit' };
+const hasFx = n => !!(META.vfx[n] || META.alias?.[n] && META.vfx[META.alias[n]]);
+/** resolve s_<id>, p_<id>, a_<id> to an existing sheet; loops fall back to null when nothing suitable exists */
+function vfxName(n) {
+  if (hasFx(n)) return n; const m = /^([spa])_(\w+?)(_b)?$/.exec(n), k = m && SKILLS[m[2]]; if (!k) return hasFx(n) ? n : 'hit';
+  if (m[1] === 'p') return ['bow'].includes(k.snd) || k.pfx === 'arrow' ? 'arrow' : k.el === 'fire' ? 'fireball' : k.el === 'holy' ? 'holybolt' : k.ty === 'm' ? 'magic' : 'arrow';
+  if (m[1] === 'a') return m[3] ? null : ['zone', 'song', 'trap'].includes(k.kind) && k.on !== 'self' ? 'mire' : null;
+  return k.mob || k.cnt ? 'summon' : k.kind === 'heal' ? 'heal' : ['buff', 'stance', 'song'].includes(k.kind) ? 'guard' : k.kind === 'melee' ? 'crit' : FX_EL[k.el] || 'hit';
+}
+const sfx = (n, x, y, o) => { const v = vfxName(n); return v ? fx(v, x, y, o) : null; };
+const seen = (x, y) => !G.fast && Math.abs(x - P.x) < 520 && Math.abs(y - P.y) < 360;
+/** draw sheet n so that it fills radius r: one sheet, a slightly scaled one, or a centre plus a ring of copies */
+function cover(n, x, y, r, o = {}) {
+  const v = vfxName(n), m = v && META.vfx[v]; if (!m || !seen(x, y)) return [m && o.life ? fx(v, x, y, o) : null]; const q = 2 * r / (m.cw || m.w); if (q <= 1.15) return [fx(v, x, y, o)]; if (q <= 1.75) return [fx(v, x, y, { ...o, sc: Math.round(q * 4) / 4 })];
+  const L = [fx(v, x, y, o)], mw = m.cw || m.w, d = r - mw * .45, c = Math.min(9, Math.ceil(TAU * d / (mw * .9))); for (let i = 0; i < c; i++) L.push(fx(v, x + Math.cos(i * TAU / c) * d, y + Math.sin(i * TAU / c) * d * .6, o)); return L;
+}
+const HITFX = { fire: 'burn', water: 'hit', wind: 'zap', earth: 'darthit', holy: 'lighthit', dark: 'orbhit', ghost: 'orbhit', poison: 'darthit', undead: 'orbhit', neutral: 'hit' };
+/** sheets that already draw every hit of the skill; extra hits from options still get a spark */
+const SHOWN = new Set(['sonicblow', 'chaincombo', 'chaincrush', 'spiralpierce', 'doublestrafe', 'beaststrafe', 'holycross', 'darkcross', 'blitzbeat', 'thunderstorm', 'vermilion', 'blinkflurry', 'finalstep', 'worldsplit', 'voidlance', 'bigcrunch', 'deadlystorm', 'pierce']);
+const spark = (k, t) => { if (seen(t.x, t.y)) fx(k.ty === 'p' && k.wel ? 'hit' : HITFX[k.el] || 'hit', t.x + rnd(-9, 9), t.y - Math.min(30, (t.h || 40) * .4) + rnd(-8, 6)); };
+const say1 = (t, s) => num(t.x, t.y - (t.h || 40), s, 2);
+// ---------------------------------------------------------------- derived hero stats
+const WEAPON_OF = e => e.eq?.weapon?.w || CLASSES[e.cls].wt;
+/** attack delay in ms per half swing for [first, second a, second b, advanced a, advanced b] job, after the classic weapon delay table (a lower number is faster) */
+const AMOT = { monk: [520, 470, 490, 450, 470], priest: [640, 610, 600, 590, 580], puppet: [640, 610, 590, 590, 570], mystic: [640, 560, 600, 540, 580], sword: [560, 540, 530, 520, 505], archer: [620, 590, 620, 570, 600], mage: [680, 625, 550, 610, 535], assassin: [500, 480, 500, 460, 480], paladin: [580, 540, 550, 520, 530], necro: [680, 640, 625, 625, 600], void: [560, 480, 625, 460, 610] };
+/** player characters walk and swing this much faster than the first versions of the game did */
+const HERO_PACE = 1.1;
+/** seconds one swing or shot keeps the body busy: the shortest wait after a physical skill */
+const motionOf = e => clamp(.5 / e.aspd, .1, .7);
+/** Classic stats: ATK, MATK and attack delay follow the old curves (every 10 STR, 7 and 5 INT count twice), HIT, FLEE, DEF and cast time follow the newer ones because the monsters are built for them. Status ATK / MATK come from stats, weapon ATK / MATK from gear. See docs/STATS.md */
+function heroStats(e) {
+  const C = CLASSES[e.cls], j = e.job | 0, b = {}, add = o => { for (const k in o) { const v = o[k]; b[k] = typeof v === 'number' ? (typeof b[k] === 'number' ? b[k] : 0) + v : v && typeof v === 'object' && !Array.isArray(v) ? { ...b[k], ...v } : v; } }, st = e.st0 || (e.st0 = { STR: 5, AGI: 5, VIT: 5, INT: 5, DEX: 5, LUK: 5 }), lv = e.lv;
+  e.C = C; e.b = b; let wa = 0, wm = 0;
+  for (const s in e.eq || {}) { const it = e.eq[s]; if (!it) continue; const g = gearStat(it); if (s === 'weapon') { wa = g.atk || 0; wm = g.matk || 0; for (const k in g) if (k !== 'atk' && k !== 'matk') add({ [k]: g[k] }); } else add(g); for (const [k, v] of it.o || []) add({ [k]: v }); for (const c of it.cards || []) add(typeof CARDS !== 'undefined' && CARDS[c]?.b || {}); }
+  if ((e === P || e.prev) && typeof bookBonus === 'function') add(bookBonus(S)); if (e.kind === 'bot' && typeof BG !== 'undefined') add(BG.bonus(e)); if (e.xb) add(e.xb); // permanent extra bonuses (card book sets, mode blessings, runes)
+  const act = e.act = []; for (const id in e.sk) { const k = SKILLS[id], l = e.sk[id]; if (!k || !l) continue; if (!k.passive) act.push(id); else if (k.b) add(k.b(l, e)); }
+  for (const x of e.buffs) if (x.b) add(x.b); e.mod = null; e.hasMod = false; for (const k in b) if (MODK.test(k)) { e.hasMod = true; break; }
+  const n = k => b[k] || 0, S_ = { STR: st.STR + n('str'), AGI: (st.AGI + n('agi')) * (1 + n('agip') / 100), VIT: st.VIT + n('vit'), INT: st.INT + n('int'), DEX: (st.DEX + n('dex')) * (1 + n('dexp') / 100), LUK: st.LUK + n('luk') }; for (const k in S_) S_[k] = Math.max(1, Math.floor(S_[k] + n('allstat'))); e.stat = S_;
+  const T = j > 2 ? 1.25 : 1, wt = e.wt = WEAPON_OF(e), bow = wt === 'bow', a = bow ? S_.DEX : S_.STR, a2 = bow ? S_.STR : S_.DEX, low = n('autoberserk') && e.hp < e.mhp * .25;
+  e.mhp = Math.max(1, Math.round((90 + lv * C.hpB[j] + C.hpA[j] * lv * (lv + 1) / 2) * T * (1 + S_.VIT / 100) * (1 + n('hpp') / 100) + n('hp') * (1 + n('hpp') / 100)));
+  e.mmp = Math.max(1, Math.round((25 + lv * C.spA[j]) * T * (1 + S_.INT / 100) * (1 + n('spp') / 100) + n('sp')));
+  const atkp = 1 + (n('atkp') + (low ? 32 : 0)) / 100, matkp = 1 + n('matkp') / 100;
+  e.satk = Math.floor(lv / 2 + a + Math.floor(a / 10) ** 2 + a2 / 5 + S_.LUK / 5); e.watk = Math.max(0, (wa * (1 + a / 200) + n('atk')) * atkp); e.atk = Math.max(1, e.satk * atkp + e.watk); e.wsh = e.watk / e.atk;
+  e.smatk = Math.floor(lv / 4 + S_.INT + (Math.floor(S_.INT / 7) ** 2 + Math.floor(S_.INT / 5) ** 2) / 2); e.wmatk = Math.max(0, (wm * (1 + S_.INT / 200) + n('matk')) * matkp); e.matk = Math.max(1, e.smatk * matkp + e.wmatk); { const q = C.dk?.[j] || 1; const b = e.balv = balOf('v', e.cls, j, lv); e.balp = balOf('p', e.cls, j, lv) / b; e.dk = (Array.isArray(q) ? q[0] : q) * b; e.dkm = (Array.isArray(q) ? q[1] : q) * b; }
+  e.def = Math.max(0, n('def') * (1 + (n('defp') - (low ? 55 : 0)) / 100)); e.vdef = Math.floor((lv / 2 + S_.VIT * .65 + S_.VIT ** 2 / 300 + S_.AGI / 5) * (1 + n('vdefp') / 100)); e.mdef = Math.max(0, n('mdef') * (1 + n('mdefp') / 100)); e.vmdef = Math.floor(lv / 4 + S_.INT + S_.VIT / 2 + S_.DEX / 5);
+  e.hit = Math.floor(175 + lv + S_.DEX + S_.LUK / 3 + n('hit')); e.flee = Math.max(1, Math.floor((100 + lv + S_.AGI + S_.LUK / 5 + n('flee')) * (1 + n('fleep') / 100))); e.pd = 1 + S_.LUK / 10 + n('perfdodge'); e.crit = (1 + S_.LUK * .3 + n('crit')) * (wt === 'katar' ? 2 : 1); e.critd = 1.4 + S_.LUK * .003 + n('critdp') / 100;
+  const mo = (AMOT[e.cls][j] / (1 + S_.AGI * .015 + S_.DEX * .0035) /* 1 AGI = +1.5% swings, 1 DEX = +.35% */ - 10 * n('aspd')) * (1 - clamp(n('aspdp') * (n('aspdp') > 0 ? .75 + S_.AGI / 250 : 1) /* haste works better on quick hands */, -70, 70) / 100) / HERO_PACE; e.aspdShow = clamp(200 - mo / 10, 100, j > 2 ? 193 : 190); e.aspd = 50 / (200 - e.aspdShow);
+  e.vct = Math.max(0, 1 - Math.sqrt(Math.min(1, (S_.DEX * 2 + S_.INT) / 530))) * clamp(1 - (n('castp') + n('vctp')) / 100, .1, 2); e.fct = clamp(1 - n('fctp') / 100, .2, 2);
+  e.range = (C.jr?.[j] ?? C.range) + n('range'); e.spd = C.spd; e.freecast = n('freecast'); e.nocast = n('nocast'); e.hp = Math.min(e.hp, e.mhp); e.mp = Math.min(e.mp, e.mmp); return e;
+}
+/** the hero as they would be with n more points of a stat; nothing real changes */
+function statTry(e, k, n) { const q = Object.assign({}, e, { prev: 1, st0: { ...e.st0, [k]: (e.st0?.[k] || 5) + n }, buffs: e.buffs || [] }); return heroStats(q); }
+const buffOf = (e, id) => e.buffs?.find(b => b.id === id);
+let moveSpeed = e => { let s = e.hero ? e.C.spd * HERO_PACE * (1 + clamp(bv(e, 'spdp'), -75, 80) / 100) : (e.spd || 0) * (1 + clamp(buff(e, 'spdp'), -80, 80) / 100); if (hasSt(e, 'curse')) s *= .5; if (e.hero && !(e.combat > -1.5) && !e.casting) s *= 1.45; if (e.hero && G.Z?.w3 && !(e.combat > -1.5) && G.Z.ter[cell(e.y) * G.Z.W + cell(e.x)] === ROADW3) s *= 1.4; if (e.casting && e.freecast) s *= .25 + e.freecast * .05; if (e.buffs?.length && buff(e, 'hid') && !skLv(e, 'tunneldrive')) s *= .15; return s; };
+const stiff = e => hasSt(e, 'stun') || hasSt(e, 'freeze') || hasSt(e, 'stone') || hasSt(e, 'sleep') || hasSt(e, 'fear');
+const canMove = e => !e.dead && !stiff(e) && !hasSt(e, 'root') && !(e.casting && !e.freecast) && !(e.buffs?.length && (buff(e, 'counter') || buff(e, 'bladestop')));
+const canAct = e => !e.dead && !stiff(e);
+const statCost = v => Math.floor((v - 1) / 10) + 2;
+// ---------------------------------------------------------------- buffs and statuses
+/** o = {id, t seconds, b bonuses, grp exclusive group, n charges, bar barrier hp, src} */
+function addBuff(e, o) {
+  if (!e || e.dead) return null; e.buffs ??= []; const grp = o.grp, old = e.buffs.find(x => x.id === o.id); let same = 0;
+  if (old) { same = JSON.stringify(old.b) === JSON.stringify(o.b); Object.assign(old, o); old.dur = Math.max(old.t, old.dur || 0); o = old; } else { if (grp) e.buffs = e.buffs.filter(x => x.grp !== grp); o.dur = o.t; e.buffs.push(o); }
+  if (e.hero && !same) heroStats(e); return o;
+}
+function delBuff(e, f) { const n = e.buffs.length; e.buffs = e.buffs.filter(x => !(typeof f === 'string' ? x.id === f : f(x))); if (e.buffs.length !== n && e.hero) heroStats(e); }
+/** one charge of the newest buff carrying key k */
+function useCharge(e, k) { const x = e.buffs.find(x => x.b && x.b[k]); if (!x) return; if (x.n === undefined || --x.n <= 0) delBuff(e, y => y === x); }
+const unhide = e => { if (isHid(e)) delBuff(e, x => x.b?.hide); };
+/** resistances 0..100 */
+function stRes(t, n) { const im = bv(t, 'imm_' + n) + bv(t, 'imm_all'), s = t.hero ? ({ stun: ds(t, 'VIT'), poison: ds(t, 'VIT'), bleed: ds(t, 'VIT'), silence: ds(t, 'VIT'), curse: ds(t, 'LUK'), sleep: ds(t, 'INT'), blind: (ds(t, 'INT') + ds(t, 'VIT')) / 2, freeze: ds(t, 'INT') * .6, stone: ds(t, 'INT') * .6, fear: ds(t, 'INT') * .6 }[n] || 0) + ds(t, 'LUK') / 10 : (t.lv || 1) * .2; return clamp(im + s, 0, 100); }
+function addStatus(t, n, dur, src) {
+  if (!t || t.dead || t.kind === 'npc' || t.pet || !t.st) return false; if (t.boss && !['poison', 'bleed', 'blind'].includes(n)) return false; if (bv(t, 'imm_' + n) + bv(t, 'imm_all') >= 100) return false; if (n === 'freeze' && isUndead(t) || ['bleed', 'sleep'].includes(n) && t.race === 'undead') return false;
+  if (n === 'root' && t.boss) return false; dur = Math.min(dur, t.hero ? n === 'poison' || n === 'bleed' ? 12 : 4 : 14) * (1 - stRes(t, n) / (t.hero ? 125 : 200)); if (t.boss) dur *= .5;
+  t.st[n] = Math.max(t.st[n] || 0, G.t + dur); (t.sts ??= {})[n] = src; if (stiff(t) || n === 'silence') castInterrupt(t, 1); if (['stun', 'freeze', 'stone', 'sleep'].includes(n)) t.path = null; return true;
+}
+function tryStatus(src, t, list, l, mul = 1) { for (const [n, ch, dur] of list || []) { const c = K$(ch, l, src, t) * mul * (1 - stRes(t, n) / 100); if (c > 0 && rnd(100) < c) addStatus(t, n, K$(dur, l, src, t), src); } }
+const cureSt = (t, L) => { let n = 0; for (const s of L) if (hasSt(t, s)) { delete t.st[s]; n++; } return n; };
+// ---------------------------------------------------------------- damage
+/** Renewal hard defence (4000 + DEF) / (4000 + DEF x 10), scaled to our gear numbers: 100 DEF or 70 MDEF halves the damage */
+const redu = (d, k) => (k + d) / (k + d * 10);
+const defPct = t => { let d = t.hero ? t.def || 0 : (t.def || 0) * (1 + buff(t, 'defp') / 100); if (hasSt(t, 'freeze') || hasSt(t, 'stone')) d *= .5; if (hasSt(t, 'poison')) d *= .75; if (buff(t, 'steel')) return .9; return 1 - redu(Math.max(0, d), 800); };
+const mdefPct = t => { let d = t.hero ? t.mdef || 0 : (t.mdef || 0) * (1 + buff(t, 'mdefp') / 100); if (hasSt(t, 'freeze') || hasSt(t, 'stone')) d *= 1.25; if (buff(t, 'steel')) return .9; return 1 - redu(Math.max(0, d), 560); };
+const hitOf = e => (e.hit || 0) + (e.hero ? 0 : buff(e, 'hit')) - (hasSt(e, 'blind') ? 35 : 0), fleeOf = t => Math.max(0, (t.flee || 0) + (t.hero ? 0 : buff(t, 'flee')) - (hasSt(t, 'blind') ? 35 : 0));
+/** Renewal: HIT - FLEE is the hit chance; skill accuracy multiplies it */
+const hitPct = (e, t, bonus = 0) => clamp((hitOf(e) - fleeOf(t)) * (1 + bonus / 100), 5, 100);
+/** chance in % that a blow on t is critical */
+const critPct = (e, t, bonus = 0) => ((e.kind === 'minion' && e.owner || e).crit || 0) + (bonus || 0) - (t.hero ? ds(t, 'LUK') / 5 : (t.lv || 1) * .06), critAvg = (e, t, bonus) => 1 + clamp(critPct(e, t, bonus), 0, 100) / 100 * ((e.critd || 1.4) - 1) * (t.hero ? .5 : 1);
+function aggro(t, src, v) { if (t.kind !== 'mob' || !src || src === t) return; const s = src.pet ? src.owner : src; t.thr ??= {}; t.thr[s.id] = (t.thr[s.id] || 0) + v; if (!t.tgt && !s.dead && !isHid(s)) t.tgt = s; }
+/** the one place where HP is lost. o = {m multiplier, flat added after defence, f fixed misc damage, type phys|magic|misc, el, skill, hit bonus, crit bonus, sure, idef, ranged, basic, quiet, self} -> damage dealt */
+function hurt(src, t, o = {}) {
+  if (!t || t.dead || t.gone || t.pet || t.kind === 'npc' || t.inv > 0 || !o.self && !hostile(src, t)) return 0;
+  const type = o.type || 'phys', phys = type === 'phys', magic = type === 'magic', k = o.skill && SKILLS[o.skill], ranged = o.ranged ?? dist(src, t) > 70, dot = o.dot;
+  if (!o.self && !dot) {
+    if (isHid(t)) { if (!o.reveal) return 0; if (!buff(t, 'chase')) unhide(t); }
+    if (G.zones?.length && !o.pierceZone) for (const z of G.zones) { if (z.e.team !== t.team || !z.guard || gd(t, z.x, z.y) > z.r) continue;
+      if (z.act === 'basilica' || z.act === 'hermode' && magic) { say1(t, 'กัน'); return 0; } if (z.act === 'pneuma' && phys && ranged) { say1(t, 'กัน'); return 0; } if (z.act === 'safety' && phys && !ranged) { say1(t, 'กัน'); if (--z.n <= 0) z.t = 0; return 0; } if (z.act === 'fog' && phys && ranged && rnd() < .75) { say1(t, 'MISS'); return 0; } }
+    if (buff(t, 'mist')) { say1(t, 'หมอก'); return 0; }
+    if (magic) { if (buff(t, 'magicrod')) { t.mp = Math.min(t.mmp || 0, (t.mp || 0) + 10 + (t.mmp || 0) * .05); sfx('s_magicrod', 0, 0, { follow: t }); say1(t, 'ดูดเวท'); return 0; } }
+  }
+  let crit = false, d = 0; const skc = (src.hero || src.kind === 'minion' && src.owner?.hero) && !dot && !o.refl && !o.self && !o.fix && (o.skill || !o.raw); // every blow of a hero can be critical: plain hits, skills, spells and servants, by hand or on auto
+  if (!dot && (phys && (o.basic || o.crit) || skc)) crit = rnd(100) < critPct(src, t, o.crit); t.lcr = crit;
+  if (phys && !dot) {
+    if (!o.sure && !crit) { if (t.pd && rnd(100) < t.pd) { say1(t, 'หลบ!'); aggro(t, src, 1); return 0; } const h = hitPct(src, t, o.hit), held = stiff(t); if (!held && rnd(100) >= h) { say1(t, 'MISS'); aggro(t, src, 1); if (t.hero) t.combat = 3; return 0; } }
+    if (!o.self && t.buffs?.length) {
+      const g = bv(t, 'guard'), p = bv(t, 'parry'), rng = ranged;
+      if (g && rnd(100) < g) { sfx('guard', 0, -18, { follow: t }); say1(t, 'กัน'); if (buff(t, 'shrink') && rnd() < .5 && !src.boss) push(t, src, 2); return 0; }
+      if (p && rnd(100) < p) { fx('guard', 0, -18, { follow: t }); say1(t, 'ปัด'); return 0; }
+      if (!rng && buff(t, 'counter')) { fx('guard', 0, -18, { follow: t }); face(t, src); const l = buff(t, 'counter'); delBuff(t, 'autocounter'); setAnim(t, 'attack', .3); sfx('s_autocounter', src.x, src.y - 14); hurt(t, src, { m: 1 + l * .2, crit: 200, sure: 1, idef: 1, refl: 1 }); return 0; }
+      if (!rng && buff(t, 'bladestop')) { const l = buff(t, 'bladestop'); delBuff(t, 'bladestop'); if (!addStatus(src, 'root', 1 + l, t)) addBuff(src, { id: 'bladestop_', t: 2, b: { aspdp: -40 } }); addStatus(src, 'stun', 1 + l * .4, t); t.spheres = Math.max(t.spheres || 0, 1); say1(t, 'หยุดดาบ'); return 0; }
+    }
+  }
+  const el = o.el || (phys ? bv(src, 'atkel') || (src.kind === 'minion' ? src.el : 0) || 'neutral' : 'neutral'), del = defElOf(t), dp = o.idef ? 0 : 1; o.el_ = el;
+  if (type === 'misc') d = (o.f || 0) * (o.raw ? 1 : miscK(src));
+  else if (magic) { const a = (src.matk || src.atk * .9 || 1) * (src.hero ? 1 : 1 + buff(src, 'matkp') / 100) * rnd(.9, 1.1); d = a * (o.m ?? 1) * (1 - dp * mdefPct(t)) - dp * (t.vmdef || 0) * Math.min(1, o.m ?? 1) + (o.flat || 0); }
+  else {
+    let a = o.mbase ? src.matk : src.atk || 1; if (!src.hero) a *= 1 + buff(src, 'atkp') / 100; if (hasSt(src, 'curse')) a *= .75; if (src.hero) { a *= sizeK(src, t) * (crit ? 1 + .1 * src.wsh : 1 + rnd(-.12, .12) * src.wsh); a += bv(src, 'atk_' + raceOf(t)); if (isUndead(t) && t.race !== 'undead') a += bv(src, 'atk_undead'); if (o.shield) a += (src.def || 0) * 2.5; a *= bloodPow(src); if (o.basic && buff(src, 'exeed')) a *= 1 + buff(src, 'exeed') / 100; }
+    else a *= rnd(.9, 1.1); const p = defPct(t), m = o.m ?? 1; d = o.idef === 2 ? a * m * (.75 + p * 1.5) : a * m * (1 - dp * p) - (dp ? (t.vdef || 0) * Math.min(1, m) : 0) + (o.flat || 0) + bv(src, 'flat') * (o.basic ? 1 : .6);
+  }
+  if (crit) { const x = ((src.kind === 'minion' && src.owner || src).critd || 1.4) - 1; d *= 1 + x * (t.hero && !o.basic ? .5 : 1); } // skill criticals are gentler between players
+  if (!o.raw) d *= elMul(el, del);
+  if (src.hero && !dot) { const r = raceOf(t); d *= 1 + (bv(src, 'race_' + r) + bv(src, 'size_' + sizeOf(t)) + bv(src, 'el_' + del) + (t.boss ? bv(src, 'boss') : 0) + (phys ? bv(src, 'dmgp') : 0) + bv(src, 'amp_' + el) + (o.skill ? skMod(src, o.skill).dmg : 0) + bv(src, magic ? 'magicp' : 'physp')) / 100; if (!o.refl && !o.fix) d *= (magic ? src.dkm : src.dk) || 1; if (src.souls && src.b?.soulpow) d *= 1 + src.souls * src.b.soulpow / 100; if (phys && bv(src, 'addfire')) d *= 1 + .2 * elMul('fire', del); }
+  if (t.hero || t.buffs?.length) { let r = bv(t, 'res_' + el) + bv(t, 'res_all') + bv(t, 'resr_' + raceOf(src)) + (src.boss ? bv(t, 'resboss') : 0); d *= 1 - clamp(r, -100, 80) / 100; d *= 1 - clamp(bv(t, 'dmgred'), -100, 75) / 100; if (isEvil(src)) d -= bv(t, 'sdef'); if (ranged && phys && bv(t, 'rguard')) d *= 1 - bv(t, 'rguard') / 100; }
+  { const so = src.hero ? src : src.kind === 'minion' && src.owner?.hero ? src.owner : null; /* summons follow their master's duel balance */ if (so && t.hero && so !== t && !o.self) d = Math.min(d * .3 * (PVPM[so.cls]?.[so.job | 0] || 1) * (so.balp || 1), t.mhp * .2); } if (buff(t, 'web') && el === 'fire') { d *= 2; }
+  if (buff(t, 'aeterna') && !dot) { d *= 2; useCharge(t, 'aeterna'); fx('smite', t.x, t.y); }
+  if (t.kind === 'minion' && src.boss) d *= .45; // servants cannot step out of a boss's circles by themselves
+  if (o.lo) d = Math.max(d, o.lo); d = Math.max(1, Math.round(d));
+  if (o.skill && src !== t && t.hero) { const so = src.hero ? src : src.owner; if (so?.hero) d = pvBurst(so, t, o.skill, d); }
+  if (!o.self && !dot && t.hero) {
+    if (buff(t, 'ecoat') && t.mp > t.mmp * .05) { const u = Math.ceil(t.mp / t.mmp * 5) * 6; d = Math.max(1, Math.round(d * (1 - u / 100))); t.mp -= t.mmp * .01; }
+    if (t.devo && t.devo.until > G.t && !t.devo.by.dead && dist(t, t.devo.by) < 220 && !o.devo) return hurt(src, t.devo.by, { type: 'misc', f: d, raw: 1, sure: 1, devo: 1, refl: o.refl, el: 'neutral' }), 0;
+    if (phys && buff(t, 'kyrie')) { const x = t.buffs.find(x => x.b?.kyrie); x.bar -= d; if (--x.n <= 0 || x.bar <= 0) { delBuff(t, y => y === x); if (x.bar < 0) d = -x.bar | 0; else d = 0; } else d = 0; if (!d) { say1(t, 'บาเรีย'); return 0; } }
+  }
+  if (!o.self && t.buffs?.length && buff(t, 'shield')) { const x = t.buffs.find(x => x.b?.shield); x.bar -= d; if (x.bar > 0) { say1(t, 'โล่'); return 0; } d = Math.max(1, Math.round(-x.bar)); delBuff(t, y => y === x); }
+  // ---- apply
+  const dk = t.dmul && !o.self ? t.dmul : 1; if (dk !== 1) d = Math.max(1, Math.round(d * dk)); // bosses count health in millions: hits on them are shown in the same scale
+  t.hp -= d; if (!(t.flT > G.t)) { t.flash = .09; t.flT = G.t + .3; } if (src !== t && src.id) { const own = src.owner || src; if (t.dmg) { t.dmg[own.id] = (t.dmg[own.id] || 0) + d; } aggro(t, src, d); }
+  if (!o.quiet) { num(t.x, t.y - (t.h || 40) - 12, d, t === P ? 4 : src === P || src.owner === P ? crit ? 1 : 0 : t.hero ? 4 : 0, crit); if (src === P && t !== P && o.skc && !dot) numSum(t, d); if (crit && !(t.crT > G.t)) { t.crT = G.t + .09; fx('crit', t.x, t.y - (t.h || 40) * .45); } }
+  if (dk !== 1) d = Math.max(1, Math.round(d / dk)); // life steal, drain and everything after use the real hit
+  if (t.hero && !dot && t.b?.lowhpshield && t.hp > 0 && t.hp < t.mhp * .3 && !(t.lowT > G.t)) { t.lowT = G.t + 45; addShield(t, t.mhp * t.b.lowhpshield / 100, 10); }
+  if (t.hero) t.combat = 4; if (src.hero) src.combat = 4; if (!dot) { for (const s of ['sleep', 'freeze', 'stone']) if (t.st?.[s] > G.t && t.st[s] - G.t < 99) delete t.st[s]; if (buff(t, 'relax')) delBuff(t, 'tensionrelax'); }
+  if (t === P && !dot) Snd.play('hurt', .6);
+  if (t.hero && !dot) { const p = .05 + d / t.mhp * 1.1; t.hz = (t.hz || 0) * Math.exp(((t.hzT || 0) - G.t) / 4) + p; t.hzT = G.t; if (t.casting && !t.nocast && !t.casting.noint && t.casting.t < t.casting.dur - (t.casting.fix || 0) && rnd() < p) castInterrupt(t); } // only the variable part can be interrupted
+  if (!o.self && !dot && src.hero) {
+    const st = (phys ? bv(src, 'steal') : bv(src, 'steal') * .5) + (o.drain || 0); if (st > 0) heal(src, d * st / 100, 1); if (bv(src, 'spsteal') && phys) src.mp = Math.min(src.mmp, src.mp + d * bv(src, 'spsteal') / 100 * .2);
+    if (phys) for (const n of ['stun', 'freeze', 'stone', 'sleep', 'poison', 'curse', 'blind', 'silence', 'bleed']) { const c = bv(src, 'inf_' + n); if (c) tryStatus(src, t, [[n, c, n === 'poison' ? 12 : 4]], 1); } if (phys && buff(src, 'edp') && hasSt(t, 'poison') && !t.boss) t.hp -= d * .05;
+  } else if (o.drain) heal(src, d * o.drain / 100, 1);
+  if (phys && !o.refl && !dot && t.hero && !o.self) {
+    if (!ranged) { const r = bv(t, 'reflect'); if (r) hurt(t, src, { type: 'misc', f: d * r / 100, raw: 1, refl: 1, quiet: d < 5 }); if (buff(t, 'rejsw') && rnd(100) < buff(t, 'rejsw')) { useCharge(t, 'rejsw'); sfx('s_rejectsword', src.x, src.y - 12); hurt(t, src, { type: 'misc', f: d * .5 + t.atk * .5, raw: 1, refl: 1 }); } }
+    if (buff(t, 'preact') && rnd() < .5) { const l = buff(t, 'preact'); sfx('s_poisonreact', src.x, src.y - 12); hurt(t, src, { m: 1 + .1 * l, el: 'poison', refl: 1, sure: 1 }); tryStatus(t, src, [['poison', 50, 12]], l); }
+  }
+  if (!o.self && !dot && !o.refl) { soulHit(src, t, d); classHit(src, t, d, o); }
+  if (t.hp <= 0) die(t, src); return d;
+}
+/** absorbs every kind of damage until it runs out */
+function addShield(t, v, dur = 10) { addBuff(t, { id: 'shield', t: dur, b: { shield: 1 }, bar: Math.round(v) }); fx('guard', 0, -18, { follow: t }); }
+const sizeK = (e, t) => 1 - (1 - (SIZE_TAB[e.wt]?.[SZI[sizeOf(t)]] ?? 1)) * (e.wsh ?? 1);
+function die(t, src) {
+  if (t.dead) return; const z = buff(t, 'kaizel'); if (t.hero && z && !(t.kzT > G.t)) { t.kzT = G.t + 60; /* once a minute, or a healer could never be beaten */ delBuff(t, 'kaizel'); t.hp = Math.max(1, Math.round(t.mhp * z / 100)); t.inv = 2; t.st = {}; sfx('s_kaizel', 0, 0, { follow: t }); fx('respawn', 0, 0, { follow: t }); num(t.x, t.y - t.h, 'คืนวิญญาณ', 3); return; } if (t.hero && phylactery(t)) return;
+  t.casting = null; if (t.hero) { endSong(t); if (src && src.kind === 'mob' && src.tgt === t) src.tgt = null; heroDie(t); if (!t.dead) t.hp = Math.max(1, t.hp); } else if (t.kind === 'minion') { t.dead = true; t.hp = 0; t.dt = 0; setAnim(t, 'die'); for (const m of G.ents) if (m.tgt === t) { m.tgt = null; if (m.thr) delete m.thr[t.id]; } } else kill(t, src?.owner || src || P);
+}
+/** v hit points; quiet = no healing-skill bonus, no effect */
+const healAmt = (e, l) => (Math.floor((e.lv + ds(e, 'INT')) / 5) * 3 * l + (e.matk || 0) * .35) * (1 + skMod(e, 'heal').dmg / 100);
+function heal(t, v, quiet, src) {
+  if (!t || t.dead || buff(t, 'berserk') && !src?.force) return 0; if (src) v *= 1 + bv(src, 'healp') / 100; const over = v - (t.mhp - t.hp); if (over > 1 && src?.b?.healshield) addShield(t, Math.min(over, t.mhp * .3) * src.b.healshield / 100, 8); v = Math.max(0, Math.round(Math.min(v, t.mhp - t.hp))); if (v <= 0) return 0; t.hp += v; if (!quiet || t === P && v > t.mhp * .02) num(t.x, t.y - t.h, '+' + v, 3); if (!quiet) fx('heal', 0, 0, { follow: t }); return v;
+}
+/** push t away from e by n cells, smoothly */
+function push(e, t, n, a) { if (!t || t.dead || t.boss || t.d?.spd === 0 || buff(t, 'steel') || !n) return; a ??= dist(e, t) > 2 ? Math.atan2(t.y - e.y, t.x - e.x) : rnd(TAU); const v = Math.min(6, n) * CELL * .8; if (n >= 2 && seen(t.x, t.y)) fx('poof', t.x, t.y, { sc: .75 }); knock(t, Math.cos(a) * v, Math.sin(a) * v); }
+// ---------------------------------------------------------------- casting
+let spOf = (e, id, l = skLv(e, id)) => { const k = SKILLS[id], s = k.spc ? k.spc(l) : sv(k, 's', l); return Math.max(1, Math.round(s * clamp(1 + (bv(e, 'spcost') - skMod(e, id).sp) / 100, .2, 1.5))); };
+const rangeOf = (e, id, l = Math.max(1, skLv(e, id))) => rangeOf0(e, id, l) + (e.hasMod ? skMod(e, id).rg : 0), rangeOf0 = (e, id, l) => { const k = SKILLS[id]; if (k.rg) return K$(k.rg, l); const g = sv(k, 'g', l); if (k.kind === 'trap') return 90; if (g < 0) return e.range + (g < -1 && e.range < 60 ? Math.min(-g, 4) * 7 : 0); return g ? clamp(g * CELL, 40, 170) + (e.range > 60 ? bv(e, 'range') : 0) : k.kind === 'nova' ? k.r * .8 : e.range; };
+/** [variable, fixed] cast seconds: DEX x 2 + INT = 530 removes the variable part, the fixed part only yields to fctp */
+/** cooldowns pace the skills now, so only a third of a cast beyond .8 s is kept: bolts take about 1.5 s, the biggest storms about 2 */
+const castRaw = (e, id, l = skLv(e, id)) => { const k = SKILLS[id], m = k.noint ? 1 : (buff(e, 'memo') ? .5 : 1) * (1 - Math.min(.9, buff(e, 'nextcast') / 100)); return [sv(k, 'c', l) * (e.vct ?? 1) * m * (1 - Math.min(90, skMod(e, id).vct) / 100), sv(k, 'fc', l) * (e.fct ?? 1) * (buff(e, 'memo') && !k.noint ? .5 : 1)]; };
+const castParts = (e, id, l) => { const c = castRaw(e, id, l), t = c[0] + c[1]; if (t <= .8) return c; const q = (.8 + (t - .8) * .35) / t; return [c[0] * q, c[1] * q]; };
+/** chance that a cast survives the blows the caster has been taking lately (hz: interrupts per 4 s) */
+const castOdds = (e, id, k) => e.nocast || k.noint || !e.hz ? 1 : Math.max(.05, Math.exp(-e.hz * Math.exp((e.hzT - G.t) / 4) / 4 * castParts(e, id)[0]));
+const castTime = (e, id, l) => { const c = castParts(e, id, l); return c[0] + c[1]; }, coolOf = (e, id, l = skLv(e, id)) => { const w = sv(SKILLS[id], 'w', l); return w && Math.max(Math.min(w, COOL.min), w * (1 - Math.min(COOL.max, skMod(e, id).cd) / 100)); };
+/** the hand to hand chain recovers faster with AGI and DEX */
+const COMBO_SK = new Set(['tripleattack', 'chaincombo', 'combofinish', 'tigerfist', 'chaincrush', 'dragoncombo', 'fallenempire', 'firstbrand', 'secondfaith', 'thirdpunish']);
+/** wait before the next skill, never shorter than one swing for physical ones; normal attacks go on meanwhile */
+const delayOf = (e, id, l = skLv(e, id)) => { const k = SKILLS[id], a = Math.min(k.kind === 'buff' || k.kind === 'debuff' || k.kind === 'heal' ? 1 : 1.5, sv(k, 'a', l)) * clamp(1 - bv(e, 'acdp') / 100, .1, 1); return Math.max(COMBO_SK.has(id) ? a - (4 * ds(e, 'AGI') + 2 * ds(e, 'DEX')) / 1000 : a, k.ty === 'p' && k.kind !== 'buff' ? motionOf(e) : .25); };
+/** '' when id can be used now, else the reason in Thai (t optional target) */
+function whyNot(e, id, t) {
+  const k = SKILLS[id], l = skLv(e, id); if (!k || !l) return 'ยังไม่ได้เรียนสกิลนี้'; if (k.passive) return 'สกิลติดตัว ทำงานเองตลอดเวลา'; if (e.dead || !canAct(e)) return 'ขยับตัวไม่ได้'; if (hasSt(e, 'silence')) return 'ถูกผนึกเสียง ใช้สกิลไม่ได้'; if (buff(e, 'berserk') || buff(e, 'steel') && !k.steelok) return 'ใช้สกิลไม่ได้ในสภาพนี้';
+  if (e.casting && id !== 'castcancel') return 'กำลังร่ายเวทอยู่'; if (e.cds[id] > 0) return 'สกิลยังไม่พร้อม'; if (k.smin && (e.souls | 0) < k.smin) return `ต้องมีดวงวิญญาณ ${k.smin} ดวง`; if (e.acd > 0) return 'รอจังหวะก่อน'; if (e.mp < spOf(e, id)) return 'SP ไม่พอ'; if (k.need) { const n = k.need(e, t); if (typeof n === 'string') return n; if (!n) return 'เงื่อนไขไม่ครบ'; }
+  const o = sv(k, 'o', l); if (o && (e.spheres || 0) < o && !(id === 'extremityfist' && buff(e, 'fury')) && !(k.ai === 'blink')) return `ต้องมีลูกปราณ ${o} ลูก`; if (k.combo && !(e.combo && e.combo.until > G.t && k.combo.split(' ').includes(e.combo.id))) return `ต้องใช้ต่อจาก ${k.combo.split(' ').map(c => SKILLS[c].n).join(' / ')}`;
+  return '';
+}
+const canUse = (e, id, t) => !whyNot(e, id, t);
+const SELF_KIND = new Set(['nova', 'song', 'stance']);
+/** does the skill need an enemy target? */
+const needsFoe = k => ['melee', 'debuff', 'proj', 'strike', 'cone', 'line', 'area', 'rain'].includes(k.kind) || k.kind === 'trap' || k.kind === 'zone' && k.on !== 'self' && !k.ally && k.grp !== 'land' || k.kind === 'fn' && ['gap', 'asura', 'tarot', 'est', 'steal', 'splash', 'fstep', 'mug', 'strip', 'turn', 'breaker', 'conv2', 'cmd', 'charm', 'link', 'pull', 'lex', 'db'].includes(k.ai) && k.f_ !== 0 && !['grandcross', 'granddarkness'].includes(k.id);
+function cast(e, id, tgt, opt = {}) {
+  const k = SKILLS[id]; if (!k || k.passive) return false; const l = opt.lv || skLv(e, id); if (!opt.free && (whyNot(e, id, tgt) || e.lock > .15)) return false; let t = tgt && !tgt.dead && !tgt.gone ? tgt : null;
+  const foe = t && hostile(e, t), self = !needsFoe(k); if (!self && !foe && opt.x === undefined) return false; if (self && !foe && !t) t = e;
+  if (!opt.free && !self && t && dist(e, t) > rangeOf(e, id, l) + (t.r || 9) * .8) return false; if (!opt.free && !self && foe && e.range > 60 && dist(e, t) > 50 && !clearLine(G.Z, e, t)) return false;
+  e.path = null; if (foe) face(e, t); const ct = opt.free ? 0 : castTime(e, id, l), go = () => release(e, id, l, t, opt);
+  if (!opt.free && isHid(e) && !['backstap', 'raid', 'grimtooth', 'hiding', 'cloaking', 'chasewalk'].includes(id)) unhide(e);
+  if (ct > .08) { e.casting = { id, t: 0, dur: ct, fix: Math.min(ct, castParts(e, id, l)[1]), tgt: t, noint: k.noint || e.nocast, go, v: fx(hasFx('circle_' + e.cls) ? 'circle_' + e.cls : 'circle', 0, 0, { follow: e, back: 1, floor: 1, life: ct + .1 }) }; setAnim(e, 'cast'); if (e === P || e.party) shout(e, k.n); } else go(); return true;
+}
+const shout = (e, s) => { e.shout = { s, t: G.t + 1.1 }; };
+function castInterrupt(e, forced) { const c = e.casting; if (!c || c.noint && !forced) return; e.casting = null; if (c.v) c.v.dead = 1; if (e.anim === 'cast') setAnim(e, 'idle'); if (e.hero) { e.acd = Math.max(e.acd, .3); num(e.x, e.y - e.h, 'ถูกขัดจังหวะ', 2); } }
+/** pay the price and run the skill */
+function release(e, id, l, t, opt = {}) {
+  const k = kFor(e, id); if (e.dead) return; if (t && t !== e && (t.dead || t.gone)) { if (opt.x === undefined) { const n = nearestMob(e, m => dist(m, t) < 90, 260); if (needsFoe(k) && !n) { e.acd = .2; return; } t = n || e; } }
+  if (!opt.free) {
+    const sp = spOf(e, id, l); if (e.mp < sp) return; if (k.kind !== 'fn' || k.ai !== 'asura') e.mp -= sp; const hp = sv(k, 'j', l); if (hp && e.hp > hp) e.hp -= hp; if (k.hpc) e.hp = Math.max(1, e.hp * (1 - k.hpc)); const o = sv(k, 'o', l); if (o) e.spheres = Math.max(0, (e.spheres || 0) - o); e.acd = delayOf(e, id, l) * (opt.quick ? .5 : 1); const cd = coolOf(e, id, l); if (cd) e.cds[id] = cd;
+    if (castTime(e, id, l) > 0 && !k.noint) { if (buff(e, 'memo')) { const x = e.buffs.find(x => x.b.memo); if (--x.b.memo <= 0) delBuff(e, y => y === x); } if (buff(e, 'nextcast')) delBuff(e, x => x.b?.nextcast); }
+    if (e === P || e.party) shout(e, k.n); if (!['buff', 'stance', 'song'].includes(k.kind) || !(e.lock > 0)) { const D = k.ty === 'p' && ['melee', 'proj', 'line', 'cone', 'nova'].includes(k.kind) ? clamp(motionOf(e) * .95, .1, .42) : .3; setAnim(e, k.ty === 'p' && ['melee', 'proj', 'line', 'cone', 'nova'].includes(k.kind) ? 'attack' : 'cast', D); }
+    e.atkAt = Math.max(e.atkAt || 0, G.t + Math.min(.3, motionOf(e)));
+  }
+  const x = opt.x ?? t?.x ?? e.x, y = opt.y ?? t?.y ?? e.y; e.lastSk = id; const S0 = k.snd || (k.kind === 'buff' ? 'buff' : k.mob || k.cnt ? 'summon' : k.kind === 'heal' ? 'heal' : k.kind === 'song' ? 'song' : k.ty === 'm' ? ELSND[k.el] || 'magic' : k.kind === 'proj' ? 'bow' : ['monk', 'priest', 'puppet', 'mystic'].includes(e.cls) ? 'bash' : 'slash'); if (dist(e, P) < 260) Snd.play(S0); if (k.shake && e === P) G.shake = Math.min(3, Math.max(G.shake, k.shake));
+  const amp = k.ty === 'm' && needsFoe(k) || k.ty === 'm' && k.kind !== 'buff' ? buff(e, 'nextmatk') : 0; const o = opt.amp = amp ? 1 + amp / 100 : 1; if (amp) delBuff(e, 'magicpower'); void o; if (k.soul) opt.amp *= soulPay(e, k, opt);
+  KIND[k.kind]?.(e, k, l, t, x, y, opt); k.post?.(e, k, l, t, opt); const pr = e.b?.skproc?.[id]; if (pr && t && t !== e && rnd(100) < pr.chance) after(pr.wait || .35, () => { for (let i = 0; i < (pr.hits || 1); i++) after(i * .09, () => { if (t.dead || t.gone || e.dead) return; const hit = q => { hurt(e, q, { m: pr.m || 1, type: k.ty === 'm' ? 'magic' : 'phys', el: k.wel ? undefined : k.el, sure: 1 }); spark(k, q); }; e.range > 60 ? shoot(e, k, l, t, { hit }) : hit(t); }); });
+  e.combo = ['chaincombo', 'combofinish', 'tigerfist', 'doublestrafe', 'dragoncombo', 'fallenempire', 'firstbrand', 'secondfaith'].includes(id) ? { id, until: G.t + 2.2 } : k.combo ? null : e.combo;
+  if (!opt.free && buff(e, 'dblcast') && k.bolt && rnd(100) < buff(e, 'dblcast')) after(.35, () => t && !t.dead && KIND[k.kind](e, k, l, t, t.x, t.y, opt)); if (id === 'doublecasting' || id === 'magicpower') return; if (isHid(e) && ['backstap', 'raid'].includes(id)) unhide(e);
+}
+/** number of hits, multiplier per hit */
+const hitsOf = (e, k, l, t) => Math.max(1, Math.round(K$(k.hn, l, e, t)) || 1), hnOf = (e, k, l, t) => { const o = SKD[k.id][3]; const xh = k.xh || 0; if (o.hn !== undefined) return hitsOf(e, k, l, t) + xh; const h = svHits(k, l); return Math.max(1, Math.round(h)) + xh; };
+const svHits = (k, l) => { const h = SKREF[k.id].h; return h === undefined ? 1 : sv({ h }, 'h', l); };
+/** one hit of skill k on t; first = apply statuses */
+function strikeOne(e, k, l, t, o = {}) {
+  if (!t || t.dead || t.gone) return 0; const hn = o.hn || 1; if (k.vs === 'evil' && !isEvil(t)) return 0; const far = k.mo && gd(t, (o.from || e).x, (o.from || e).y) > k.r * .55; let m = far ? K$(k.mo, l, e, t) : k.m ? K$(k.m, l, e, t) : 1; if (k.tot) m /= Math.max(1, hn - (k.xh || 0)); if (k.szm) m *= k.szm[sizeOf(t)]; m *= (o.amp || 1) * (o.mul || 1);
+  const D = { m, type: k.ty === 'm' ? 'magic' : k.ty === 'x' ? 'misc' : 'phys', skill: k.id, idef: k.idef, sure: k.sure || o.first === 0 && k.ty === 'p', crit: k.crit, hit: K$(k.hit || 0, l, e, t), shield: k.shield, mbase: k.mbase, reveal: k.reveal, drain: k.drain ? k.drain(l) : 0, ranged: ['proj', 'line', 'trap'].includes(k.kind) && k.id !== 'spearstab' || undefined };
+  if (k.f && !k.m) { D.type = 'misc'; D.raw = k.raw; D.f = k.f(l, e, t) * (o.amp || 1) * (o.mul || 1); } if (k.flat) D.flat = k.flat(l, e) / hn; if (k.flatm) D.flat = (D.flat || 0) + k.flatm(l, e) / hn * (1 - mdefPct(t)); const el = o.el || (k.pel ? 'ghost' : !k.wel ? k.el : null); if (el) D.el = el;
+  const noDmg = !k.m && !k.f && !k.flatm, d = noDmg ? 1 : hurt(e, t, D);
+  if (d > 0 && (o.first ?? 1) && !t.dead) { tryStatus(e, t, k.st, l); const xs = e.b?.skst?.[k.id]; if (xs) tryStatus(e, t, [xs], l); const kb = o.kb ?? sv(k, 'kb', l); if (kb) push(o.from || e, t, Math.min(kb, 5)); if (k.eff === 'joint') { const r = ri(0, 3); if (r === 3) tryStatus(e, t, [['bleed', 60, 12]], l); else addBuff(t, { id: 'jointbeat', t: 12, b: [{ spdp: -40 }, { atkp: -20 }, { defp: -30 }][r] }); } if (k.id === 'palmstrike' || k.id === 'balkyoung') tryStatus(e, t, [['stun', 30, 1.5]], l); if (noDmg) aggro(t, e, 5); }
+  if (k.gain && d > 0) soulTake(e, k);
+  return d;
+}
+/** hn timed hits on a moving set of targets; pickT() is evaluated on every hit */
+function volley(e, k, l, pickT, hn, gap, o = {}) { for (let i = 0; i < hn; i++) { const f = () => { if (e.gone) return; let n = 0; const quiet = !i || SHOWN.has(k.id) && i < hn - (k.xh || 0); for (const t of pickT(i)) { const d = strikeOne(e, k, l, t, { ...o, hn, first: i === 0 ? 1 : 0, kb: i === 0 ? o.kb : 0 }); if (d > 0 && !quiet && n++ < 5) spark(k, t); } o.each && o.each(i); }; i || o.wait ? after((o.wait || 0) + i * gap, f) : f(); } }
+function shoot(e, k, l, t, o = {}) { const n = vfxName('p_' + k.id), a = Math.atan2(t.y - e.y, t.x - e.x); G.shots.push({ n, py: -22, x: e.x + Math.cos(a) * 10, y: e.y + Math.sin(a) * 6, a, id: ri(1, 999), sp: k.spd || 340, t: 0, e, tgt: t, tx: t.x, ty: t.y, ...o }); }
+const inLine = (e, m, a, len, w) => { const dx = m.x - e.x, dy = m.y - e.y, u = dx * Math.cos(a) + dy * Math.sin(a), v = Math.abs(-dx * Math.sin(a) + dy * Math.cos(a)); return u > -8 && u < len + m.r * .5 && v < w + m.r * .6; };
+/** bolt skills whose bolts really travel: the sheet that falls from the sky or flies from the caster */
+const FALL = { firebolt: 'p_fireball', coldbolt: 'p_coldbolt', shadowbolt: 'p_shadowbolt' };
+const KIND = {
+  melee(e, k, l, t, x, y, o) {
+    if (!t || t === e) return; const hn = hnOf(e, k, l, t), area = k.area ? k.r : 0; area ? cover(k.fx, t.x, t.y, area, { flip: e.flip }) : k.id === 'spiralpierce' ? sfx(k.fx, e.x, e.y, { rot: aimOf(e, t), py: -16 }) : sfx(k.fx, t.x, t.y - 14, { flip: e.flip }); volley(e, k, l, () => area ? [...new Set([t, ...foes(e, t.x, t.y, area)])].filter(m => !m.dead) : [t], hn, hn > 4 ? .06 : .12, { amp: o.amp, wait: .08 });
+    if (k.warp) after(.3, () => { for (let i = 0; i < 12; i++) { const a = rnd(TAU), p = { x: e.x + Math.cos(a) * 120, y: e.y + Math.sin(a) * 90 }; if (!solidAt(G.Z, p.x, p.y)) { sfx('poof', e.x, e.y); e.x = p.x; e.y = p.y; if (!t.boss && !t.dead) { t.x = p.x + 20; t.y = p.y; if (solidAt(G.Z, t.x, t.y)) t.x = p.x; } sfx('poof', p.x, p.y); break; } } });
+  },
+  nova(e, k, l, t, x, y, o) { cover(k.fx, e.x, e.y, k.r); if (k.say && e.kind !== 'mob') say(e, pick(['ปลาอะไรเอ่ยขี้หนาว... ปลาแช่แข็ง!', 'สไลม์ไปโรงเรียนทำไม... ไปเรียนวุ้น!', 'ทำไมโครงกระดูกไม่กลัวหนาว... ก็มันไม่มีเนื้อ!'])); const hn = hnOf(e, k, l, t); volley(e, k, l, () => foes(e, e.x, e.y, k.r), hn, .1, { amp: o.amp, wait: .12 }); if (k.bf) addBuff(e, { id: k.id, t: k.bf.t, b: k.bf.b }); },
+  cone(e, k, l, t, x, y, o) { const a = aimOf(e, t && t !== e ? t : { x, y }); cover(k.fx, e.x + Math.cos(a) * k.r * .55, e.y + Math.sin(a) * k.r * .36, k.r * .7, { flip: Math.cos(a) < 0 }); volley(e, k, l, () => foes(e, e.x, e.y, k.r).filter(m => { const d = Math.abs(((aimOf(e, m) - a) % TAU + TAU * 1.5) % TAU - Math.PI); return d < 1.1 || dist(e, m) < 22; }), hnOf(e, k, l, t), .12, { amp: o.amp, wait: .1 }); },
+  line(e, k, l, t, x, y, o) { const a = aimOf(e, t && t !== e ? t : { x, y }), ar = 1 + skMod(e, k.id).area / 100, len = (K$(k.len, l) || Math.max(rangeOf(e, k.id, l), k.r * 2)) * ar; const vm = META.vfx[vfxName(k.fx)], vn = vm ? Math.max(1, Math.round(len / (vm.cw || vm.w))) : 1; for (let i = 0; i < vn; i++) after(i * .06, () => sfx(k.fx, e.x + Math.cos(a) * i * len / vn, e.y + Math.sin(a) * i * len / vn, { rot: a, py: -16, sc: clamp(Math.round(len / vn / vm.w * 4) / 4, 1, 1.5) })); volley(e, k, l, () => foes(e, e.x, e.y, len * 1.5).filter(m => inLine(e, m, a, len, 15 * ar)), hnOf(e, k, l, t), k.gap || .12, { amp: o.amp, wait: .1 }); },
+  proj(e, k, l, t, x, y, o) {
+    if (!t || t === e) return; const hn = hnOf(e, k, l, t), n = k.burst ? 1 : hn, sp = k.id !== 'breaker' && hasFx(k.fx); if (sp && !hasFx('p_' + k.id)) sfx(k.fx, t.x, t.y - 14);
+    const back = k.id === 'spearboomerang' || k.id === 'shieldboomerang' || k.id === 'shieldchain' || k.id === 'shieldshooting', shown = SHOWN.has(k.id) ? hn - (k.xh || 0) : 1;
+    for (let i = 0; i < n; i++) after(.06 + i * (k.gap || .1), () => { if (t.gone || e.dead) return; shoot(e, k, l, t, { off: n > 3 ? (i % 3 - 1) * 7 : 0, hit: (tg, sx_, sy_) => {
+      if (!i || k.burst) k.area ? cover(k.fx, sx_, sy_, k.r) : sfx(k.fx, sx_, sy_ - 12); else if (i >= shown) spark(k, { x: sx_, y: sy_, h: 40 }); if (back && seen(sx_, sy_)) G.shots.push({ n: vfxName('p_' + k.id), x: sx_, y: sy_, a: 0, id: i, sp: 420, t: 0, e, tgt: e, tx: e.x, ty: e.y, hit() {} });
+      if (k.burst) return volley(e, k, l, () => [tg], hn, k.gap || .1, { amp: o.amp }); for (const m of k.area ? foes(e, sx_, sy_, k.r) : [tg]) strikeOne(e, k, l, m, { hn, first: i === 0 ? 1 : 0, amp: o.amp, el: o.el, kb: i ? 0 : undefined, from: k.mo ? { x: sx_, y: sy_ } : undefined }); } }); });
+  },
+  strike(e, k, l, t, x, y, o) {
+    if (!t || t === e) return; const hn = hnOf(e, k, l, t);
+    if (k.bolt) { // one falling bolt, one lightning strike or one spike per hit; the damage lands with it
+      const fall = FALL[k.id]; for (let i = 0; i < hn; i++) after(.05 + i * (k.gap || .1), () => { if (t.gone || t.dead) return; const land = () => { strikeOne(e, k, l, t, { hn, first: i ? 0 : 1, amp: o.amp }); if (fall) spark(k, t); };
+        if (fall && seen(t.x, t.y)) { const s = fall === 'p_shadowbolt' ? { x: e.x, y: e.y - 6 + (i % 3 - 1) * 9 } : { x: t.x + 26 + rnd(-14, 14), y: t.y - 105 }; G.shots.push({ n: vfxName(fall), ...s, a: Math.atan2(t.y - s.y, t.x - s.x), id: i, sp: 460, t: 0, e, tgt: t, tx: t.x, ty: t.y, hit: land }); } else { if (!fall) fx(k.id === 'lightningbolt' ? 'bolt' : vfxName(k.fx), t.x + rnd(-9, 9), t.y + rnd(-5, 3)); after(fall ? .24 : .08, land); } }); return; }
+    k.area ? cover(k.fx, t.x, t.y, k.r) : sfx(k.fx, t.x, t.y); if (['blitzbeat', 'falconassault'].includes(k.id) && e.falcon) e.falcon.dive = { t, at: G.t, until: G.t + clamp(.9 / e.aspd, .3, .6), s: rnd() < .5 ? 1 : -1 };
+    volley(e, k, l, () => k.area ? [...new Set([t, ...foes(e, t.x, t.y, k.r)])].filter(m => !m.dead) : [t], hn, k.gap || .1, { amp: o.amp, wait: k.id === 'pressure' ? .45 : k.id === 'falconassault' ? .3 : .12 });
+  },
+  area(e, k, l, t, x, y, o) { const hn = hnOf(e, k, l, t); cover(k.fx, x, y, k.r); if (k.reveal) for (const m of G.ents) if (m.team !== e.team && gd(m, x, y) < k.r) unhide(m); volley(e, k, l, () => foes(e, x, y, k.r), hn, k.gap || .12, { amp: o.amp, wait: .15, from: { x, y } }); },
+  rain(e, k, l, t, x, y, o) {
+    const n = K$(k.cnt, l, e) + (k.xh || 0), hn = k.hn && typeof k.hn !== 'string' ? hitsOf(e, k, l, t) : 1, R0 = k.r2 || k.r; for (let i = 0; i < n; i++) after(i * k.int, () => { const a = rnd(TAU), q = i ? Math.sqrt(rnd()) * k.spread : 0, px = x + Math.cos(a) * q, py = y + Math.sin(a) * q * .6; cover(k.fx, px, py, R0); volley(e, k, l, () => foes(e, px, py, R0), hn, .09, { amp: o.amp, wait: k.lead, from: { x: px, y: py } }); if (e === P && k.shake) after(k.lead, () => { G.shake = Math.max(G.shake, 2); }); });
+    if (k.army) for (let i = 0; i < 1 + (l > 5); i++) mkMinion(e, 'armyghost', 'skeleton', l, x + rnd(-30, 30), y + rnd(-16, 16), 20);
+  },
+  trap(e, k, l, t, x, y, o) { const mine = G.zones.filter(z => z.trap && z.e === e); if (mine.length > 5) endZone(mine[0]); if (t && t !== e && !t.boss) { const d = dist(e, t) || 1, s = Math.min(26, d * .35); x = t.x + (e.x - t.x) / d * s; y = t.y + (e.y - t.y) / d * s; } addZone(e, k, l, x, y, { trap: 1, t: Math.min(40, Math.max(8, sv(k, 't', l))), arm: .5, amp: o.amp }); },
+  song(e, k, l) { endSong(e); e.song = { id: k.id, l, t: Math.min(90, sv(k, 't', l) || 60), tk: 0, itk: .4, v: sfx('a_' + k.id, 0, 0, { follow: e, back: 1, floor: 1, life: 90 }) }; e.lastSong = { id: k.id, l }; sfx(k.fx, 0, 0, { follow: e }); },
+  zone(e, k, l, t, x, y, o) { if (k.on === 'self' || k.grp === 'land' && !(t && t !== e)) { x = e.x; y = e.y; } if (k.ally) { const a = t && t !== e && t.team === e.team ? t : k.act === 'sanct' ? allies(e, 140).sort((a, b) => a.hp / a.mhp - b.hp / b.mhp)[0] || e : e; x = a.x; y = a.y; } sfx(k.fx, x, y); addZone(e, k, l, x, y, { amp: o.amp, ang: aimOf(e, t && t !== e ? t : null) }); },
+  buff(e, k, l, t) {
+    if (k.hide) { if (isHid(e)) { unhide(e); return; } endSong(e); for (const m of G.ents) if (m.tgt === e && !m.boss) { m.tgt = null; if (m.thr) delete m.thr[e.id]; } }
+    const ally = t && t !== e && t.team === e.team && !t.pet ? t : null, L = k.on === 'party' ? allies(e, 260) : k.on === 'mate' ? [ally || allies(e, 200).find(a => a !== e && a.hero) || e] : k.on === 'ally' ? [ally || e] : [e];
+    const du = k.id === 'chasewalk' ? 20 : typeof k.t === 'function' ? k.t(l) : sv(k, 't', l) || 60; for (const a of L) { if (k.cure) cureSt(a, k.cure); const o = { id: k.id, t: k.bar || k.b(l, e).kaizel ? du : Math.max(8, du), b: k.b(l, e), grp: k.grp, lv: l, src: e }; if (k.cnt) o.n = K$(k.cnt, l); if (k.bar) o.bar = k.bar(l, a); addBuff(a, o); sfx(k.fx, 0, 0, { follow: a }); }
+    if (k.id === 'berserk') { e.hp = e.mhp; e.mp = 0; } if (k.id === 'explosionspirits') e.spheres = Math.max(e.spheres, 0); if (k.rev) for (const m of foes(e, e.x, e.y, 90)) unhide(m); if (k.id === 'lichform' || k.id === 'reaperform') e.hp = Math.min(e.mhp, e.hp + e.mhp * .3);
+  },
+  stance(e, k, l) { addBuff(e, { id: k.id, t: Math.max(1.2, sv(k, 't', l) * 1.4), b: k.b(l, e) }); sfx(k.fx, 0, 0, { follow: e }); e.lock = Math.max(e.lock, .2); },
+  debuff(e, k, l, t) {
+    if (!t || t === e) return; sfx(k.fx, t.x, t.y - 10); aggro(t, e, k.taunt ? t.mhp * .3 : 5 + e.lv); if (k.taunt && t.kind === 'mob') t.tgt = e; if (t.boss && k.noboss) { say1(t, 'ต้าน'); return; }
+    if (k.st) tryStatus(e, t, k.st, l); if (k.b) { const c = K$(k.ch ?? 100, l, e) - (t.hero ? ds(t, 'VIT') * .3 : t.lv * .1), du = typeof k.t === 'function' ? k.t(l) : sv(k, 't', l) || sv(k, 'u', l) || 10; if (t.boss && !k.bossok && rnd() < .5 || rnd(100) >= c) return say1(t, 'ต้าน'); addBuff(t, { id: k.id, t: Math.min(du, t.hero ? 10 : 60), b: k.b(l, e), src: e, lv: l }); if (k.id === 'decagi') delBuff(t, 'incagi'); if (t.boss) { const sb = buffOf(t, k.id); if (sb?.b.spdp < 0 && !sb.cut) { sb.b.spdp *= .4; sb.cut = 1; } } } if (k.bs) { addBuff(e, { id: k.id, t: 8, b: k.bs(l, e) }); if (hasSt(t, 'root')) addBuff(t, { id: k.id, t: 8, b: {}, src: e }); }
+  },
+  heal(e, k, l, t) {
+    const hurtBy = allies(e, 200).sort((a, b) => a.hp / a.mhp - b.hp / b.mhp); let a = t && t !== e && t.team === e.team ? t : null; if (k.cure) { const bad = a || hurtBy.find(x => k.cure.some(s => hasSt(x, s))) || e; cureSt(bad, k.cure); sfx(k.fx, 0, 0, { follow: bad }); return; }
+    const v = healAmt(e, l); if (t && hostile(e, t) && isUndead(t)) { sfx(k.fx, t.x, t.y - 10); hurt(e, t, { type: 'misc', f: v / 2, raw: 0, el: 'holy', skill: k.id, sure: 1 }); return; } a ||= hurtBy[0] || e; heal(a, v, 0, e); if (hasFx(k.fx)) sfx(k.fx, 0, 0, { follow: a });
+  },
+  fn(e, k, l, t, x, y, o) { FN[k.id]?.(e, k, l, t, x, y, o); },
+};
+// ---------------------------------------------------------------- one-of-a-kind skills
+const blinkTo = (e, x, y) => { sfx('poof', e.x, e.y - 10); let bx = e.x, by = e.y; for (let i = 1; i <= 12; i++) { const px = e.x + (x - e.x) * i / 12, py = e.y + (y - e.y) * i / 12; if (solidAt(G.Z, px, py)) break; bx = px; by = py; } e.x = bx; e.y = by; e.path = null; };
+const strip = (e, k, l, t) => { if (!t || t === e) return; sfx(k.fx, t.x, t.y - 14); aggro(t, e, 5); const c = clamp(k.ch(l) + (ds(e, 'DEX') - (t.hero ? ds(t, 'DEX') : t.lv)) / 5, 5, 95); if (rnd(100) < c) { const b = { ...k.b(l) }; if (t.boss) for (const q in b) b[q] = Math.round(b[q] * .6); addBuff(t, { id: k.id, t: Math.min(t.hero ? 15 : 60, sv(k, 't', l)), b, src: e }); say1(t, 'ปลดสำเร็จ!'); } else say1(t, 'พลาด'); };
+const crossBlast = (e, k, l, t, x, y, o) => { const c = Math.min(e.hp - 1, e.hp * .2); e.hp = Math.max(1, e.hp - c); num(e.x, e.y - e.h, Math.round(c), 4); cover(k.fx, e.x, e.y, k.r); for (let i = 0; i < 3 + (k.xh || 0); i++) after(.12 + i * .25, () => { if (e.dead) return; for (const m of foes(e, e.x, e.y, k.r)) { const mm = K$(k.m, l) * (o.amp || 1); hurt(e, m, { type: 'misc', f: (e.atk + e.matk) * mm * (1 - (defPct(m) + mdefPct(m)) / 2), raw: 1, el: k.el, skill: k.id, sure: 1 }) && i === 0 && tryStatus(e, m, k.st, l); if (i) spark(k, m); } }); };
+const summon = (e, k, l) => { const have = minionsOf(e, k.id), n = k.cnt(l); sfx(k.fx, e.x, e.y); while (have.length >= n && have.length) { const m = have.sort((a, b) => a.hp / a.mhp - b.hp / b.mhp).shift(); m.gone = m.dead = true; } mkMinion(e, k.id, k.mob, l, e.x + rnd(-28, 28), e.y + rnd(8, 24), id0(k.id)); }, id0 = id => id === 'deathknight' ? 120 : 240;
+const wallOf = (e, k, l, t, x, y) => { const a = aimOf(e, t && t !== e ? t : { x, y }) + Math.PI / 2; sfx(k.fx, x, y); const d = t && t !== e ? 26 : 40, cx = t && t !== e ? t.x - Math.sin(a) * -d * 0 - Math.cos(a - Math.PI / 2) * d : e.x + Math.cos(a - Math.PI / 2) * d, cy = t && t !== e ? t.y - Math.sin(a - Math.PI / 2) * d : e.y + Math.sin(a - Math.PI / 2) * d; for (let i = -2; i <= 2; i++) { const wx = cx + Math.cos(a) * i * 16, wy = cy + Math.sin(a) * i * 12; if (G.ents.some(m => !m.dead && gd(m, wx, wy) < 15)) continue; G.walls.push({ x: wx, y: wy, t: 5 + l, r: 9 }); } const wn = 'a_' + k.id + '1'; for (const w of G.walls) if (!w.v) w.v = fx(hasFx(wn) ? wn : 'a_' + k.id, w.x, w.y, { life: w.t }); for (const m of foes(e, cx, cy, 30)) push({ x: e.x, y: e.y }, m, 1.5); };
+const TAROT = [ // 14 fates; weights are equal except the last
+  ['ไพ่คนโง่: SP หายวับ', (e, t) => { if (t.mp) t.mp *= .3; addStatus(t, 'silence', 6, e); }], ['ไพ่จอมเวท: พลังโจมตีลดครึ่ง', (e, t) => addBuff(t, { id: 'tarotcard', t: 20, b: { atkp: -50, matkp: -50 } })], ['ไพ่นักบวชหญิง: บัฟสลาย', (e, t) => delBuff(t, x => !x.src || x.src.team === t.team)], ['ไพ่รถศึก: พันธนาการเกราะแตก', (e, t) => { hurt(e, t, { type: 'misc', f: 1000, el: 'neutral' }); addBuff(t, { id: 'tarotcard', t: 20, b: { defp: -60 } }); }],
+  ['ไพ่พละกำลัง: อ่อนแรง', (e, t) => addBuff(t, { id: 'tarotcard', t: 25, b: { atkp: -50 } })], ['ไพ่คู่รัก: เยียวยา...ผิดฝั่ง', (e, t) => { if (!t.boss) heal(t, 2000, 1); }], ['ไพ่ฤๅษี: เคลื่อนไหวไม่ได้', (e, t) => pick([() => addStatus(t, 'stone', 8, e), () => addStatus(t, 'freeze', 8, e), () => addStatus(t, 'stun', 5, e)])()], ['ไพ่คนถูกแขวน: มึนงง', (e, t) => addStatus(t, 'stun', 5, e) || hurt(e, t, { type: 'misc', f: 600, el: 'neutral' })], ['ไพ่มัจจุราช: ต้องสาปและพิษ', (e, t) => { addStatus(t, 'curse', 15, e); addStatus(t, 'poison', 15, e); addStatus(t, 'bleed', 15, e); }],
+  ['ไพ่ความพอดี: สับสน', (e, t) => addStatus(t, 'fear', 5, e)], ['ไพ่ปีศาจ: ความเสียหายหกพันห้าร้อย', (e, t) => { hurt(e, t, { type: 'misc', f: 2200, el: 'neutral' }); addBuff(t, { id: 'tarotcard', t: 20, b: { atkp: -30, defp: -30 } }); }], ['ไพ่หอคอย: หายนะ', (e, t) => hurt(e, t, { type: 'misc', f: 1500, el: 'neutral' })], ['ไพ่ดวงดาว: ดวงดาวร่วงใส่', (e, t) => { fx('meteor', t.x, t.y); after(.5, () => { hurt(e, t, { type: 'misc', f: 1200, el: 'neutral' }); addStatus(t, 'stun', 3, e); }); }], ['ไพ่พระอาทิตย์: ทุกสิ่งอ่อนลง', (e, t) => addBuff(t, { id: 'tarotcard', t: 25, b: { atkp: -20, defp: -20, mdefp: -20, flee: -20, hit: -20 } })]];
+const FN = {
+  phasestep: (e, k, l, t, x, y) => FN.bodyrelocation(e, k, l, t, x, y), manavoid: (e, k, l, t) => FN.soulchange(e, k, l, t),
+  warpstrike(e, k, l, t) { sfx('s_phasestep', e.x, e.y); blinkTo(e, t.x + (e.x < t.x ? 22 : -22), t.y); face(e, t); after(.1, () => { if (t.dead || t.gone) return; sfx(k.fx, t.x, t.y - 14, { flip: e.flip }); hurt(e, t, { m: K$(k.m, l, e, t), skill: k.id, sure: 1 }); }); },
+  finalstep(e, k, l, t) { sfx('s_phasestep', e.x, e.y); blinkTo(e, t.x + (e.x < t.x ? 22 : -22), t.y); face(e, t); cover(k.fx, t.x, t.y, k.r); volley(e, k, l, () => [...new Set([t, ...foes(e, t.x, t.y, k.r)])].filter(m => !m.dead), hnOf(e, k, l, t), .1, { wait: .12 }); },
+  chargeatk(e, k, l, t, x, y, o) { const m = K$(k.m, l, e, t), d = dist(e, t) || 1, s = Math.max(0, d - 26); const tx = e.x + (t.x - e.x) / d * s, ty = e.y + (t.y - e.y) / d * s; sfx(k.fx, e.x, e.y, { rot: aimOf(e, t), py: -14 }); blinkTo(e, tx, ty); hurt(e, t, { m, skill: k.id }); push(e, t, 2); },
+  callspirits(e, k, l) { const c = l + (sphMax(e) - 5); e.spheres = Math.max(e.spheres || 0, Math.min(c, (e.spheres || 0) + 2)); e.sphT = G.t + 600; sfx(k.fx, 0, 0, { follow: e }); }, soulcollect(e, k) { e.spheres = sphMax(e); sfx(k.fx, 0, 0, { follow: e }); },
+  absorbspirits(e, k, l, t) { if (t && t !== e && hostile(e, t) && !e.spheres) { sfx(k.fx, t.x, t.y - 12); if (rnd() < .5 && !t.boss) { const v = t.lv * 2; e.mp = Math.min(e.mmp, e.mp + v); num(e.x, e.y - e.h, '+' + v, 4); } return; } const v = (e.spheres || 0) * (7 + e.lv * .15); e.spheres = 0; e.mp = Math.min(e.mmp, e.mp + v); sfx(k.fx, 0, 0, { follow: e }); if (v) num(e.x, e.y - e.h, '+' + Math.round(v), 4); },
+  bodyrelocation(e, k, l, t, x, y) { sfx(k.fx, e.x, e.y); if (t && t !== e && hostile(e, t)) { const d = dist(e, t) || 1, s = Math.max(0, d - 26); x = e.x + (t.x - e.x) / d * s; y = e.y + (t.y - e.y) / d * s; } else if (x === e.x && y === e.y) { const a = aimOf(e); x += Math.cos(a) * 110; y += Math.sin(a) * 80; } blinkTo(e, x, y); },
+  extremityfist(e, k, l, t) { const mp = Math.min(e.mp, 1400), m = 8 + mp / 10; blinkTo(e, t.x + (e.x < t.x ? -20 : 20), t.y); sfx(k.fx, t.x, t.y - 8); after(.12, () => hurt(e, t, { m, flat: k.flat(l), idef: 1, sure: 1, el: 'neutral', skill: k.id })); e.mp = 0; e.spheres = 0; delBuff(e, 'explosionspirits'); addBuff(e, { id: 'extremityfist', t: 10, b: { nosp: 1 } }); },
+  springtrap(e, k, l) { for (const z of G.zones) if (z.trap && z.e === e && dist(z, e) < rangeOf(e, k.id, l) + 80) z.force = 1; sfx(k.fx, e.x, e.y - 20); },
+  adaptation(e, k) { const s = e.song; if (!s) return; endSong(e, 1); sfx(k.fx, 0, 0, { follow: e }); }, encore(e, k) { const s = e.lastSong; if (!s) return; const c = Math.ceil(sv(SKILLS[s.id], 's', s.l) / 2); if (e.mp < c) return; e.mp -= c; sfx(k.fx, 0, 0, { follow: e }); KIND.song(e, SKILLS[s.id], s.l); },
+  marionette(e, k, l, t) { const a = t && t !== e && t.team === e.team && t.hero ? t : allies(e, 160).filter(a => a.hero && a !== e)[0]; if (!a) { addBuff(e, { id: k.id, t: 60, b: { dex: 8, agi: 8 }, src: e }); sfx(k.fx, 0, 0, { follow: e }); return; } const b = {}; for (const s of STATS) b[s.toLowerCase()] = Math.min(40, e.st0[s] >> 1); addBuff(a, { id: k.id, t: 60, b, src: e }); sfx(k.fx, 0, 0, { follow: a }); },
+  tarotcard(e, k, l, t) { if (!t || t === e) return; sfx(k.fx, t.x, t.y - 18); if (rnd(100) >= k.ch(l)) return say1(t, 'ไพ่ว่าง'); const c = pick(TAROT); after(.4, () => { if (!t.dead) { shout(e, c[0]); c[1](e, t); } }); aggro(t, e, 10); },
+  icewall: (e, k, l, t, x, y) => wallOf(e, k, l, t, x, y), bonewall: (e, k, l, t, x, y) => wallOf(e, k, l, t, x, y),
+  estimation(e, k, l, t) { const m = t && t !== e ? t : nearestMob(e, () => 1, 200); if (!m) return; sfx(k.fx, m.x, m.y - 14); addBuff(m, { id: k.id, t: 30, b: { dmgred: -3 }, src: e }); const el = defElOf(m), weak = EL_ORD.slice().sort((a, b) => elMul(b, el) - elMul(a, el))[0]; if (e === P) UI.sys(`[อ่านข้อมูล] ${m.name} Lv.${m.lv} HP ${fmt(m.hp)}/${fmt(m.mhp)} ธาตุ${EL_TH[el]} เผ่า${RACE_TH[raceOf(m)]} แพ้ธาตุ${EL_TH[weak]}`); },
+  castcancel(e, k) { const c = e.casting; if (c) { e.casting = null; if (c.v) c.v.dead = 1; setAnim(e, 'idle'); e.acd = 0; } sfx(k.fx, 0, 0, { follow: e }); },
+  spellbreaker(e, k, l, t) { if (!t || t === e) return; sfx(k.fx, t.x, t.y - 14); const n = G.tele.length; if (t.casting || G.tele.some(z => z.src === t)) { t.casting = null; G.tele = G.tele.filter(z => z.src !== t || t.boss && rnd() < .4); if (G.tele.length < n) say1(t, 'เวทแตก!'); e.mp = Math.min(e.mmp, e.mp + 20 + e.mmp * .04); } hurt(e, t, { type: 'magic', m: K$(k.m, l), el: 'ghost', skill: k.id }); },
+  dispell(e, k, l, t) { if (t && t !== e && hostile(e, t)) { sfx(k.fx, t.x, t.y - 14); if (rnd(100) < k.ch(l)) { const n = t.buffs.length; delBuff(t, x => !x.src || x.src.team === t.team); if (n > t.buffs.length) say1(t, 'บัฟสลาย'); } return; } const a = allies(e, 200).find(a => Object.keys(a.st).some(s => hasSt(a, s)) || a.buffs.some(b => b.src && b.src.team !== a.team)) || e; a.st = {}; delBuff(a, x => x.src && x.src.team !== a.team); sfx(k.fx, 0, 0, { follow: a }); },
+  abracadabra(e, k, l, t) { const L = Object.values(SKILLS).filter(s => !s.passive && !s.need && !s.combo && !s.mob && !['abracadabra', 'teleport', 'berserk', 'intimidate', 'castcancel', 'adaptation', 'encore', 'icewall', 'bonewall', 'steelbody', 'hiding', 'cloaking', 'chasewalk', 'basilica'].includes(s.id)), s = pick(L); sfx(k.fx, 0, 0, { follow: e }); if (needsFoe(s) && !(t && t !== e && hostile(e, t))) t = nearestMob(e, () => 1, 200); if (needsFoe(s) && !t) return; shout(e, 'มั่ว: ' + s.n); after(.25, () => { if (!e.dead && (!t || !t.dead)) release(e, s.id, Math.min(l, s.max), t || e, { free: 1 }); }); },
+  ganbantein(e, k, l, t, x, y) { sfx(k.fx, x, y); if (rnd() < .8) { for (const z of [...G.zones]) if (gd(z, x, y) < 90 && z.e.team !== e.team) endZone(z); G.walls = G.walls.filter(w => gd(w, x, y) > 90); G.tele = G.tele.filter(z => z.src.team === e.team || gd(z, x, y) > 110 || z.self); } },
+  hpconversion(e, k, l) { const c = Math.min(e.hp - 1, e.mhp * .1), v = e.mmp * (.03 + .02 * l); e.hp -= c; e.mp = Math.min(e.mmp, e.mp + v); sfx(k.fx, 0, 0, { follow: e }); num(e.x, e.y - e.h, '+' + Math.round(v), 4); },
+  soulchange(e, k, l, t) { if (!t || t === e) return; sfx(k.fx, t.x, t.y - 14); if (t.hero) { const a = e.mp / e.mmp, b = t.mp / t.mmp; e.mp = e.mmp * b; t.mp = t.mmp * a; return; } if (t.soul) return say1(t, 'หมดแล้ว'); t.soul = 1; e.mp = Math.min(e.mmp, e.mp + e.mmp * .06 + t.lv * 2); num(e.x, e.y - e.h, '+SP', 4); },
+  soulburn(e, k, l, t, x, y, o) { if (!t || t === e) return; sfx(k.fx, t.x, t.y - 14); if (t.hero) t.mp *= .4; if (rnd(100) < k.ch(l)) hurt(e, t, { type: 'magic', m: K$(k.m, l) * o.amp, idef: 1, el: 'neutral', skill: k.id }); else say1(t, 'ต้าน'); },
+  steal(e, k, l, t) { if (!t || t === e) return; sfx(k.fx, t.x, t.y - 14); aggro(t, e, 1); if (t.kind !== 'mob' || t.stolen || t.boss) return say1(t, 'ไม่มีอะไร'); if (rnd(100) < k.ch(l, e)) { t.stolen = 1; if ((e === P || e.party) && t.d?.drop) { drop(t, rnd() < .85 ? t.d.drop : pick(['hp1', 'mp1', 'ore']), 1); } say1(e, 'ขโมยได้!'); } else say1(t, 'พลาด'); },
+  stealcoin(e, k, l, t) { if (!t || t === e) return; sfx(k.fx, t.x, t.y - 14); aggro(t, e, 1); if (t.kind !== 'mob' || t.mugged || t.boss) return say1(t, 'ไม่มีทองแล้ว'); if (rnd(100) < k.ch(l, e)) { t.mugged = 1; if (e === P || e.party) drop(t, 'gold', Math.round((t.g || t.lv * 3) * (.6 + l * .08))); say1(e, 'ได้ทอง!'); } else say1(t, 'พลาด'); },
+  backsliding(e, k, l, t) { sfx(k.fx, e.x, e.y); const a = t && t !== e ? aimOf(e, t) + Math.PI : aimOf(e) + Math.PI; blinkTo(e, e.x + Math.cos(a) * 75, e.y + Math.sin(a) * 60); },
+  splasher(e, k, l, t) { if (!t || t === e) return; const v = sfx('a_splasher', 0, 0, { follow: t, life: 2.6 }); if (!v) fx('poison', t.x, t.y - 10); aggro(t, e, 5); const f = () => { cover(k.fx, t.x, t.y, k.r); for (const m of new Set([t, ...foes(e, t.x, t.y, k.r)])) { hurt(e, m, { m: K$(k.m, l, e) * (m === t ? 1 : .6), el: 'poison', sure: 1, skill: k.id }); addStatus(m, 'poison', 10, e); } }; after(2.5, f); },
+  stripweapon: strip, stripshield: strip, striparmor: strip, striphelm: strip, fullstrip: strip,
+  teleport(e, k, l) { sfx(k.fx, e.x, e.y); let p = G.Z.start; if (l < 2 || dist(e, p) < 60) for (let i = 0; i < 20; i++) { const s = pick(G.Z.spots || [p]); if (dist(s, e) > 160) { p = s; break; } } for (const m of G.ents) if (m.tgt === e && !m.boss) { m.tgt = null; if (m.thr) delete m.thr[e.id]; } e.x = p.x; e.y = p.y; e.path = null; e.inv = Math.max(e.inv || 0, .8); fx('respawn', 0, 0, { follow: e }); if (e === P && typeof R !== 'undefined') R.snap = 1; },
+  crucis(e, k, l) { sfx(k.fx, e.x, e.y); for (const m of foes(e, e.x, e.y, k.r)) if (isEvil(m) && rnd(100) < k.ch(l, e) - m.lv / 3 + 20) { addBuff(m, { id: k.id, t: 60, b: k.b(l), src: e }); say1(m, 'เกราะลด'); } },
+  grandcross: crossBlast, granddarkness: crossBlast,
+  devotion(e, k, l, t) { const a = t && t !== e && t.team === e.team && t.hero ? t : allies(e, 200).filter(a => a !== e && a.hero).sort((a, b) => a.mhp - b.mhp)[0]; if (!a) { addBuff(e, { id: k.id, t: 30, b: { dmgred: 10 } }); sfx(k.fx, 0, 0, { follow: e }); return; } a.devo = { by: e, until: G.t + sv(k, 'u', l) }; addBuff(a, { id: k.id, t: sv(k, 'u', l), b: { devo: 1 }, src: e }); sfx(k.fx, 0, 0, { follow: a }); },
+  turnundead(e, k, l, t) { if (!t || t === e || !isUndead(t)) return; sfx(k.fx, t.x, t.y - 14); const c = (20 * l + ds(e, 'LUK') + ds(e, 'INT') + e.lv + (1 - t.hp / t.mhp) * 200) / 10 * .7; if (!t.boss && rnd(100) < c) hurt(e, t, { type: 'misc', f: t.hp + 1, raw: 1, skill: k.id }); else hurt(e, t, { type: 'misc', f: (e.lv + ds(e, 'INT') + l * 10) * 2, el: 'holy', skill: k.id }); },
+  resurrection(e, k, l, t) { const a = t && t.dead && t.team === e.team ? t : G.ents.find(a => a.dead && a.hero && a.team === e.team && a !== e && dist(a, e) < 260 && (a === P || a.party || e.team !== 1 || !e.party)); if (t && hostile(e, t) && isUndead(t)) return FN.turnundead(e, SKILLS.turnundead, l, t); if (!a) { sfx(k.fx, 0, 0, { follow: e }); addBuff(e, { id: k.id, t: 120, b: { kaizel: 10 + 10 * l } }); return; } a.dead = false; a.hp = Math.round(a.mhp * [.1, .3, .5, .8][l - 1]); a.lock = 0; a.inv = 2; setAnim(a, 'idle'); if (a === P) UI.death(false); sfx(k.fx, 0, 0, { follow: a }); fx('respawn', 0, 0, { follow: a }); },
+  skelmage: summon, bonegolem: summon, deathknight: summon,
+  corpseburst(e, k, l, t, x, y, o) { const L = corpses(t && t !== e ? t : e, 110).slice(0, 4); for (const [i, c] of L.entries()) { G.corpses.splice(G.corpses.indexOf(c), 1); after(i * .14, () => { cover(k.fx, c.x, c.y, k.r); for (const m of foes(e, c.x, c.y, k.r)) strikeOne(e, k, l, m, { amp: o.amp, first: 1 }); }); } },
+};
+// ---------------------------------------------------------------- ground skills, traps, songs, minions
+const GUARD_ACT = ['safety', 'pneuma', 'basilica', 'hermode', 'fog'];
+function addZone(e, k, l, x, y, o = {}) {
+  const same = G.zones.filter(z => z.e === e && !z.trap && (z.id === k.id || k.grp && z.k.grp === k.grp)); if (!o.trap && same.length >= (k.id === 'firewall' ? 3 : k.id === 'safetywall' ? 2 : 1)) endZone(same[0]);
+  const t = o.t ?? Math.min(60, (typeof k.t === 'function' ? k.t(l) : sv(k, 't', l)) || 10), z = { id: k.id, act: k.act || k.kind, e, k, l, x, y, r: k.r || 44, t, tk: 0, int: k.int || .5, follow: k.follow, guard: GUARD_ACT.includes(k.act), n: k.cnt ? K$(k.cnt, l) : 0, cnt: {}, ang: o.ang || 0, amp: o.amp || 1, trap: o.trap, arm: o.arm || 0 };
+  if (k.wall) z.vs = [-28, 0, 28].map(u => fx(hasFx('a_firewall1') ? 'a_firewall1' : 'burn', x - Math.sin(z.ang) * u, y + Math.cos(z.ang) * u * .75, { life: t, loop: 1 }));
+  else { const g = z.follow ? { follow: e } : {}, zx = z.follow ? 0 : x, zy = z.follow ? 0 : y, sc = o.trap || !hasFx('a_' + k.id) || k.act === 'safety' || !(k.r > SKILLS[k.id].r) ? 1 : Math.round(k.r / SKILLS[k.id].r * 4) / 4; z.vs = [sfx('a_' + k.id, zx, zy, { life: t, floor: 1, sc, ...g }), hasFx('a_' + k.id + '_b') ? fx('a_' + k.id + '_b', zx, zy, { life: t, back: 1, sc, ...g }) : null]; } G.zones.push(z); return z;
+}
+function endZone(z) { z.t = 0; z.end = 1; for (const v of z.vs || []) if (v) v.dead = 1; G.zones = G.zones.filter(q => q !== z); }
+function springTrap(z) {
+  const { e, k, l } = z; cover(k.fx, z.x, z.y, k.r); if (dist(z, P) < 200) Snd.play(k.el === 'water' ? 'ice' : k.f ? 'boom' : 'hit', .8); const L = foes(e, z.x, z.y, k.r); endZone(z);
+  if (k.tr === 'kb') { for (const m of L) push(z, m, 5); return; } if (k.tr === 'root') { const m = L.sort((a, b) => gd(a, z.x, z.y) - gd(b, z.x, z.y))[0]; if (m) { const u = sv(k, 'u', l); if (!addStatus(m, 'root', u, e)) addBuff(m, { id: k.id, t: u * .5, b: { spdp: -60 }, src: e }); sfx('a_' + k.id, 0, 0, { follow: m, life: u }); aggro(m, e, 1); } return; }
+  if (k.tr === 'drain') { for (const m of L) { if (m.mp) m.mp *= .5; addStatus(m, 'silence', 4 + l, e); m.scd = Math.max(m.scd || 0, 4); aggro(m, e, 1); } return; } if (!k.m && !k.f) { for (const m of L) { tryStatus(e, m, k.st, l); aggro(m, e, 1); } return; }
+  const hn = k.mag ? hnOf(e, k, l) : 1; volley(e, k, l, () => foes(e, z.x, z.y, k.r), hn, .09, { from: z, amp: z.amp });
+}
+function tickZone(z) {
+  const { e, k, l, r } = z, F = () => foes(e, z.x, z.y, r), D = (m, first = 1, kb = 0) => strikeOne(e, k, l, m, { first, amp: z.amp, kb, from: z });
+  if (k.aura) for (const a of allies(e, 400)) if (gd(a, z.x, z.y) < r) addBuff(a, { id: k.id, t: z.int + 1, b: k.aura(l), ic: k.id });
+  switch (z.act) {
+    case 'storm': if (seen(z.x, z.y)) { const a = rnd(TAU), q = Math.sqrt(rnd()) * r * .8; fx('s_stormgust', z.x + Math.cos(a) * q, z.y + Math.sin(a) * q * .6); } for (const m of F()) { D(m, 0); const c = z.cnt[m.id] = (z.cnt[m.id] || 0) + 1; if (c === 3 && !m.dead) addStatus(m, 'freeze', 4 + l * .3, e) && num(m.x, m.y - m.h, 'แช่แข็ง', 2); else if (!m.boss) push(z, m, .5, rnd(TAU)); } return;
+    case 'magnus': { const L = F(); if (seen(z.x, z.y)) for (let i = 0; i < 5; i++) fx('smite', z.x + Math.cos(i * TAU / 5 + z.t) * r * .6, z.y + Math.sin(i * TAU / 5 + z.t) * r * .38); if (L.length) volley(e, k, l, () => L.filter(m => !m.dead), hnOf(e, k, l), .09, { amp: z.amp, from: z, kb: 0 }); return; }
+    case 'grav': for (const m of F()) { D(m, 0); spark(k, m); addBuff(m, { id: k.id, t: 1.2, b: k.b(l), src: e }); } return;
+    case 'hole': for (const m of F()) { D(m, 0); spark(k, m); if (!m.boss && !m.dead) { const d = Math.hypot(z.x - m.x, z.y - m.y); if (d > 8) knock(m, (z.x - m.x) / d * Math.min(16, d - 4), (z.y - m.y) / d * Math.min(16, d - 4)); } } return;
+    case 'aura': return;
+    case 'mire': for (const m of F()) { const b = k.b(l); if (m.boss) b.spdp = -25; else if (k.tug) { const d = Math.hypot(z.x - m.x, z.y - m.y); if (d > 12) knock(m, (z.x - m.x) / d * k.tug, (z.y - m.y) / d * k.tug); } addBuff(m, { id: k.id, t: 1.4, b, src: e }); aggro(m, e, .5); } return;
+    case 'gas': for (const m of F()) if (!hasSt(m, 'poison')) { tryStatus(e, m, k.st, l); aggro(m, e, 2); } return;
+    case 'blaster': { const L = foes(e, z.x, z.y, 30); if (L.length) { sfx(k.fx, z.x, z.y); for (const m of foes(e, z.x, z.y, r)) D(m, 1, 3); endZone(z); } return; }
+    case 'moonlit': case 'basilica': for (const m of F()) push(z, m, 1.2); return;
+    case 'hermode': for (const a of allies(e, 300)) if (gd(a, z.x, z.y) < r) delBuff(a, x => x.src && x.src.team !== a.team); return;
+    case 'safety': case 'pneuma': case 'field': if (k.vs) for (const m of F()) D(m); return;
+    case 'fog': for (const m of F()) { tryStatus(e, m, k.st, l); addBuff(m, { id: 'fogwall', t: 1.4, b: { hit: -40 }, src: e }); } return;
+    case 'protect': G.tele = G.tele.filter(t => t.src.team === e.team || gd(t, z.x, z.y) > r); for (const q of [...G.zones]) if (q !== z && q.e.team !== e.team && gd(q, z.x, z.y) < r + q.r * .5) endZone(q); return;
+    case 'sanct': for (const a of allies(e, 400)) if (gd(a, z.x, z.y) < r) heal(a, k.f(l) * (1 + a.mhp / 25000), 1, e); for (const m of F()) if (isUndead(m)) { hurt(e, m, { type: 'misc', f: k.f(l) / 2, el: 'holy', skill: k.id }); push(z, m, .8); } return;
+    case 'grace': for (const a of allies(e, 300)) if (gd(a, z.x, z.y) < r) { heal(a, a.mhp * (.02 + .004 * l), 1, e); if (a.mmp) a.mp = Math.min(a.mmp, a.mp + a.mmp * .01); } for (const m of G.ents) if (m.team !== e.team && gd(m, z.x, z.y) < r && isHid(m)) unhide(m); return;
+    case 'mend': for (const a of allies(e, 300)) if (gd(a, z.x, z.y) < r) heal(a, a.mhp * (a.hero ? .012 + .003 * l : .05 + .01 * l), 1, e); return;
+    case 'unity': for (const a of allies(e, 300)) if (gd(a, z.x, z.y) < r) heal(a, a.mhp * (.008 + .004 * l), 1, e); return;
+    case 'gospel': { sfx(k.fx, 0, 0, { follow: e }); const c = pick([['พลังโจมตี +', { atkp: 20 + l, matkp: 20 + l }], ['ร่างศักดิ์สิทธิ์', { defel: 'holy', defp: 25 }], ['ว่องไวขึ้น', { aspdp: 20, flee: 30 }], ['ทนทานขึ้น', { hpp: 30, imm_all: 60 }], ['แม่นยำ', { hit: 50, crit: 15 }], ['เยียวยา', 0]]); for (const a of allies(e, 300)) if (gd(a, z.x, z.y) < r) c[1] ? addBuff(a, { id: 'gospel', t: 12, b: c[1] }) : heal(a, a.mhp * .15, 0); say1(e, c[0]); for (const m of F()) { hurt(e, m, { type: 'misc', f: 150 + 60 * l, el: 'holy', skill: k.id }); tryStatus(e, m, [[pick(['silence', 'curse', 'poison', 'blind', 'stun']), 40 + 4 * l, 6]], l); } return; }
+    default: if (k.reveal) for (const m of G.ents) if (m.team !== e.team && gd(m, z.x, z.y) < r && isHid(m) && !buff(m, 'chase')) unhide(m);
+      if (k.wall) { const c = Math.cos(z.ang), s = Math.sin(z.ang); for (const m of foes(e, z.x, z.y, r + 10)) { const u = (m.x - z.x) * c + (m.y - z.y) * s; if (Math.abs(u) > 15 + m.r * .4) continue; if (z.n-- <= 0) return endZone(z); D(m, 0); spark(k, m); push(e, m, isUndead(m) ? 0 : .7); } return; }
+      { const L = F(); for (const m of L) { D(m, 1, 0); if (k.m || k.f) spark(k, m); } if (k.sip && L.length) heal(e, e.mhp * k.sip(l) * Math.min(4, L.length), 1); }
+  }
+}
+function endSong(e, linger) { const s = e.song; if (!s) return; e.song = null; if (s.v) s.v.dead = 1; const k = SKILLS[s.id]; if (k.b) for (const a of allies(e, k.r)) { const x = a.buffs.find(b => b.id === s.id); if (x) x.t = linger ? 20 : 5; } }
+function tickSong(e, dt) {
+  const s = e.song, k = SKILLS[s.id]; s.t -= dt; if (s.t <= 0 || e.dead) return endSong(e, 1); s.tk -= dt; s.itk -= dt;
+  if (s.tk <= 0) { s.tk = 1; if (e.mp < 1) return endSong(e); e.mp -= .4; if (k.b) for (const a of allies(e, k.r + 20)) addBuff(a, { id: k.id, t: 5, b: k.b(s.l, e), src: e }); }
+  if (k.int && s.itk <= 0) { s.itk = k.int; if (k.heal) for (const a of allies(e, k.r)) heal(a, k.heal(s.l, e) + a.mhp * .01, 1, e); if (k.f || k.st) { sfx(k.fx, 0, 0, { follow: e }); for (const m of foes(e, e.x, e.y, k.r)) { if (k.f) hurt(e, m, { type: 'misc', f: k.f(s.l, e), el: 'neutral', skill: k.id }); if (k.st) { tryStatus(e, m, k.st, s.l); aggro(m, e, 1); } } } }
+}
+const MIN = { skeleton: { n: 'ทหารโครงกระดูก', sheet: 'min_skel', hp: 1, atk: .5, spd: 100, r: 9, h: 36 }, skelmage: { n: 'จอมเวทกระดูก', sheet: 'min_skelmage', hp: .6, atk: .55, spd: 92, r: 9, h: 36, rng: 110, mag: 1 }, bonegolem: { n: 'โกเลมกระดูก', sheet: 'min_golem', hp: 2.6, atk: .6, spd: 80, r: 14, h: 48, taunt: 1 }, deathknight: { n: 'อัศวินมรณะ', sheet: 'min_dknight', hp: 2.2, atk: 1.1, spd: 105, r: 12, h: 46, taunt: 1 },
+  dollsoldier: { n: 'หุ่นทหาร', sheet: 'min_doll', hp: .95, atk: .55, spd: 104, r: 9, h: 36, el: 'neutral' }, dollshield: { n: 'หุ่นโล่', sheet: 'min_dollshield', hp: 2.4, atk: .4, spd: 92, r: 11, h: 40, taunt: 1, el: 'neutral' }, dollarcher: { n: 'หุ่นธนู', sheet: 'min_dollarcher', hp: .6, atk: .6, spd: 94, r: 9, h: 36, rng: 125, bow: 1, el: 'neutral' }, dolltitan: { n: 'หุ่นไททัน', sheet: 'min_dolltitan', hp: 3, atk: 1.25, spd: 88, r: 16, h: 58, taunt: 1, el: 'neutral' },
+  kumarn: { n: 'กุมารทอง', sheet: 'min_kumarn', hp: .95, atk: .6, spd: 108, r: 9, h: 34, el: 'holy' }, phrai: { n: 'โหงพราย', sheet: 'min_phrai', hp: .6, atk: .62, spd: 94, r: 9, h: 42, rng: 125, mag: 1, ball: 'p_shadowbolt', bel: 'ghost', el: 'ghost' }, phayon: { n: 'หุ่นพยนต์', sheet: 'min_phayon', hp: 2.4, atk: .4, spd: 92, r: 11, h: 42, taunt: 1, el: 'earth' }, phayakhwai: { n: 'พญาควายธนู', sheet: 'min_khwai', hp: 3, atk: 1.25, spd: 98, r: 16, h: 50, taunt: 1, el: 'earth' } };
+const metaMon = s => META.monsters[s] || META.monsters.skeleton || { w: 48, h: 48, ax: 24, ay: 42 };
+function mkMinion(e, k, mob, l, x, y, life) {
+  const D = MIN[mob]; if (solidAt(G.Z, x, y)) { x = e.x; y = e.y; } const hp = Math.round((e.mhp * .35 + e.matk * 2.2) * D.hp * (1 + .05 * l) * (1 + bv(e, 'minhp') / 100)), sheet = META.monsters[D.sheet] ? D.sheet : 'skeleton';
+  const m = { id: EID++, kind: 'minion', team: e.team, owner: e, k, mob, d: { ...D, sheet }, name: D.n, m: metaMon(sheet), lv: e.lv, x, y, r: D.r, h: D.h, spd: D.spd, el: D.el || 'undead', race: D.el ? 'formless' : 'undead', size: 'M', hp, mhp: hp, atk: e.matk * (e.dkm || 1) * D.atk * (1 + .04 * l) * (1 + (bv(e, 'minatk') + skMod(e, k).dmg) / 100), def: 10 + l * 2, vdef: e.lv * .4, mdef: 10, hit: e.lv * 2 + 215, flee: e.lv * 1.2 + 96, crit: 3, flip: false, anim: 'idle', at: 0, lock: 0, buffs: [], st: {}, tgt: null, cd: .4, flash: 0, life };
+  m.matk = m.atk; G.ents.push(m); fx(D.sheet.startsWith('min_doll') ? 's_summondoll' : D.el && hasFx('yantpop') ? 'yantpop' : 'summon', x, y); return m;
+}
+function minionAI(m, dt) {
+  const o = m.owner; m.life -= dt; m.cd -= dt; if (m.life <= 0 || !o || o.gone || !G.ents.includes(o)) { m.dead = m.gone = true; fx('poof', m.x, m.y); return; } if (m.lock > 0) return; if (!canAct(m)) return; if (dist(m, o) > 300) { m.x = o.x + rnd(-20, 20); m.y = o.y + 10; m.tgt = null; }
+  m.think = (m.think || 0) - dt; if (m.think < 0 || m.tgt && (m.tgt.dead || !hostile(m, m.tgt))) { m.think = .4; const w = o.tgt && !o.tgt.dead && hostile(m, o.tgt) && (o.combat > 0 || o.tgt.tgt === o) && dist(o, o.tgt) < 240 ? o.tgt : null; let b = w, bd = 150; if (!b) for (const e of G.ents) if (e.tgt && (e.tgt === o || e.tgt.owner === o) && hostile(m, e)) { const d = dist(m, e); if (d < bd) { bd = d; b = e; } } m.tgt = b; }
+  const t = m.tgt; if (!t) { const i = G.ents.filter(x => x.owner === o && !x.pet).indexOf(m), p = { x: o.x + Math.cos(i * 1.9 + 2) * 34, y: o.y + Math.sin(i * 1.9 + 2) * 24 }; m.fol = dist(m, p) > (m.fol ? 10 : 34); if (m.fol) goTo(m, solidAt(G.Z, p.x, p.y) ? o : p, 9, dt); return; }
+  const rg = m.d.rng || m.r + t.r + 12; if (dist(m, t) > rg) { goTo(m, t, rg - 4, dt); return; } face(m, t); if (m.cd > 0) return; m.cd = m.d.mag ? 1.7 : 1.25; setAnim(m, 'attack', .5); after(.28, () => { if (m.dead || t.dead) return; if (m.d.bow) G.shots.push({ n: 'arrow', x: m.x, y: m.y, a: 0, id: m.id, sp: 380, t: 0, e: m, tgt: t, tx: t.x, ty: t.y, hit: q => { hurt(m, q, { m: 1, el: 'neutral' }); } }); else if (m.d.mag) G.shots.push({ n: hasFx('p_shadowbolt') ? 'p_shadowbolt' : 'magic', x: m.x, y: m.y, a: 0, id: m.id, sp: 260, t: 0, e: m, tgt: t, tx: t.x, ty: t.y, hit: q => { hurt(m, q, { type: 'magic', m: 1, el: m.d.bel || pick(['fire', 'water', 'wind']) }); } }); else { hurt(m, t, { m: 1, el: 'neutral' }); fx('slash', t.x, t.y - 12, { flip: m.flip }); if (m.d.taunt) aggro(t, m, m.atk * 2); } });
+}
+/** the falcon that rides along with a hunter: scenery plus the dive of falcon skills */
+function tickFalcon(e, dt) {
+  let f = e.falcon; if (!skLv(e, 'falcon') || !META.monsters.falcon) { if (f) { f.gone = 1; e.falcon = null; } return; } if (!f || f.gone || !G.ents.includes(f)) { f = e.falcon = { id: EID++, kind: 'minion', pet: 1, team: 0, owner: e, d: { sheet: 'falcon', spd: 1 }, m: META.monsters.falcon, name: '', x: e.x, y: e.y, r: 5, h: 30, hp: 1, mhp: 1, anim: 'walk', at: 0, lock: 0, buffs: [], st: {}, flash: 0, flip: false }; G.ents.push(f); }
+  const dv = f.dive && f.dive.until > G.t && !f.dive.t.gone ? f.dive.t : null, over = dv && G.t - f.dive.at > .17 /* swoop in, then climb out for the next dive */, tx = dv ? dv.x + (over ? 34 * f.dive.s : 0) : e.x + (e.flip ? 18 : -18), ty = dv ? dv.y + (over ? -34 : 1) : e.y - 4 + Math.sin(G.t * 2) * 3, k = 1 - Math.exp(-dt * (dv ? 20 : 5)); if (Math.abs(tx - f.x) > 2) f.flip = tx < f.x; f.x += (tx - f.x) * k; f.y += (ty - f.y) * k; if (dist(f, e) > 500) { f.x = e.x; f.y = e.y; }
+}
+/** loop effects of running buffs: at most two per hero */
+function syncAura(e) {
+  const want = []; for (let i = e.buffs.length - 1; i >= 0 && want.length < 2; i--) { const id = e.buffs[i].id; if (!SKILLS[id] || e.song?.id === id) continue; if (hasFx('a_' + id) && ['buff', 'stance'].includes(SKILLS[id].kind)) want.push(id); } if (e.spheres > 0 && hasFx('a_callspirits')) want.push('callspirits');
+  const A = e.aur ||= {}; for (const id in A) if (!want.includes(id) || A[id].gen !== G.cgen || A[id].v.some(v => v?.dead)) { for (const v of A[id].v) if (v) v.dead = 1; delete A[id]; } for (const id of want) if (!A[id]) A[id] = { gen: G.cgen, v: [fx('a_' + id, 0, 0, { follow: e, aura: id }), hasFx('a_' + id + '_b') ? fx('a_' + id + '_b', 0, 0, { follow: e, back: 1, aura: id }) : null] };
+}
+const MARK = new Set(['lexaeterna', 'soulcurse', 'spiderweb', 'boneprison', 'devotion', 'closeconfine', 'marionette', 'entropy', 'abyssgaze', 'gravprison', 'provoke', 'mindbreaker', 'stripweapon', 'stripshield', 'striparmor', 'striphelm', 'fullstrip', 'decagi', 'weaken', 'decay', 'ironmaiden', 'hemorrhage', 'stringbind', 'soulthread', 'marionettecurse', 'grandmarionette', 'voodoodoll', 'fatethread', 'oratio', 'fangrup', 'sakot', 'jetpacha', 'mahalaluay']), HEADMARK = new Set(['lexaeterna', 'soulcurse', 'provoke', 'mindbreaker', 'stripweapon', 'stripshield', 'striparmor', 'striphelm', 'fullstrip', 'weaken', 'ironmaiden', 'marionettecurse', 'grandmarionette', 'voodoodoll', 'fatethread', 'fangrup', 'jetpacha', 'mahalaluay']);
+/** debuffs stay visible: their own loop sheet on the target, or the cast sheet replayed every 3 s when no loop exists */
+function syncMarks(e) {
+  const M = e.mrk ||= {}, seenIt = seen(e.x, e.y); for (const id in M) if (!e.buffs.some(b => b.id === id) || M[id].gen !== G.cgen) { for (const v of M[id].v || []) if (v) v.dead = 1; delete M[id]; } if (!seenIt) return;
+  for (const b of e.buffs) { const k = SKILLS[b.id]; if (!k) continue; const up = 44 - (e.h || 40);
+    if (MARK.has(b.id)) { if (M[b.id] && !M[b.id].v.some(v => v?.dead)) continue; const n = 'a_' + b.id, y = HEADMARK.has(b.id) ? up : 0; M[b.id] = { gen: G.cgen, v: [hasFx(n) ? fx(n, 0, y, { follow: e, aura: b.id }) : null, hasFx(n + '_b') ? fx(n + '_b', 0, y, { follow: e, back: 1, aura: b.id }) : null] }; }
+    else if (k.kind === 'debuff' || k.ai === 'strip') { const q = M[b.id]; if (!q) M[b.id] = { gen: G.cgen, at: G.t + 3 }; else if (G.t > q.at) { q.at = G.t + 3; sfx(k.fx, 0, -14, { follow: e }); } } }
+}
+/** once per frame, before the entities move */
+function tickCombat(dt) {
+  if (!G.zones) resetCombat();
+  for (const e of [...G.ents]) {
+    if (e.kind === 'npc' || e.dead || e.gone) continue; if (e.pet) continue;
+    if (e.buffs.length) { let gone = 0; for (const b of e.buffs) if ((b.t -= dt) <= 0) gone = 1; if (gone) delBuff(e, b => b.t <= 0); }
+    for (const s in e.st) if (e.st[s] <= G.t) delete e.st[s];
+    if (e.casting) { const c = e.casting; c.t += dt; if (c.tgt && c.tgt !== e && (c.tgt.gone || c.tgt.dead && c.id !== 'resurrection')) { if (!e.hero || !['area', 'zone', 'rain'].includes(SKILLS[c.id]?.kind)) c.t = Math.min(c.t, c.dur * .99), c.lost = (c.lost || 0) + dt; if (c.lost > .1) { castInterrupt(e, 1); continue; } } if (!canAct(e)) { castInterrupt(e, 1); } else if (c.t >= c.dur) { e.casting = null; if (e.anim === 'cast') setAnim(e, 'idle'); c.go(); } else if (e.hero && c.tgt && c.tgt !== e) face(e, c.tgt); }
+    e.ctk = (e.ctk || 0) - dt; if (e.ctk <= 0) { e.ctk = .5; tickHalf(e); if (e.dead) continue; }
+    if (hasSt(e, 'fear') && !e.boss) { const s = e.sts?.fear, a = s ? Math.atan2(e.y - s.y, e.x - s.x) : rnd(TAU), v = (e.hero ? 60 : e.spd * .9) * dt; moveBy(e, Math.cos(a) * v, Math.sin(a) * v); e.flip = Math.cos(a) < 0; }
+    if (e.hero) { e.acd = Math.max(0, e.acd - dt); for (const c in e.cds) if ((e.cds[c] -= dt) <= 0) delete e.cds[c]; if (e.song) tickSong(e, dt); if (e.falcon || skLv(e, 'falcon')) tickFalcon(e, dt); } else if (e.kind === 'minion') minionAI(e, dt);
+  }
+}
+function tickHalf(e) {
+  const S = .5, dot = (n, p, el) => { if (!hasSt(e, n)) return; const by = e.sts?.[n], s = by && !by.gone ? by : e; let v = Math.max(1, Math.min(e.mhp * p * S, e.hero ? 1e9 : (s.lv || 10) * (s.hero ? 14 : 4) * S)); if (e.hero && e.hp - v < e.mhp * .05) return; if (n === 'poison' && buff(e, 'nopoison')) return; if (s !== e && hostile(s, e)) hurt(s, e, { type: 'misc', f: v, raw: 1, el, dot: 1, sure: 1, quiet: G.t % 1 < .5 }); else { e.hp = Math.max(1, e.hp - v); } };
+  dot('poison', e.boss ? .002 : .018, 'poison'); if (!e.dead) dot('bleed', e.boss ? .002 : .015, 'neutral'); if (!e.dead) dot('stone', .008, 'earth'); if (e.buffs?.length || e.mrk) syncMarks(e); if (e.dead || !e.hero) return;
+  const b = e.b || {}, calm = !(e.combat > 0), n = k => b[k] || 0, zk = buff(e, 'berserk'), relax = buff(e, 'relax') ? 5 : 1; syncAura(e);
+  if (zk) e.hp = Math.max(1, e.hp - e.mhp * .006); else if (e.hp < e.mhp && !hasSt(e, 'poison') && !hasSt(e, 'bleed')) e.hp = Math.min(e.mhp, e.hp + S * relax * ((e.mhp / 200 + ds(e, 'VIT') / 5) / 4 * (1 + n('hpreg') / 100) * (calm ? 4 : n('movereg') ? 1.5 : 1) + n('hprec') * (5 + e.mhp * .002) / 8));
+  if (n('nosp') || zk || n('hid')) { if (n('hid')) { e.mp -= .4; if (e.mp <= 0) unhide(e); } } else e.mp = Math.min(e.mmp, e.mp + S * ((1 + e.mmp / 100 + ds(e, 'INT') / 6 + (ds(e, 'INT') >= 120 ? (ds(e, 'INT') - 120) / 2 + 4 : 0)) / 2.8 * (1 + n('spreg') / 100) * (calm ? 1.6 : 1) + n('sprec') * (3 + e.mmp * .002) / 8));
+  if (e.cls === 'necro') soulHalf(e); if (n('hot') && !zk) e.hp = Math.min(e.mhp, e.hp + S * e.mhp * n('hot') / 100); if (e.rage > 0 && calm && rnd() < .15) e.rage--;
+  if (n('lich')) { e.mp -= e.mmp * .004; if (e.mp <= 0) { e.mp = 0; delBuff(e, x => x.b?.lich); } } if (n('autoberserk')) { const low = e.hp < e.mhp * .25; if (low !== e.lowb) { e.lowb = low; heroStats(e); } }
+}
+const mobShot = (m, t, n, sp, hit) => { const a = Math.atan2(t.y - m.y, t.x - m.x); G.shots.push({ n: hasFx(n) ? n : 'magic', x: m.x + Math.cos(a) * 10, y: m.y, a, id: ri(1, 999), sp, t: 0, e: m, tgt: t, tx: t.x, ty: t.y, hit }); };
+/** shots, ground skills, walls, telegraphs: once per frame after the entities moved */
+function updCombatWorld(dt) {
+  if (!G.zones) resetCombat(); for (const s of G.shots) { s.t += dt; const q = s.tgt; if (q && !q.gone && !q.dead) { s.tx = q.x; s.ty = q.y; } const dx = s.tx - s.x, dy = s.ty - s.y, d = Math.hypot(dx, dy), v = s.sp * dt; if (d <= v + 5 || s.t > 2.5) { s.dead = 1; if (q && !q.dead && !q.gone || s.area) GFX.by(s.e, () => s.hit(q, s.tx, s.ty)); } else { s.a = Math.atan2(dy, dx); s.x += dx / d * v; s.y += dy / d * v; } } if (G.shots.some(s => s.dead)) G.shots = G.shots.filter(s => !s.dead);
+  for (const z of [...G.zones]) {
+    if (z.end) continue; if (z.e.gone || !z.trap && z.e.dead) { endZone(z); continue; } if (z.follow || z.k.on === 'self' && z.act !== 'basilica' && z.act !== 'moonlit') { z.x = z.e.x; z.y = z.e.y; } z.t -= dt; if (z.trap) { z.arm -= dt; if (z.force || z.t <= 0 && z.k.timed || z.arm <= 0 && z.t > 0 && foes(z.e, z.x, z.y, 14).length) { springTrap(z); continue; } }
+    if (z.t <= 0) { endZone(z); continue; } if (z.trap) continue; z.tk -= dt; if (z.tk <= 0) { z.tk += z.int; tickZone(z); }
+  }
+  for (const w of G.walls) w.t -= dt; if (G.walls.length) G.walls = G.walls.filter(w => w.t > 0); for (const c of G.corpses) c.t -= dt; if (G.corpses.length) G.corpses = G.corpses.filter(c => c.t > 0);
+  for (const t of G.tele) { t.t += dt; globalThis.teleAhead?.(t); if (t.t >= t.w && !t.done) { t.done = 1; hitTele(t); } } if (G.tele.some(t => t.done)) G.tele = G.tele.filter(t => !t.done);
+}
+function onKillSkill(m, src) { (G.corpses ||= []).push({ x: m.x, y: m.y, t: 20 }); if (G.corpses.length > 24) G.corpses.shift(); soulDeath(m); const s = src?.owner || src; if (s?.hero && !s.dead) { const k = bv(s, 'killsp'); if (k) s.mp = Math.min(s.mmp, s.mp + k * 2 + s.mmp * .004 * k); if (skLv(s, 'lifetap') && s.job > 2 && bv(s, 'lich')) heal(s, s.mhp * .02, 1); } }
+function resetCombat() { G.zones = []; G.walls = []; G.corpses = []; G.cgen = (G.cgen || 0) + 1; G.block = (x, y) => { for (const w of G.walls) if (Math.abs(x - w.x) < w.r && Math.abs(y - w.y) < w.r * .8) return true; return false; }; if (P) { P.song = null; P.casting = null; P.falcon = null; P.combo = null; } }
+// ---------------------------------------------------------------- normal attack
+/** between players all hits of one skill together take at most 40% of the life within two seconds, and all skills of one attacker 60% within three */
+function pvBurst(src, t, id, d) {
+  const L = t.pvb ||= new Map(); if (L.size > 60) L.clear(); const get = (k, s) => { let q = L.get(k); if (!q || G.t - q.t > s || G.t < q.t) L.set(k, q = { t: G.t, n: 0 }); return q; }, a = get(src.id + id, 2), b = get(src.id + '*', 3);
+  d = Math.max(1, Math.round(Math.min(d, t.mhp * .4 - a.n, t.mhp * .6 - b.n))); a.n += d; b.n += d; return d;
+}
+function basicAttack(e, t) {
+  if (e.lock > 0 || e.casting || (e.atkAt || 0) > G.t || !canAct(e)) return false; if (buff(e, 'counter')) return false; const C = basicOf(e), cy = 1 / e.aspd, dur = Math.min(.55 / HERO_PACE, cy * .92), hid = isHid(e); if (hid) { delBuff(e, x => x.b?.hide && !x.b.crit); } face(e, t); setAnim(e, 'attack', dur); e.atkAt = (G.t - (e.atkAt || 0) < .04 ? e.atkAt : G.t) + cy /* no time lost between frames at high speed */; e.path = null;
+  after(dur * .42, () => { if (e.dead || t.dead || t.gone || stiff(e)) return; if (dist(e, P) < 260) Snd.play(C.snd, .8); if (C.ty === 'proj') shootBasic(e, t); else { if (dist(e, t) > e.range + t.r + 24) return; fx(C.fx, t.x + (e.x - t.x) * .3, t.y - 14 + (e.y - t.y) * .3, { flip: e.x > t.x }); swing(e, t); } if (hid) unhide(e); }); return true;
+}
+/** leaves from the weapon held out in front of the body, never from the feet */
+function shootBasic(e, t) { const C = basicOf(e), a = Math.atan2(t.y - e.y, t.x - e.x), u = Math.min(20, dist(e, t) * .4); G.shots.push({ n: C.fx, py: -20, x: e.x + Math.cos(a) * u, y: e.y + Math.sin(a) * u * .6, a: Math.atan2(t.y - e.y, t.x - e.x), id: ri(1, 999), sp: C.spd, t: 0, e, tgt: t, tx: t.x, ty: t.y, hit: q => { fx(C.hit, q.x, q.y - 14); swing(e, q); } }); }
+/** every shot, also one that misses, may send the falcon: 1% per 3 LUK, so a fast bow means a busy bird */
+function autoFalcon(e, t) { const l = skLv(e, 'falcon') && skLv(e, 'blitzbeat'); if (l && !t.dead && rnd(100) < ds(e, 'LUK') / 3 + .1 + bv(e, 'autofalcon')) KIND.strike(e, kFor(e, 'blitzbeat'), Math.min(l, 1 + (e.lv / 15 | 0)), t, t.x, t.y, {}); }
+function swing(e, t) {
+  const C = basicOf(e), mag = C.type === 'magic', once = (o = {}) => mag ? hurt(e, t, { type: 'magic', m: C.m, el: bv(e, 'atkel') || C.el || 'neutral', ...o }) : hurt(e, t, { m: C.pm || 1, basic: 1, ...o }); let d;
+  const sc = buff(e, 'sacr'); if (sc) { const c = Math.min(e.hp - 1, e.mhp * .05); e.hp -= c; sfx('s_sacrifice', t.x, t.y - 12); d = hurt(e, t, { type: 'misc', f: (e.mhp * .09 + e.atk) * sc / 100, raw: 1, sure: 1, el: 'neutral', skill: 'sacrifice' }); useCharge(e, 'sacr'); }
+  else {
+    const tl = skLv(e, 'tripleattack'); if (tl && rnd(100) < 30 - tl) { const k = SKILLS.tripleattack; sfx(k.fx, t.x, t.y - 12); for (let i = 0; i < 3; i++) after(i * .08, () => strikeOne(e, k, tl, t, { first: i ? 0 : 1 })); e.combo = { id: 'tripleattack', until: G.t + 2.2 }; e.acd = 0; e.lock = Math.min(e.lock, .15); d = 1; }
+    else { d = once(); const db = bv(e, 'dbl'); if (d && db && rnd(100) < db) after(.1, () => once()); const lh = skLv(e, 'left'); if (d && lh && e.wt === 'dagger') after(.14, () => once({ m: .3 + .08 * lh })); }
+  }
+  autoFalcon(e, t); if (!d || t.dead) return; if (!mag) { const sn = bv(e, 'snatch'); if (sn && rnd(100) < sn && !t.stolen) FN.steal(e, SKILLS.steal, Math.max(1, skLv(e, 'steal')), t); }
+  const free = (id, l) => { if (SKILLS[id] && !t.dead) { sfx(SKILLS[id].fx, t.x, t.y); release(e, id, l, t, { free: 1 }); } }, hs = buff(e, 'hindsight'); if (hs && rnd(100) < 5 + hs * 2) { const L = ['firebolt', 'coldbolt', 'lightningbolt', 'soulstrike'].filter(i => skLv(e, i)), b = L.sort((a, b) => elMul(SKILLS[b].el, defElOf(t)) - elMul(SKILLS[a].el, defElOf(t)))[0] || 'firebolt'; free(b, clamp(Math.ceil(hs / 2), 1, 10)); }
+  const cp = bv(e, 'copy'); if (cp && rnd(100) < (4 + cp * .6) * (buff(e, 'preserve') ? 2 : 1)) { const b = ['firebolt', 'coldbolt', 'lightningbolt', 'earthspike'].sort((a, b) => elMul(SKILLS[b].el, defElOf(t)) - elMul(SKILLS[a].el, defElOf(t)))[0], v = e.matk; e.matk = Math.max(v, e.atk * .6); free(b, Math.min(5, Math.ceil(cp / 2))); after(1, () => heroStats(e)); }
+  const ac = e.b?.autocast; if (Array.isArray(ac) && rnd(100) < ac[2]) free(ac[0], ac[1]); const sp = bv(e, 'splash'); if (sp && d > 1) for (const m of foes(e, t.x, t.y, sp)) if (m !== t) hurt(e, m, { m: .6, basic: 1 });
+}
+// ---------------------------------------------------------------- monsters
+const RNG_FX = f => { const p = String(f || 'magic').split('.'); return { fire: 'fireball', earth: 'arrow', water: 'magic', wind: 'magic', poison: 'poison', dark: 'magic', holy: 'holybolt', bone: 'arrow' }[p[1]] || (hasFx(p[0]) ? p[0] : 'magic'); };
+/** a monster's normal attack at the strike frame */
+function mobHit(m, t) {
+  const rg = m.d.rng || 0; if (rg) { const el = String(m.d.fx || '').split('.')[1], mag = !!el || m.d.fx === 'magic'; mobShot(m, t, RNG_FX(m.d.fx), 230, q => { fx('hit', q.x, q.y - 14); hurt(m, q, { m: .9, type: mag ? 'magic' : 'phys', el: el && EL_TAB[el] ? el : 'neutral', ranged: 1 }); }); return; }
+  if (dist(m, t) > m.r + 15 + 30) return; fx(m.boss ? 'claw2' : 'claw', t.x, t.y - 16, { flip: m.flip }); hurt(m, t, { m: 1, ranged: 0, basic: 1, el: 'neutral' });
+}
+const mobTele = (m, o) => { G.tele.push({ t: 0, w: 1.2, r: 50, x: m.x, y: m.y, src: m, ...o }); };
+/** is point p inside telegraph t (same squashed space as the drawing); pad widens it */
+function inTele(t, p, pad = 0) {
+  const dx = p.x - t.x, dy = (p.y - t.y) * 2, d = Math.hypot(dx, dy), a = Math.atan2(Math.sin(t.a || 0) * 2, Math.cos(t.a || 0));
+  if (t.shape === 'line') { const u = dx * Math.cos(a) + dy * Math.sin(a), v = -dx * Math.sin(a) + dy * Math.cos(a); return u > -pad && u < (t.l || 200) + pad && Math.abs(v) < t.r + pad; }
+  if (t.shape === 'cone') { if (d > t.r + pad) return false; const q = Math.abs(((Math.atan2(dy, dx) - a) % TAU + TAU * 1.5) % TAU - Math.PI); return q < .6 + pad / Math.max(20, d) || d < 8; }
+  if (t.shape === 'ring') return d < t.r + pad && d > (t.r2 || t.r * .5) - pad; return d < t.r + pad;
+}
+const vfxOf = (n, el) => hasFx(n) ? n : FX_EL[el] || 'boom';
+/** the picture of a landed area attack (js/bossfx.js draws the ones of bosses) */
+function teleFx(t, n) {
+  if (t.shape === 'line') { const L = t.l || 200; for (let i = 1; i <= 4; i++) after((i - 1) * .05, () => fx(n, t.x + Math.cos(t.a) * L * (i - .4) / 4, t.y + Math.sin(t.a) * L * (i - .4) / 4)); }
+  else if (t.shape === 'cone') for (const u of [-.35, 0, .35]) fx(n, t.x + Math.cos(t.a + u) * t.r * .6, t.y + Math.sin(t.a + u) * t.r * .4);
+  else if (t.shape === 'ring') { const q = (t.r + (t.r2 || t.r * .5)) / 2; for (let i = 0; i < 6; i++) fx(n, t.x + Math.cos(i * TAU / 6) * q, t.y + Math.sin(i * TAU / 6) * q * .5); } else fx(n, t.x, t.y);
+}
+function hitTele(t) {
+  const m = t.src, k = t.k || {}, n = vfxOf(t.fx, t.el); if (m.gone) return; if (t.jump) { m.x = t.x; m.y = t.y; }
+  if (t.dash) { let x = m.x, y = m.y; for (let i = 1; i <= 10; i++) { const px = t.x + Math.cos(t.a) * (t.l || 200) * i / 10 * .9, py = t.y + Math.sin(t.a) * (t.l || 200) * i / 10 * .9; if (solidAt(G.Z, px, py)) break; x = px; y = py; } knock(m, x - m.x, y - m.y); }
+  teleFx(t, n);
+  if (dist(t, P) < 260) Snd.play(['fire', 'neutral'].includes(t.el || 'neutral') ? 'boom' : t.el === 'wind' ? 'thunder' : ELSND[t.el] || 'magic', .8); if (m.boss && dist(t, P) < 90) G.shake = Math.max(G.shake, 2);
+  for (const e of [...G.ents]) if (e.team && !e.dead && hostile(m, e) && inTele(t, e)) { const d = hurt(m, e, { type: k.mag ? 'magic' : 'phys', m: t.m, el: t.el || 'neutral', sure: 1, ranged: 1, drain: k.drain ? 60 : 0 }); if (d > 0 && t.st) tryStatus(m, e, [t.st], 1); }
+}
+function mobCast(m, name, dur, f) { m.casting = { id: null, name, t: 0, dur, tgt: null, noint: m.boss, go: f }; setAnim(m, 'cast'); if (m.boss) shout(m, name); }
+function summonAdds(m, k, n) { if (!MOBS[k]) return; if (dist(m, P) < 260) Snd.play('summon'); const have = G.ents.filter(e => e.add && e.sum === m && !e.dead).length; for (let i = have; i < Math.min(5, have + n); i++) { const a = rnd(TAU), x = m.x + Math.cos(a) * 46, y = m.y + Math.sin(a) * 30; if (solidAt(G.Z, x, y)) continue; const b = mkMob(k, x, y, { lv: Math.max(1, m.lv - 3), add: 1, hp: .45, atk: .7 }); b.sum = m; b.tgt = m.tgt; if (m.tgt) b.thr[m.tgt.id] = 1; G.ents.push(b); fx('summon', x, y); } }
+function bossCast(m, t, id, ph) {
+  globalThis.chargeFx?.(m, BOSS_SK[id], id);
+  const S_ = BOSS_SK[id]; if (!S_) return false; const base = { fx: S_.fx, r: S_.r, l: S_.l, w: S_.w * (ph ? .85 : 1), m: S_.m * .85, el: S_.el, st: S_.st, shape: S_.shape, r2: S_.r2, k: S_, self: S_.self, dash: S_.dash }, a = Math.atan2(t.y - m.y, t.x - m.x); face(m, t); setAnim(m, 'cast', S_.w * .8); shout(m, S_.nm || S_.n);
+  if (S_.shape === 'line') { const c = S_.cross === 2 ? 4 : S_.cross, n = S_.fan || c || 1; for (let i = 0; i < n; i++) mobTele(m, { ...base, a: a + (S_.fan ? (i - (n - 1) / 2) * .5 : c ? i * TAU / c : 0) }); }
+  else if (S_.shape === 'cone') mobTele(m, { ...base, a }); else if (S_.self) mobTele(m, base);
+  else { const many = typeof S_.n === 'number' /* in single moves n is the name */, n = many ? S_.n + (ph ? 2 : 0) : 1; for (let i = 0; i < n; i++) { const q = rnd(TAU), s = i ? rnd(30, S_.sprd || 60) : 0, x = t.x + Math.cos(q) * s, y = t.y + Math.sin(q) * s * .6; mobTele(m, { ...base, x, y, w: base.w + (many ? i * .12 : 0), jump: S_.jump && !i }); } }
+  return true;
+}
+/** true when the monster starts a skill this tick */
+function mobSkill(m, t, dt) {
+  if (m.scd > 0 || !m.d.skills?.length || hasSt(m, 'silence') || t.dead) return false; const d = dist(m, t); if (d > (m.boss ? 210 : 130)) return false;
+  const L = m.d.skills, id = L[m.si++ % L.length], [b, arg] = BOSS_SK[id] ? [id] : id.split(/[.:]/), ph = m.boss && m.hp < m.mhp * .5; if (ph && !m.rage) { m.rage = 1; addBuff(m, { id: 'rage', t: 9999, b: { atkp: 15, spdp: 15 }, src: m }); shout(m, 'คลุ้มคลั่ง!'); fx(m.boss ? 'b_rage' : 'nova', m.x, m.y); }
+  if (m.boss) { m.scd = rnd(3.6, 5) * (ph ? .75 : 1); if (b === 'summon') { mobCast(m, 'เรียกบริวาร', .9, () => summonAdds(m, arg, ph ? 3 : 2)); return true; } if (BOSS_SK[id]) return bossCast(m, t, id, ph); }
+  const K = MOB_SK[b]; if (!K) { m.scd = 6; return false; } if (!m.boss) m.scd = rnd(...(K.cd || [9, 14])); const el = arg && EL_TAB[arg] ? arg : K.el || (m.el === 'undead' ? 'dark' : m.el), near = d < m.r + 40;
+  if (K.ty === 'hit' && !near && !m.d.rng) { m.scd = 1; m.si--; return false; } if (K.ty === 'heal' && m.hp > m.mhp * .7) { m.scd = 3; return false; }
+  const go = f => K.c ? mobCast(m, K.n, K.c, f) : (setAnim(m, 'attack', .5), after(.28, () => { if (!m.dead && canAct(m)) f(); })), stt = q => K.st && tryStatus(m, q, [K.st], 1); face(m, t); if (dist(m, P) < 260) shout(m, K.n);
+  switch (K.ty) {
+    case 'shot': go(() => mobShot(m, t, K.fx, 210, q => { const n = vfxOf(K.fx, el); fx(META.vfx[n]?.loop ? HITFX[el] || 'hit' : n, q.x, q.y - 10); if (hurt(m, q, { m: K.m, el, ranged: 1 })) stt(q); })); break;
+    case 'hit': go(() => { if (t.dead || dist(m, t) > m.r + 55 && !m.d.rng) return; fx('claw2', t.x, t.y - 14); if (hurt(m, t, { m: K.m, el: K.el || 'neutral', ranged: 0, drain: K.drain ? K.drain * 60 : 0 })) stt(t); }); break;
+    case 'charge': { const a = Math.atan2(t.y - m.y, t.x - m.x), v = Math.max(0, d - 20); setAnim(m, 'attack', .45); knock(m, Math.cos(a) * v, Math.sin(a) * v); after(.25, () => { if (!m.dead && !t.dead && dist(m, t) < m.r + 40) { fx('hit', t.x, t.y - 14); if (hurt(m, t, { m: K.m, ranged: 0 })) push(m, t, 1.5); } }); break; }
+    case 'heal': go(() => { heal(m, m.mhp * .18, 0); }); break;
+    case 'buff': addBuff(m, { id: b, t: K.t, b: K.b, src: m }); fx('guard', 0, -14, { follow: m }); break;
+    case 'summon': go(() => summonAdds(m, m.k, 1)); break;
+    case 'curse': go(() => { if (t.dead || dist(m, t) > 190) return; fx('hex', t.x, t.y - 10); if (!hurt(m, t, { type: 'magic', m: .5, el })) return; stt(t); if (b === 'hex') addBuff(t, { id: 'hex_', t: 6, b: { spdp: -35, aspdp: -15 }, src: m }); }); break;
+    case 'tele': setAnim(m, 'attack', K.w); mobTele(m, { fx: K.fx || (FX_EL[el] === 'hit' ? 'slam' : FX_EL[el]), r: K.r, w: K.w, m: K.m, el: K.mag ? el : 'neutral', st: K.st, k: K, self: 1 }); break;
+    case 'bolt': go(() => { for (let i = 0; i < K.hn; i++) after(i * .13, () => { if (t.dead || t.gone) return; fx({ fire: 'burn', water: 'chill', wind: 'bolt', holy: 'smite', dark: 'dark', earth: 'quake', poison: 'poison', ghost: 'orbhit' }[el] || 'orbhit', t.x + rnd(-6, 6), t.y); hurt(m, t, { type: 'magic', m: K.m, el }); }); }); break;
+  } return true;
+}
+// ---------------------------------------------------------------- dodging
+const threats = e => G.tele.filter(t => t.src.team !== e.team && t.w - t.t < 1.35);
+function danger(e) { if (!G.tele.length || e.inv > .5 || !canMove(e)) return false; for (const t of threats(e)) if (inTele(t, e, 7)) return true; return false; }
+function dodge(e, dt) {
+  const T_ = threats(e), safe = p => !T_.some(t => inTele(t, p, 10));
+  if (!e.dg || e.dg.until < G.t || !safe(e.dg)) { let b = null, bs = 1e9; for (let r = 18; r <= 126 && !b; r += 18) for (let i = 0; i < 12; i++) { const a = i * TAU / 12, p = { x: e.x + Math.cos(a) * r, y: e.y + Math.sin(a) * r * .75 }; if (solidAt(G.Z, p.x, p.y) || !safe(p) || !clearLine(G.Z, e, p)) continue; const s = e.tgt ? Math.abs(dist(p, e.tgt) - (e.range > 60 ? 90 : 26)) + (e.tgt.hx !== undefined ? Math.max(0, Math.hypot(p.x - e.tgt.hx, p.y - e.tgt.hy) - 110) * 2 : 0) : rnd(20); if (s < bs) { bs = s; b = p; } } if (!b) return; b.until = G.t + 1; e.dg = b; }
+  e.path = null; const bk = ['phasestep', 'shadowrush', 'yonrayatang'].find(i => skLv(e, i)) || 'bodyrelocation'; if (skLv(e, bk) && dist(e, e.dg) > 50 && canUse(e, bk)) { cast(e, bk, null, { x: e.dg.x, y: e.dg.y }); return; } step(e, e.dg.x - e.x, e.dg.y - e.y, moveSpeed(e) * 1.15, dt);
+}
+// ---------------------------------------------------------------- battle AI
+/** rough damage of one full use of skill id on t (all targets) */
+function estimate(e, id, t) {
+  const k = SKILLS[id], l = skLv(e, id), del = defElOf(t); if (k.vs === 'evil' && !isEvil(t)) return 0; let m = k.m ? K$(k.m, l, e, t) : 1, hn = hnOf(e, k, l, t), one; const M = skMod(e, id); if (k.soul) m *= 1 + (k.soulp || 0) * Math.min(k.soul, e.souls | 0); if (k.gain && (e.souls | 0) < 3) m *= 1.35; const el = k.pel ? 'ghost' : k.wel ? bv(e, 'atkel') || 'neutral' : k.el;
+  if (k.ty === 'x' || k.f && !k.m) one = K$(k.f || 0, l, e, t) * (k.raw ? 1 : miscK(e)) * elMul(el, del); else if (k.ty === 'm') one = Math.max(1, e.matk * m * (1 - (k.idef ? 0 : mdefPct(t)))) * elMul(el, del);
+  else one = Math.max(1, (k.mbase ? e.matk : e.atk) * m * sizeK(e, t) * (k.idef === 2 ? .8 + defPct(t) : 1 - defPct(t)) * elMul(el, del) + (k.flat?.(l, e) || 0) * elMul(el, del) - (t.vdef || 0) * Math.min(1, m) + (k.shield ? e.def * 1.2 * m : 0)) * (k.sure ? 1 : hitPct(e, t, K$(k.hit || 0, l, e, t) || 0) / 100);
+  one *= ((k.ty === 'm' ? e.dkm : e.dk) || 1) * (1 + M.dmg / 100) * critAvg(e, t, k.crit); if (k.tot) { one /= Math.max(1, hn - (k.xh || M.hit || 0)); } let area = ['nova', 'area', 'cone', 'line', 'zone', 'rain'].includes(k.kind) || k.area; if (k.kind === 'zone') hn = k.act === 'plague' ? 6 : k.act === 'magnus' ? hn * (t.boss ? 2 : 1.2) : clamp(sv(k, 't', l) / k.int * (t.boss ? .8 : .5), 1, 11); if (k.kind === 'rain') hn *= (K$(k.cnt, l, e) + M.hit) * (k.spread ? .4 : 1) * (t.boss ? 1 : .75);
+  let n = 1; if (area) { const c = k.kind === 'nova' || k.kind === 'cone' ? e : t; if (k.kind === 'nova' && gd(t, e.x, e.y) > k.r + t.r * .5) return 0; n = k.kind === 'line' ? foes(e, e.x, e.y, 150).filter(q => inLine(e, q, aimOf(e, t), K$(k.len, l) || k.r * 2, 15)).length : foes(e, c.x, c.y, k.r).length; }
+  const tot = one * hn; return Math.min(tot, t.hp * 1.15) + (Math.max(1, n) - 1) * Math.min(tot, t.mhp) * .8;
+}
+const basicDps = (e, t) => { const C = basicOf(e), el = elMul(bv(e, 'atkel') || C.el || 'neutral', defElOf(t)); return ((C.type === 'magic' ? e.dkm : e.dk) || 1) * (C.type === 'magic' ? e.matk * C.m * (1 - mdefPct(t)) * el : Math.max(1, e.atk * (1 - defPct(t)) * el * sizeK(e, t) - (t.vdef || 0)) * (hitPct(e, t) / 100) * (1 + Math.min(100, e.crit) / 100 * ((e.critd || 1.4) - 1)) * (1 + bv(e, 'dbl') / 100 + (skLv(e, 'left') && e.wt === 'dagger' ? .3 + .08 * skLv(e, 'left') : 0))) * e.aspd; };
+const mp_ = e => e.mp / e.mmp, hasB = (a, id, left = 2) => a.buffs.some(x => x.id === id && x.t > left), hasZ = (e, id) => G.zones.some(z => z.id === id && z.e === e), SONGS = ['drumbattlefield', 'riff', 'ringnibelungen', 'appleidun', 'poembragi', 'whistle'];
+/** keep yourself and friends healthy and buffed; true when something was cast */
+function support(e, t, ok, L) {
+  const use = (id, g, o) => ok(id) && canUse(e, id, g) && cast(e, id, g, o), A = allies(e, 170), H = A.filter(a => a.hero), low = A.slice().sort((a, b) => a.hp / a.mhp - b.hp / b.mhp)[0] || e, big = t.boss || t.hero || foes(e, e.x, e.y, 110).length > 2, me = e.hp / e.mhp, rich = e.mp > e.mmp * .3 || e.mmp < 90, busy = (a, k) => k.grp && a.buffs.some(x => x.grp === k.grp && x.t > 3);
+  for (const id of L || e.act || []) {
+    const k = SKILLS[id], l = skLv(e, id), r = k.ai; if (!r) continue;
+    switch (r) {
+      case 'heal': if (low.hp < low.mhp * (low === e ? L ? .5 : .62 : .68) && !(e.healT > G.t) && use(id, low)) { if (healAmt(e, l) < low.mhp * .07) e.healT = G.t + 3.5; /* a weak heal does not win a fight: go back to hitting */ return true; } break;
+      case 'cure': { const a = H.find(a => k.cure.some(s => hasSt(a, s))); if (a && use(id, a)) return true; break; }
+      case 'cureb': { const a = H.find(a => hasSt(a, 'poison') && !hasB(a, id)); if (a && use(id, a)) return true; break; }
+      case 'rez': { const a = G.ents.find(a => a.dead && a.hero && a.team === e.team && a !== e && (a === P || a.party) && (e === P || e.party) && dist(a, e) < 200); if (a && use(id, a)) return true; if (e.mp > e.mmp * .6 && big && !buff(e, 'kaizel') && !(e.kzT > G.t) && H.length < 2 && use(id, e)) return true; break; }
+      case 'sanct': if (e.mp > e.mmp * .4 && (low.hp < low.mhp * .55 || isUndead(t) && t.boss) && !hasZ(e, id) && use(id, low)) return true; break;
+      case 'b': { if (!rich || id === 'longingfreedom' && !e.song || id === 'memorize' && !big || t.tgt === e && t !== e && dist(e, t) < 160 && castTime(e, id, l) > 2 /* a long ward is woven between fights */) break; if (k.kind === 'zone') { if (!hasZ(e, id) && !(e.zbT > G.t) && use(id, e)) { e.zbT = G.t + 12; return true; } break; } const a = (k.on === 'ally' ? H : [e]).find(a => !hasB(a, id) && !busy(a, k)); if (a && use(id, a)) return true; break; }
+      case 'bar': if (rich && !(e.barT > G.t) && !busy(e, k) && (k.grp || big) && (t.tgt === e || big) && use(id, e)) { e.barT = G.t + 12; return true; } break;
+      case 'bb': if (big && e.mp > e.mmp * .35 && !(k.kind === 'zone' ? hasZ(e, id) : hasB(e, id, 1)) && (id !== 'endure' || t.tgt === e) && use(id, e)) return true; break;
+      case 'endow': { const a = H.find(a => basicOf(a).type === 'phys') || (skLv(e, 'autospell') ? e : null); if (a && rich && big && elMul(k.b(1).atkel, defElOf(t)) > 1.1 && !busy(a, k) && use(id, a)) return true; break; }
+      case 'endowp': if (rich && !busy(e, k) && elMul('poison', defElOf(t)) >= 1 && use(id, e)) return true; break;
+      case 'voidedge': if (rich && !hasB(e, id) && !busy(e, k) && elMul('dark', defElOf(t)) >= 1 && use(id, e)) return true; break;
+      case 'aspers': if (rich && !busy(e, k) && elMul('holy', defElOf(t)) > 1 && use(id, e)) return true; break;
+      case 'mate': { const a = H.find(a => a !== e && magicUser(a) && !hasB(a, id)); if (a && rich && use(id, a)) return true; break; }
+      case 'sph': if ((e.spheres || 0) < (id === 'callspirits' ? !((skLv(e, 'explosionspirits') && ok('explosionspirits') || skLv(e, 'extremityfist') && ok('extremityfist')) && !buff(e, 'fury') && big) ? 1 : Math.min(5, l) : 2) && !(id === 'callspirits' && skLv(e, 'soulcollect') && ok('soulcollect')) && use(id, e)) return true; break;
+      case 'fury': if (!buff(e, 'fury') && e.spheres >= 5 && (big || t.hp > e.atk * 12) && use(id, e)) return true; break;
+      case 'zerk': if (me < (t.boss ? .45 : .3) && use(id, e)) return true; break;
+      case 'pan': if (me < .28 && t.boss && id !== 'steelbody' && use(id, e)) return true; break;
+      case 'sacr': if (me > .7 && big && !buff(e, 'sacr') && use(id, e)) return true; break;
+      case 'st': if (t.tgt === e && !t.boss && !t.d?.rng && dist(e, t) < 40 && !(e.stT > G.t) && rnd() < .12 && use(id, e)) { e.stT = G.t + 8; return true; } break;
+      case 'sum': if (minionsOf(e, id).length < k.cnt(l) && e.mp > spOf(e, id) * 1.4 && !(e.combat > 0 && e.sumT > G.t && minionsOf(e).length) && use(id, e)) { e.sumT = G.t + 4; return true; } break; // in a fight a fallen servant is replaced between attacks, not instead of them
+      case 'eat': if ((e.mp < e.mmp * .12 || me < .3) && minionsOf(e).length > 1 && use(id, e)) return true; break;
+      case 'dev': { const n = corpses(e, 150).length; if (n && (n > 2 || me < .55 || e.mp < e.mmp * .35) && (me < .85 || e.mp < e.mmp * .7 || big) && use(id, e)) return true; break; }
+      case 'mist': if (me < .38 && (t.tgt === e || t.hero || big) && use(id, e)) return true; break;
+      case 'selfheal': if (me < .5 && mp_(e) > .3 && use(id, e)) return true; break;
+      case 'bbfn': if (big && minionsOf(e).length && !(e.ocT > G.t) && e.mp > e.mmp * .3 && use(id, e)) { e.ocT = G.t + 20; return true; } break;
+      case 'escape': if (me < .4 && t.tgt === e && minionsOf(e).length && use(id, e)) return true; break;
+      case 'conv': if (e.mp < e.mmp * .35 && me > .6 && use(id, e)) return true; break;
+      case 'conv2': if (e.mp < e.mmp * .5 && !t.soul && use(id, t)) return true; break;
+      case 'absorb': if (e.mp < e.mmp * .15 && e.spheres > 2 && !(e.absT > G.t) && use(id, e)) { e.absT = G.t + 7; return true; } break;
+      case 'marion': case 'devo': { const a = H.find(a => a !== e && !hasB(a, id) && (r === 'marion' || a.mhp < e.mhp)); if (a && rich && big && use(id, a)) return true; break; }
+      case 'field': { const main = e.act.map(i => SKILLS[i]).filter(s => s.bolt).sort((a, b) => elMul(b.el, defElOf(t)) - elMul(a.el, defElOf(t)))[0]; if (big && e.mp > e.mmp * .45 && main?.el === { volcano: 'fire', deluge: 'water', violentgale: 'wind' }[id] && !G.zones.some(z => z.e === e && z.k.grp === 'land') && use(id, e)) return true; break; }
+      case 'protect': if (t.boss && G.tele.length > 3 && use(id, e)) return true; break;
+      case 'wall': if (t.tgt === e && !t.d?.rng && me < .5 && dist(e, t) < 50 && !hasZ(e, id) && use(id, e)) return true; break;
+      case 'pneu': if (t.d?.rng && t.tgt === e && me < .75 && !hasZ(e, id) && use(id, e)) return true; break;
+    }
+  }
+  if (L) return false; if (!e.song || e.song.t < 1) { const best = SONGS.filter(i => skLv(e, i) && ok(i)), mg = H.filter(a => magicUser(a)).length > H.length / 2, id = mg && best.includes('poembragi') ? 'poembragi' : me < .5 && best.includes('appleidun') ? 'appleidun' : best[0]; if (id && e.mp > e.mmp * .35 && use(id, e)) return true; if (!id && skLv(e, 'dissonance') && e.mp > e.mmp * .5 && big && use('dissonance', e)) return true; }
+  return false;
+}
+/** pick and start the best offensive skill; returns 'cast', 'walk' (moving into range) or null */
+function offense(e, t, ok, dt, L) {
+  const d = dist(e, t), use = (id, g = t) => ok(id) && canUse(e, id, g) && cast(e, id, g), hpk = t.hp / t.mhp, bd = basicDps(e, t), strong = t.boss || t.hero || t.hp > Math.max(bd * 4, basicOf(e).type === 'magic' ? e.matk * 9 : 0), near = foes(e, e.x, e.y, 60).length, mp = e.mp / e.mmp, once = (id, s) => { const q = t.aiD ||= {}; if (q[e.id + id] > G.t || !use(id)) return false; q[e.id + id] = G.t + s; return true; };
+  for (const id of L || e.act || []) {
+    const k = SKILLS[id], r = k.ai; if (!r || !ok(id)) continue; let go = false;
+    switch (r) {
+      case 'combo': go = use(id); break; case 'asura': go = (t.boss || t.hp > e.atk * 9) && mp > .55 && buff(e, 'fury') && use(id); break;
+      case 'db': case 'strip': go = (r === 'db' ? strong : t.boss || t.hero || t.hp > bd * 12) && mp > .3 && !hasB(t, id, 3) && !(r === 'strip' && !t.boss && t.buffs.some(b => SKILLS[b.id]?.ai === 'strip')) && !(k.taunt && e.range > 60) && once(id, t.boss ? 9 : 30); break;
+      case 'lex': go = t.boss && mp > .3 && !buff(t, 'aeterna') && once(id, L ? 7 : 14); break;
+      case 'est': go = mp > .3 && (id === 'soulburn' ? strong : (foes(e, e.x, e.y, k.r).length >= 2 || isEvil(t) && d < k.r) && e.hp > e.mhp * .45) && use(id, id === 'soulburn' ? t : e); break;
+      case 'steal': case 'mug': go = t.kind === 'mob' && !t.boss && !(r === 'steal' ? t.stolen : t.mugged) && hpk > .4 && mp > .3 && (e === P || e.party) && once(id, 4); break;
+      case 'bstab': if (d < 46) { go = mp > .15 && use(id); if (!go && !isHid(e) && mp > .35 && t.hp > e.atk * 2 && skLv(e, 'hiding') && ok('hiding') && !(e.hideT > G.t) && canUse(e, 'hiding')) { e.hideT = G.t + 1.3; go = cast(e, 'hiding', e); } } break;
+      case 'raid': go = isHid(e) && foes(e, e.x, e.y, k.r).length > 1 && use(id, e); break;
+      case 'aoedb': go = (t.boss || near > (L ? 0 : 2)) && mp > .35 && d < k.r && !hasB(t, id, 3) && once(id, 14); break; case 'link': go = strong && mp > .3 && !hasB(t, id) && foes(e, t.x, t.y, k.r).length > 1 && once(id, 8); break;
+      case 'charm': go = mp > .35 && (id === 'marionettecurse' ? strong && foes(e, t.x, t.y, 74).length > 1 : foes(e, t.x, t.y, k.r).length > (L ? 1 : 2)) && once(id, 10); break; case 'pull': go = mp > .3 && foes(e, t.x, t.y, k.r).length > (L ? 1 : 2) && once(id, 5); break;
+      case 'splash': go = strong && hpk <= .75 && once(id, 4); break; case 'tarot': go = strong && mp > .3 && once(id, 4); break; case 'turn': go = isUndead(t) && !t.boss && mp > .25 && t.hp > e.matk * 1.5 && use(id); break;
+      case 'cmd': go = strong && minionsOf(e).length > 0 && mp > .2 && use(id); break;
+      case 'corpse': go = (corpses(t, 80).length > 1 || corpses(t, 80).length && foes(e, t.x, t.y, 70).length > 1) && use(id); break;
+      case 'trap': case 'snare': go = !(e.trT > G.t) && mp > .3 && (d > 34 || t.boss) && G.zones.filter(z => z.trap && z.e === e && dist(z, t) < 70).length < (r === 'snare' ? 1 : 2) && !(r === 'snare' && t.boss) && t.hp > bd * 1.5 && use(id); if (go) e.trT = G.t + (k.mag ? 6 : 1.6); break;
+      case 'fstep': go = (t.boss || hpk < .7 && strong) && mp > .25 && d < 220 && use(id); break; case 'kiten': go = (near >= 2 || t.boss && d < 60) && mp > .3 && use(id, e); break;
+      case 'cc': go = near >= (L ? 1 : 3) && mp > .3 && !(e.ccT > G.t) && use(id, e); if (go) e.ccT = G.t + (near > 2 ? 3 : near > 1 ? 5 : 9); /* it holds a crowd, it is not an attack to repeat */ break; case 'frz': go = !t.boss && t.tgt === e && hpk > .5 && strong && (e.hp < e.mhp * .7 || near > 2) && !hasSt(t, 'freeze') && elMul('water', defElOf(t)) > .4 && once(id, 6); break;
+      case 'cc1': go = !t.boss && strong && hpk > .6 && t.tgt === e && !hasSt(t, 'root') && mp > .4 && once(id, 12); break; case 'kite': go = d < 46 && t.tgt === e && !t.boss && strong && mp > .4 && once(id, 6); break; case 'gap': go = d > 70 && d < 220 && mp > .3 && use(id); break;
+      case 'mire': case 'zoneonce': go = (t.boss || foes(e, t.x, t.y, k.r).length > (L ? 1 : 2) || L && t.tgt === e && d > 70) && mp > .35 && !G.zones.some(z => z.id === id && z.e.team === e.team && dist(z, t) < 40) && use(id); break;
+      case 'fwall': go = t.tgt === e && d > 48 && !t.boss && !t.d?.rng && strong && mp > .3 && elMul('fire', defElOf(t)) > .4 && !hasZ(e, id) && use(id); break;
+      case 'breaker': go = !(e.brT > G.t) && (t.casting || t.boss && G.tele.some(z => z.src === t && z.t < .5)) && mp > .2 && use(id); if (go) e.brT = G.t + (t.hero ? 6 : 1); break; case 'abra': go = strong && mp > .75 && rnd() < .15 && use(id); break;
+      case 'dispel': go = strong && !t.boss && mp > .4 && t.buffs.some(b => !b.src || b.src.team === t.team) && once(id, 12); break;
+    } if (go) return 'cast';
+  }
+  let best = null, bs = L ? bd * .6 : bd * (mp < .25 && !t.boss ? 1.6 : 1.08); const lk = Math.min(.42, motionOf(e));
+  for (const id of L || e.act || []) { const k = SKILLS[id]; if (k.ai && k.ai !== 'grim' || k.hpc && e.hp < e.mhp * (k.drain ? .15 : .35) || !ok(id) || whyNot(e, id, t)) continue; const cost = spOf(e, id); if (!L && cost > e.mp * (t.boss ? .9 : .7) && cost > 25) continue; const tm = Math.max(castTime(e, id) + Math.max(delayOf(e, id), lk) + .08, .25), s = estimate(e, id, t) / tm * (k.st && strong ? 1.06 : 1) * castOdds(e, id, k); if (s > bs) { bs = s; best = id; } }
+  if (!best) return null; const k = SKILLS[best], rg = k.kind === 'nova' ? k.r * .7 : rangeOf(e, best) + t.r * .8;
+  if (d > rg - 1 || e.range > 60 && d > 50 && !clearLine(G.Z, e, t)) { if (k.kind === 'nova') return null; goTo(e, t, Math.max(14, Math.min(rg, d) * .85), dt); return 'walk'; }
+  if (strong && spOf(e, best) > 30 && k.ty === 'm' && ok('magicpower') && skLv(e, 'magicpower') && estimate(e, best, t) * skLv(e, 'magicpower') * .05 > bs * (castTime(e, 'magicpower') + .4) && !buff(e, 'nextmatk') && canUse(e, 'magicpower') && cast(e, 'magicpower', e)) return 'cast'; if (!use(best)) return null; if (!L && bs > bd * 2 && e.mp > e.mmp * .3) e.hold = G.t + Math.min(.95, e.acd + .06); return 'cast'; // a strong skill is worth waiting for
+}
+/** skills with no role of their own, used only because the player put them in the order list */
+function manual(e, t, id) {
+  const k = SKILLS[id], q = t.aiD ||= {}, key = e.id + id, once = (g, s, o) => !(q[key] > G.t) && canUse(e, id, g) && cast(e, id, g, o) && (q[key] = G.t + s, true), d = dist(e, t), mp = e.mp / e.mmp;
+  if (k.kind === 'song') return !e.song && mp > .25 && canUse(e, id, e) && cast(e, id, e); if (k.kind === 'debuff') return mp > .2 && !hasB(t, id, 1) && !(k.st && hasSt(t, k.st[0][0])) && d < rangeOf(e, id) && once(t, 7);
+  if (k.kind === 'buff') return !k.hide && !hasB(e, id) && canUse(e, id, e) && cast(e, id, e); if (k.kind === 'trap') { if (e.trT > G.t || d > 110 || G.zones.filter(z => z.trap && z.e === e && dist(z, t) < 70).length > 1 || !canUse(e, id, t) || !cast(e, id, t)) return false; e.trT = G.t + 1.6; return true; }
+  if (k.kind === 'zone') return !hasZ(e, id) && !(e.zbT > G.t) && canUse(e, id, k.on === 'self' || k.ally ? e : t) && cast(e, id, k.on === 'self' || k.ally ? e : t) && (e.zbT = G.t + 10, true); if (id === 'encore') return !e.song && canUse(e, id, e) && cast(e, id, e);
+  if (id === 'icewall' || id === 'bonewall') return t.tgt === e && d > 45 && once(t, 10); if (['melee', 'nova', 'proj', 'area', 'strike'].includes(k.kind)) return d < rangeOf(e, id) + t.r && once(t, 8); return false;
+}
+const GRD = { area: 1, zone: 1, rain: 1 }, ONE1 = { proj: 1, strike: 1, melee: 1, line: 1, cone: 1 };
+/** the player's own priority list (a ground area skill is kept for groups and bosses while a single-target skill is listed after it): the first skill that is ready and makes sense is used, nothing else */
+function ordered(e, t, ok, dt, L) {
+  for (const id of L) { const k = SKILLS[id]; if (!k || k.passive || !ok(id) || !skLv(e, id) || k.ai === 'amp') continue; if (id !== 'backstap' && whyNot(e, id, t)) continue; if (GRD[k.kind] && !k.ai && (hasZ(e, id) || !t.boss && foes(e, t.x, t.y, k.r).length < 2 && L.some((q, n) => n > L.indexOf(id) && ONE1[SKILLS[q]?.kind] && !SKILLS[q].ai && skLv(e, q) && e.mp >= spOf(e, q)))) continue; if (['x', 'songatk', 'encore'].includes(k.ai) || k.kind === 'song') { if (manual(e, t, id)) return true; continue; } if (k.ai && support(e, t, ok, [id])) return true; if (offense(e, t, ok, dt, [id])) return true; }
+  return false;
+}
+/** play e against t for one tick; allow = {skillId: 1} the skills the user ticked (undefined: everything, {}: normal attacks only), or {_order: [ids]} strict priority */
+function fight(e, t, dt, allow) {
+  if (!t || t.dead || t.gone || e.dead) return; e.tgt = t; if (e.lock > 0 || e.casting || !canAct(e)) return; const O = Array.isArray(allow?._order) ? allow._order : null, ok = O ? id => allow[id] !== 0 && O.includes(id) : id => !allow || !!allow[id], d = dist(e, t), rg = Math.max(26, e.range * (e.range > 60 ? .92 : 1) + t.r * .7);
+  if (O) { if (O.length && !(e.acd > 0) && d < 260 && !(e.aiT > G.t)) { if (ordered(e, t, ok, dt, O)) return; e.aiT = G.t + .12; } }
+  else if (!(e.acd > 0) && d < 260 && !(allow && !Object.keys(allow).length)) { if (!(e.supT > G.t)) { e.supT = G.t + .45; if (support(e, t, ok)) return; } if (!(e.aiT > G.t) && offense(e, t, ok, dt)) return; if (!(e.aiT > G.t)) e.aiT = G.t + .12; }
+  if (e.range > 60 && !t.boss && !t.hero && t.tgt === e && d < 34 && e.hp < e.mhp * .5 && canMove(e) && !(e.kiT > G.t)) { e.kite = { until: G.t + .7, a: Math.atan2(e.y - t.y, e.x - t.x) }; e.kiT = G.t + 2.5; } if (e.kite?.until > G.t) { step(e, Math.cos(e.kite.a) * 60, Math.sin(e.kite.a) * 60, moveSpeed(e), dt); return; }
+  if (d > rg || e.range > 60 && !clearLine(G.Z, e, t)) { if (canMove(e)) goTo(e, t, d > rg ? rg - 3 : d * .6, dt); return; } e.path = null; if (e.hold > G.t) { if (e.anim === 'walk') setAnim(e, 'idle'); return; } if (!basicAttack(e, t) && e.anim === 'walk') setAnim(e, 'idle');
+}
+// ---------------------------------------------------------------- builds: automatic stat and skill points
+const buildOf = (cls, job, i) => { const L = BUILDS[cls]?.[job | 0] || []; return L.length ? L[(i | 0) % L.length] : null; };
+/** spend sp on st toward the preset; returns what is left */
+function allocStats(cls, job, bi, st, sp) { const B = buildOf(cls, job, bi); if (!B) return sp; for (let g = 0; g < 900; g++) { let k = null, m = 9; for (const s in B.st) { const u = (st[s] - 4) / B.st[s]; if (st[s] < Math.min(STATMAX, B.st[s]) && u < m) { m = u; k = s; } } k ||= [...CLASSES[cls].main, 'VIT', 'DEX', 'LUK'].find(s => st[s] < STATMAX); if (!k) return sp; const c = statCost(st[k]); if (c > sp) return sp; sp -= c; st[k]++; } return sp; }
+/** spend n skill points of a character of this job on sk; returns what is left */
+function allocSkills(cls, job, bi, sk, n) {
+  const chain = jobChain(job), pool = new Set(jobSkills(cls, job)), one = (id, to) => { const k = SKILLS[id]; if (!k || !pool.has(id)) return; for (const q in k.req) if (pool.has(q) && (sk[q] || 0) < k.req[q]) one(q, k.req[q]); for (const q in k.req) if (pool.has(q) && (sk[q] || 0) < k.req[q]) return; while (n > 0 && (sk[id] || 0) < Math.min(to, k.max)) { sk[id] = (sk[id] || 0) + 1; n--; } };
+  const B = buildOf(cls, job, bi); chain.forEach((j, i) => { for (const [id, l] of (j === job ? B : buildOf(cls, j, B?.pre?.[i] ?? bi))?.sk || []) one(id, l); }); for (const j of [...chain].reverse()) for (const pas of [1, 0]) for (const id of TREES[cls][j]) if (!!SKILLS[id].passive === !!pas) one(id, SKILLS[id].max); return n;
+}
+function autoStat() { S.sp = allocStats(S.cls, S.job, S.build, S.st, S.sp); refresh(); }
+function autoSkill() { const old = { ...S.sk }; S.skp = allocSkills(S.cls, S.job, S.build, S.sk, S.skp); for (const id in S.sk) if (!old[id] && !SKILLS[id].passive) S.auto.sk[id] ??= 1; refresh(); }
+/** a complete computer player of e.cls / e.job / e.lv: stats, skills, plausible gear */
+function setupBot(e) {
+  const lv = e.lv, bi = e.build ??= ri(0, (BUILDS[e.cls]?.[e.job | 0]?.length || 1) - 1), j = e.job | 0; let sp = 0, t = 0; for (let l = 2; l <= lv; l++) sp += 3 + Math.floor(l / 5); e.st0 = { STR: 5, AGI: 5, VIT: 5, INT: 5, DEX: 5, LUK: 5 }; allocStats(e.cls, j, bi, e.st0, sp);
+  e.sk = {}; allocSkills(e.cls, j, bi, e.sk, j === 0 ? Math.min(49, Math.round(lv * 1.05)) : j < 3 ? 40 + clamp(Math.round((lv - 38) * 1.5), 1, 49) : 89 + clamp(Math.round((lv - 69) * 2.3), 1, 69));
+  TIER_LV.forEach((v, i) => { if (lv >= v) t = i; }); e.eq = {}; for (const s in SLOTS) e.eq[s] = { id: 0, s, w: s === 'weapon' ? wtsOf(e)[0] : undefined, t, r: 1, up: Math.min(7, lv / 12 | 0), slots: 0, cards: [], o: [] }; heroStats(e); return e;
+}
+// ---------------------------------------------------------------- tooltips
+const KEY_TH = { str: 'STR', agi: 'AGI', vit: 'VIT', int: 'INT', dex: 'DEX', luk: 'LUK', agip: 'AGI%', dexp: 'DEX%', atk: 'ATK', matk: 'MATK', hit: 'HIT', flee: 'FLEE', soulcap: 'ดวงวิญญาณสูงสุด', soulx: 'โอกาสได้วิญญาณสองดวง%', soulpow: 'ดาเมจต่อดวงวิญญาณ%', maiden: 'เจ็บย้อนกลับ%', crit: 'คริติคอล', perfdodge: 'หลบสมบูรณ์', atkp: 'พลังโจมตี%', matkp: 'พลังเวท%', hpp: 'HP สูงสุด%', spp: 'SP สูงสุด%', defp: 'ป้องกัน%', mdefp: 'ต้านเวท%', vdefp: 'ป้องกันจาก VIT%', aspdp: 'ความเร็วโจมตี%', castp: 'ลดเวลาร่ายแปรผัน%', acdp: 'ลดดีเลย์%', spdp: 'ความเร็วเดิน%', fleep: 'FLEE%', hp: 'HP', sp: 'SP', def: 'DEF', mdef: 'MDEF', hpreg: 'ฟื้น HP%', spreg: 'ฟื้น SP%', dmgp: 'ดาเมจกายภาพ%', dmgred: 'ลดดาเมจที่รับ%', spcost: 'SP ที่ใช้%', guard: 'โอกาสกัน%', parry: 'โอกาสปัด%', reflect: 'สะท้อนดาเมจ%', dbl: 'โอกาสตีซ้ำ%', range: 'ระยะโจมตี', flat: 'ดาเมจทะลุเกราะ', steal: 'ดูดเลือด%', rguard: 'ลดดาเมจระยะไกล%', healp: 'พลังเยียวยา%', critdp: 'ดาเมจคริติคอล%', vctp: 'ลดร่ายแปรผัน%', fctp: 'ลดร่ายคงที่%', physp: 'ดาเมจกายภาพ%', magicp: 'ดาเมจเวท%', sk_all: 'ดาเมจทุกสกิล%', area_all: 'วงสกิลกว้างขึ้น%', cd_all: 'ลดคูลดาวน์ทุกสกิล%', lowhpshield: 'โล่เมื่อ HP ต่ำกว่า 30%', healshield: 'เยียวยาเกินกลายเป็นโล่%', autofalcon: 'โอกาสเหยี่ยวโฉบเอง%', allstat: 'ทุกสเตตัส', goldp: 'ทองที่ได้%', nextmatk: 'พลังเวทบทถัดไป%', nextcast: 'ร่ายบทถัดไปเร็วขึ้น%', dblcast: 'โอกาสร่ายซ้อน%', kaizel: 'HP เมื่อคืนชีพ%', res_all: 'ต้านทุกธาตุ%', imm_all: 'ต้านสถานะ%', hprec: 'ฟื้น HP ต่อเนื่อง', sprec: 'ฟื้น SP ต่อเนื่อง', minhp: 'HP บริวาร%', minatk: 'พลังบริวาร%', sdef: 'ลดดาเมจจากปีศาจและอันเดด', snatch: 'โอกาสล้วงอัตโนมัติ%', rejsw: 'โอกาสสวนกลับ%', sacr: 'พลังพลีเลือด%', killsp: 'SP ต่อการสังหาร', freecast: 'ความเร็วเดินขณะร่าย', addfire: 'ดาเมจไฟเสริม%', hindsight: 'ระดับเวทคืนสนอง', copy: 'ระดับลอกท่า', crow: 'กรงเล็บเหยี่ยว' };
+const keyTh = k => { if (KEY_TH[k]) return KEY_TH[k]; const i = k.indexOf('_'), b = k.slice(i + 1), E_ = EL_TH[b], R_ = RACE_TH[b], T_ = ST_TH[b]; const K_ = SKILLS[b]; if (K_ && i > 0) { const q = { sk: `ดาเมจ${K_.n}%`, hit: `จำนวนครั้งของ${K_.n}`, area: `วงของ${K_.n}%`, cd: `ลดคูลดาวน์${K_.n}%`, sp: `ลด SP ของ${K_.n}%`, vct: `ลดเวลาร่าย${K_.n}%`, rg: `ระยะ${K_.n}` }[k.slice(0, i)]; if (q) return q; }
+  return i < 0 ? null : { atk: 'ATK ต่อ' + R_, race: `ดาเมจต่อ${R_}%`, resr: `ต้าน${R_}%`, res: `ต้านธาตุ${E_}%`, el: `ดาเมจต่อธาตุ${E_}%`, amp: `พลังธาตุ${E_}%`, inf: `โอกาส${T_}%`, imm: `ต้าน${T_}%` }[k.slice(0, i)] || null; };
+const bLine = b => Object.entries(b).map(([k, v]) => { if (k === 'atkel') return 'อาวุธธาตุ' + EL_TH[v]; if (k === 'defel') return 'เกราะธาตุ' + EL_TH[v]; if (k === 'dmgred' && v < 0) return `รับดาเมจเพิ่ม ${r1(-v)}%`; const n = keyTh(k); if (!n || typeof v !== 'number' || !v) return ''; const p = n.endsWith('%'); return `${p ? n.slice(0, -1) : n} ${v > 0 ? '+' : ''}${Math.round(v * 10) / 10}${p ? '%' : ''}`; }).filter(Boolean).join(', ');
+const r1 = v => Math.round(v * 10) / 10, KIND_TH = { melee: 'โจมตีประชิด', debuff: 'ลดความสามารถศัตรู', nova: 'รอบตัว', buff: 'เสริมพลัง', cone: 'กวาดด้านหน้า', line: 'ทะลุแนว', proj: 'ยิงใส่เป้าหมาย', stance: 'ตั้งท่า', fn: 'ท่าพิเศษ', area: 'วงกว้างบนพื้น', trap: 'กับดัก', strike: 'โจมตีเป้าหมาย', song: 'บทเพลง', zone: 'เขตเวทบนพื้น', rain: 'ถล่มพื้นที่', heal: 'เยียวยา' };
+/** tooltip lines for level l of skill id as cast by e */
+function skillInfo(id, l, e) {
+  e ||= P; const k = kFor(e, id), L = []; if (!k) return L; const val = (f, ...a) => K$(f, l, e, ...a), hn = k.passive && !k.proc ? 1 : hnOf(e, k, l);
+  L.push(k.passive ? 'สกิลติดตัว' : `${KIND_TH[k.kind] || ''}${k.m || k.f ? ` · ${{ p: 'กายภาพ', m: 'เวท', x: 'พิเศษ' }[k.ty]} · ${k.wel ? 'ธาตุตามอาวุธ' : 'ธาตุ' + (EL_TH[k.el] || 'ไร้ธาตุ')}` : ''}`);
+  if (k.m) L.push(`พลังโจมตี ${Math.round(val(k.m) * 100 * (1 + skMod(e, id).dmg / 100))}%${k.mo ? ` (ริมวง ${Math.round(val(k.mo) * 100)}%)` : ''}${hn > 1 ? k.tot ? ` แบ่งเป็น ${hn} ครั้ง` : ` x ${hn} ครั้ง` : ''}${k.kind === 'rain' ? ` x ${val(k.cnt) + (k.xh || 0)} ${id === 'meteor' ? 'ลูก' : 'ระลอก'}` : k.kind === 'zone' && k.int ? ` ทุก ${k.int} วิ` : ''}`); if (k.f) L.push(`ความเสียหายพื้นฐาน ${fmt(val(k.f) * (k.act === 'sanct' || k.raw ? 1 : miscK(e)))}${hn > 1 ? ` x ${hn} ครั้ง` : ''}`); if (k.flat) L.push(`ดาเมจเพิ่ม +${Math.round(val(k.flat))}`);
+  if (id === 'heal') L.push(`ฟื้นฟูประมาณ ${fmt(healAmt(e, l) * (1 + bv(e, 'healp') / 100))} HP`); if (k.heal) L.push(`ฟื้น HP ${Math.round(val(k.heal))} ทุก ${k.int} วิ`); if (k.mob) L.push(`คุมบริวารได้ ${k.cnt(l)} ตัว`); if (k.proc) L.push(`โอกาสออกท่า ${k.proc(l)}%`);
+  for (const b of [k.b, k.aura]) { const s = b && bLine(b(l, e)); if (s) L.push(s); } for (const [n, c, d] of k.st || []) { const p = val(c); if (p) L.push(`โอกาส${ST_TH[n]} ${r1(p)}% นาน ${r1(val(d))} วิ`); } if (k.ch) L.push(`โอกาสสำเร็จ ${Math.round(Math.min(100, val(k.ch)))}%`); if (k.passive) return L.push(...soulInfo(k, l)), L;
+  const [cv, cf] = castParts(e, id, l), ct = cv + cf, cd = coolOf(e, id, l), du = ['buff', 'zone', 'song', 'trap', 'debuff'].includes(k.kind) ? typeof k.t === 'function' ? k.t(l) : sv(k, 't', l) : 0, o = sv(k, 'o', l); L.push([`SP ${spOf(e, id, l)}`, ct > .05 ? `ร่าย ${ct.toFixed(1)} วิ (แปรผัน ${cv.toFixed(1)} + คงที่ ${cf.toFixed(1)})` : 'ใช้ทันที', cd ? `คูลดาวน์ ${r1(cd)} วิ` : '', `ดีเลย์ ${delayOf(e, id, l).toFixed(1)} วิ`].filter(Boolean).join(' · '));
+  const x = []; if (!SELF_KIND.has(k.kind) && k.kind !== 'buff') x.push(`ระยะ ${r1(rangeOf(e, id, l) / CELL)} ช่อง`); if (k.r > 28 && !['buff', 'fn'].includes(k.kind)) x.push(`รัศมี ${r1(k.r / CELL)} ช่อง`); if (du) x.push(`อยู่นาน ${Math.round(k.kind === 'zone' ? Math.min(60, du) : du)} วิ`); if (o) x.push(`ใช้ลูกปราณ ${o} ลูก`); x.push(...soulInfo(k)); if (x.length) L.push(x.join(' · ')); if (k.combo) L.push('ใช้ต่อจาก ' + k.combo.split(' ').map(c => SKILLS[c].n).join(' หรือ ')); return L;
+}

@@ -170,7 +170,9 @@ function hold(dt) { if (M.ph !== 'count') return false; const a = Math.ceil(M.cd
 /** waiting room shared by the matchmaker and the raid */
 let Q = null;
 function lobby(k, o) { Q = { k, t: 0, i: 0, ...o }; UI.open('mq'); const step = () => { const q = Q; if (!q || UI.win !== 'mq') { Q = null; clearInterval(q?.h); return; } q.t += .25; if (q.k === 'boss') { q.i = Math.min(q.L.length, Math.floor(q.t * 7)); if (q.i >= q.L.length && !q.go) q.go = q.t + 1.2; } else if (!q.L && q.t >= q.wait) { q.L = q.find(); q.go = q.t + 2.2; Snd.play('quest'); } if (q.go && q.t >= q.go) { clearInterval(q.h); Q = null; UI.close(); q.done(q); return; } UI.open('mq', true); }; Q.h = setInterval(step, 250); }
-const foeOf = r => ({ name: r.n, cls: r.c, g: r.g, job: r.j, guild: r.gu, r: r.r, lv: r.lv, riv: Md().pvp.riv.findIndex(x => x.n === r.n) });
+/** a rival wears a guild name only when that player really is in the guild */
+const rivG = r => { const q = SIM.by.get(r.n); return q ? SIM.guild(q.gu)?.n || '' : ''; };
+const foeOf = r => ({ name: r.n, cls: r.c, g: r.g, job: r.j, guild: rivG(r), r: r.r, lv: r.lv, riv: Md().pvp.riv.findIndex(x => x.n === r.n) });
 /** arena level: everyone is brought near the player's level, the rating decides how strong the opponent is */
 const arenaLv = r => clamp(S.lv + Math.round((r - 1100) / 150), 1, MAXLV);
 function pvpQueue(k) {

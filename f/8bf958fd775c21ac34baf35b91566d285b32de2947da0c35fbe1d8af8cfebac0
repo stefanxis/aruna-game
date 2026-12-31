@@ -32,7 +32,7 @@ function pkFoe(a, b) { if (!G.Z?.D.wpk || G.Z.D.safe || G.Z.D.mode) return false
 const hostile = (a, b) => !!a.team && !!b.team && !a.dead && !b.dead && (a.team !== b.team || a.team === 1 && !!pkFoe(a, b));
 const mkHero = (kind, name, cls, g, job, x, y, lv) => ({ id: EID++, kind, hero: 1, team: 1, name, cls, g, job: job | 0, C: CLASSES[cls], x, y, lv, dir: 'd', flip: false, anim: 'idle', at: 0, lock: 0, cds: {}, acd: 0, buffs: [], st: {}, stat: {}, sk: {}, eq: {}, hp: 1, mp: 1, r: 9, h: 44, path: null, tgt: null, say: null, flash: 0, think: rnd(1) });
 const jobFor = (lv, j) => lv < 38 ? 0 : lv < 70 ? j ?? ri(1, 2) : j ? j + (j < 3 ? 2 : 0) : ri(3, 4);
-function mkBot(x, y, lv, d = {}) { const cls = d.cls || pick(Object.keys(CLASSES)), b = mkHero('bot', d.name || botName(), cls, d.g || pick(['m', 'f']), d.job ?? jobFor(lv), x, y, lv); b.guild = d.guild ?? pick(GUILDS); if (d.team) b.team = d.team; if (d.build !== undefined) b.build = d.build; b.gs = d.gs; if (d.rec) b.rec = d.rec; setBotLv(b, lv); return b; }
+function mkBot(x, y, lv, d = {}) { const cls = d.cls || pick(Object.keys(CLASSES)), b = mkHero('bot', d.name || botName(), cls, d.g || pick(['m', 'f']), d.job ?? jobFor(lv), x, y, lv); b.guild = d.guild ?? (typeof SIM !== 'undefined' && SIM.s ? SIM.guild(SIM.by.get(b.name)?.gu)?.n || '' : pick(GUILDS)); if (d.team) b.team = d.team; if (d.build !== undefined) b.build = d.build; b.gs = d.gs; if (d.rec) b.rec = d.rec; setBotLv(b, lv); return b; }
 function setBotLv(b, lv) { b.lv = lv; setupBot(b); b.hp = b.mhp; b.mp = b.mmp; }
 function botName() { const used = new Set(G.ents.map(e => e.name)); return pick(BOT_NAMES.filter(n => !used.has(n))) || 'ผู้กล้า' + ri(100, 999); }
 function mkMob(k, x, y, o = {}) {
@@ -43,12 +43,13 @@ function mkMob(k, x, y, o = {}) {
 function setAnim(e, a, dur) { e.anim = a; e.at = 0; e.lock = dur || 0; e.adur = dur || 0; }
 /** turn toward a point; a dead zone stops the sprite flickering between two directions on diagonals */
 const face = (e, t) => { const dx = t.x - e.x, dy = t.y - e.y, ax = Math.abs(dx), ay = Math.abs(dy); if (ax > (e.hero ? 1 : 4) && (ax > ay * .2 || !e.hero)) e.flip = dx < 0; if (e.hero) { const vert = e.dir !== 's' ? ay > ax * .85 : ay > ax * 1.5; e.dir = vert ? (dy > 0 ? 'd' : 'u') : 's'; } };
-const after = (t, f) => G.evs.push({ t: G.t + t, f });
-const fx = (n, x, y, o = {}) => { if (META.alias?.[n]) n = META.alias[n]; const v = { n, x, y, t: 0, m: META.vfx[n], sc: 1, ...o }; if (!v.m) return v; if (v.m.loop && !v.follow && !v.perm && v.life === undefined) v.life = Math.max(.5, v.m.n / v.m.fps); if (G.fast && !o.follow) return v; if (G.vfx.length > (S?.fxq === 0 ? 26 : 160) && !o.follow && !o.life) return v; G.vfx.push(v); return v; };
+/** later on, still counted as the doing of whoever asked for it (gfx.js) */
+const after = (t, f) => { const o = window.GFX_ && GFX.o; return G.evs.push({ t: G.t + t, f: o ? () => GFX.by(o, f) : f }); };
+const fx = (n, x, y, o = {}) => { if (META.alias?.[n]) n = META.alias[n]; const v = { n, x, y, t: 0, m: META.vfx[n], sc: 1, ...o }; if (!v.m) return v; if (v.m.loop && !v.follow && !v.perm && v.life === undefined) v.life = Math.max(.5, v.m.n / v.m.fps); if (G.fast && !o.follow) return v; if (window.GFX_ ? !GFX.ok(v, o) : G.vfx.length > 160 && !o.follow && !o.life) return v; G.vfx.push(v); return v; };
 /** Numbers. Damage leaps off the body in an arc, large at first and shrinking as it falls (t < 0: waits for the hit before it); healing and words rise,
  *  and rising ones take a free spot so that words never cover each other. Colours: 0 dealt, 1 critical or total, 2 mana, 3 healing, 4 taken */
 const numUp = n => Math.min(n.t, .9) * 46, num = (x, y, s, c, big) => {
-  if (G.fast || G.nums.length > 90) return; const t = String(s), n = { x, y, s: t, c, t: 0, big, miss: !/^[\d+\-!]+$/.test(t) }; n.hop = !n.miss && (c === 0 || c === 1 || c === 4) && /^\d+$/.test(t);
+  if (G.fast || G.nums.length > 90 || window.GFX_ && GFX.num(x)) return; const t = String(s), n = { x, y, s: t, c, t: 0, big, miss: !/^[\d+\-!]+$/.test(t) }; n.hop = !n.miss && (c === 0 || c === 1 || c === 4) && /^\d+$/.test(t);
   if (n.hop) { let w = 0; for (const q of G.nums) if (q.hop && Math.abs(q.x0 - x) < 22 && Math.abs(q.y0 - y) < 30 && q.t < .09) w = Math.max(w, .09 - q.t); n.x0 = x; n.y0 = y; n.t = -Math.min(w, .55); n.dx = (Math.abs(x - P.x) < 6 ? P.tgt && P.tgt.x > P.x ? -1 : 1 : x < P.x ? -1 : 1) * rnd(34, 50); n.dy = rnd(26, 34); n.life = big ? 1.15 : .95; G.nums.push(n); return n; }
   n.life = .9; n.w = t.length * (big ? 9 : 6) + 2; n.h = big ? 14 : n.miss ? 11 : 9;
   const near = G.nums.filter(q => !q.hop && !q.sum && Math.abs(q.x - x) < 130 && Math.abs(q.y - y) < 130), hit = (X, Y) => near.some(q => Math.abs(q.x - X) < (q.w + n.w) / 2 && Y - n.h < q.y - numUp(q) && q.y - numUp(q) - q.h < Y); let ok = 0;

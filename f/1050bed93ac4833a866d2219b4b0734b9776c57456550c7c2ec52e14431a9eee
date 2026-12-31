@@ -1,0 +1,58 @@
+// Castle wars started by computer guilds. When one marches on a castle of the player's guild:
+// 1. members are sent to the castle and a notice with a one-minute countdown lets the player join (ph 0)
+// 2. whoever is in fights: the player in the real battle (ph 2), or the members alone for three minutes (ph 1)
+// 3. the castle stays or changes hands. The clock is real time, so closing the game does not stop it.
+const CW = {
+  JOIN: 6e4, FIGHT: 18e4, el: null, seen: 0,
+  own() { const id = SIM.myId(), w = warS(); return id ? Object.keys(CASTLES).filter(c => w.cas[c] === id) : []; },
+  /** time of the next attack on one of our castles */
+  later: (a = 25, b = 45) => Date.now() + rnd(a, b) * 6e4,
+  call(by, cas, quiet) {
+    const w = warS(), g = myG(), A = SIM.guild(by); if (w.chal || !g || !A || A === g) return false;
+    if (!gReady(A)) return false; const L = gOn(g).sort((a, b) => b.lv + b.gs * .2 - a.lv - a.gs * .2).slice(0, 15), t = Date.now(); w.nx = this.later();
+    w.chal = { by, cas, t: t + this.JOIN, end: t + this.JOIN + this.FIGHT, ph: 0, L: L.map(q => q.i), r: rnd() }; if (quiet) return true;
+    const z = CASTLES[cas].z; L.forEach((q, i) => { if (!q.pal && !q.mine) { if (q.e && i < 6) after(1 + i * .8, () => q.e && SIM.talk(q.e, `ไปช่วยป้องกัน${CASTLES[cas].n}ก่อนนะ!`, 1)); SIM.go(q, z); } });
+    UI.sys(`⚔ กิลด์ ${A.n} บุก${CASTLES[cas].n}ของเรา! ${L.length ? `กิลด์ส่งสมาชิก ${L.length} คนไปป้องกัน กดเข้าร่วมได้ภายใน 1 นาที` : 'ไม่มีสมาชิกออนไลน์ไปป้องกัน'}`); gSay('ระบบ', `⚔ กิลด์ ${A.n} บุก${CASTLES[cas].n}! ${L.length ? `ส่งสมาชิก ${L.length} คนไปแล้ว` : 'ไม่มีใครออนไลน์ไปป้องกัน'}`); this.seen = 0; this.show(); Snd.play('fail'); UI.dirty = 1; save(); return true;
+  },
+  /** members on the way who are still in the guild */
+  men: c => c.L.map(i => SIM.R[i]).filter(q => q && q.gu === SIM.myId()),
+  join() {
+    const w = warS(), c = w.chal; if (!c) return UI.open('gwar', true); if (c.ph || Date.now() >= c.t) return UI.toast('หมดเวลาเข้าร่วมแล้ว สมาชิกกำลังรบกันอยู่', '#ff9aa8');
+    if (modeBusy()) return; if (this.men(c).length < GW_MIN) return UI.toast(`ต้องมีสมาชิกไปป้องกันอย่างน้อย ${GW_MIN} คนจึงจะเข้ารบได้`, '#ff9aa8'); UI.close(); GW.start({ m: 'siege', s: 1, n: 20, foe: c.by, cas: c.cas, def: 1, L: c.L }); if (M?.def) { c.ph = 2; this.hide(); }
+  },
+  /** our members against theirs, without the player; numbers sent, strength of both guilds and luck decide */
+  odds(c) { const n = this.men(c).length; if (!n) return 0; const a = gPow(SIM.guild(c.by)), d = gPow(myG()) * (.6 + n / 15 * .55); return clamp(.5 + (d - a) / (d + a) * 1.8, .08, .9); },
+  settle(c) {
+    const w = warS(), g = myG(), A = SIM.guild(c.by), win = c.r < this.odds(c), n = CASTLES[c.cas].n; w.chal = null; w.nx = this.later(); warScore(A, g, !win); if (!win) w.cas[c.cas] = A.id;
+    w.log.unshift({ a: A.n, b: g.n, w: win ? 0 : 1, p: n }); w.log.length = Math.min(w.log.length, 12); gSay('ระบบ', win ? `สมาชิกช่วยกันป้องกัน${n}จากกิลด์ ${A.n} ไว้ได้` : `เสีย${n}ให้กิลด์ ${A.n}`); w.say = [win ? 1 : 0, n, A.n]; refresh(); UI.dirty = 1;
+  },
+  /** what happened while the game was closed: at most one battle for each absence, longer than half an hour */
+  away(min) { const w = warS(), c = w.chal; if (c && Date.now() > c.end) this.settle(c); else if (!c && min > 30 && Date.now() > (w.nx || 0)) { const C = this.own(); if (C.length && this.call(this.foe(), pick(C), 1)) this.settle(w.chal); } },
+  foe() { const my = SIM.myId(), L = SIM.GU.filter(g => g.st > 0 && g.id !== my && gReady(g)), H = L.filter(g => (g.rel || 0) < -20); return pick(H.length && rnd() < .5 ? H : L.length ? L : SIM.GU.filter(g => g.id !== my)).id; },
+  tick() {
+    if (!S || G.title || !SIM.s || SIM.s !== S) { this.hide(); document.body.classList.remove('gwar1'); return; } const w = warS(), g = myG(), now = Date.now(); let c = w.chal;
+    if (c && (!g || !Array.isArray(c.L) || !c.end || w.cas[c.cas] !== g.id || !SIM.guild(c.by))) c = w.chal = null;
+    if (w.say && !M && !G.halt) { const [ok, n, a] = w.say; w.say = null; ANN.add({ c: ok ? 'world' : 'lost', i: 'ui_gwar', h: ok ? 'ป้องกันปราสาทสำเร็จ' : 'เสียปราสาท', t: ok ? `${n} ยังเป็นของเรา` : `กิลด์ ${a} ยึด${n}ไป`, a: 'open:gwar', b: 'ดู' }); UI.sys(ok ? `⚔ สมาชิกป้องกัน${n}จากกิลด์ ${a} ไว้ได้` : `⚔ กิลด์ ${a} ยึด${n}จากกิลด์ของเราไปแล้ว`); }
+    if (!c) { const C = this.own(); if (!C.length) w.nx = 0; else if (!w.nx) w.nx = this.later(12, 25); else if (now > w.nx) this.call(this.foe(), pick(C)); c = w.chal; }
+    else { if (c.ph === 2 && !(M?.k === 'gwar' && M.def)) { c.ph = 1; c.end = Math.max(c.end, now + 6e4); } if (c.ph === 0 && now >= c.t) { c.ph = 1; UI.dirty = 1; if (UI.win === 'gwar' || UI.win === 'guild') UI.open(UI.win, true); } if (c.ph === 1 && now >= c.end) { this.settle(c); c = null; if (UI.win === 'gwar' || UI.win === 'guild') UI.open(UI.win, true); } }
+    document.body.classList.toggle('gwar1', !!c); if (c && c.ph === 0 && !this.seen) this.show(); else if (!c || c.ph) this.hide();
+    if (this.el) { const g = UI.win === 'guild' || UI.win === 'gwar'; this.el.hidden = g; this.el.classList.toggle('low', !!UI.win); this.el.style.display = g ? 'none' : ''; }
+    if (c) for (const e of document.querySelectorAll('[data-cw]')) { const t = this.left(c); if (e.textContent !== t) e.textContent = t; }
+  },
+  left: c => clockS(Math.max(0, ((c.ph ? c.end : c.t) - Date.now()) / 1000)),
+  show() {
+    if (this.el || G.title || G.halt || document.hidden || M?.k === 'gwar') return; const c = warS().chal; if (!c) return; const e = this.el = document.createElement('div'); e.id = 'cwar'; e.setAttribute('role', 'alert');
+    e.innerHTML = `${ic('ui_gwar', 40)}<span><b>ปราสาทเราถูกบุก!</b><small>กิลด์ ${esc(SIM.guild(c.by).n)} บุก${CASTLES[c.cas].n} · ส่งสมาชิกไป ${c.L.length} คน</small><small>เข้าร่วมได้อีก <i data-cw>${this.left(c)}</i></small></span><button class="btn gold" data-a="gd:war:def">เข้าร่วมสงคราม</button><button class="annx" aria-label="ปิด">×</button>`;
+    document.body.append(e); e.addEventListener('click', ev => { if (!ev.target.closest('button')) e.classList.toggle('open'); }); e.querySelector('.annx').onclick = () => { this.seen = 1; this.hide(); };
+  },
+  hide() { this.el?.remove(); this.el = null; },
+  card() {
+    const c = warS().chal; if (!c || !myG() || !SIM.guild(c.by) || !c.L) return ''; const p = Math.round(this.odds(c) * 100);
+    return `<div class="card chal"><div><b class="bad">กำลังอยู่ในสงคราม</b><p>กิลด์ ${esc(SIM.guild(c.by).n)} บุก${CASTLES[c.cas].n} · สมาชิกเราไปป้องกัน ${c.L.length} คน</p><p>${c.ph === 0 ? 'เข้าร่วมได้อีก' : 'หมดเวลาเข้าร่วม รู้ผลในอีก'} <b data-cw>${this.left(c)}</b>${c.ph ? ` · โอกาสป้องกันสำเร็จราว ${p}%` : ''}</p></div>${c.ph === 0 ? '<button class="btn gold" data-a="gd:war:def">เข้าร่วมสงคราม</button>' : ''}</div>`;
+  },
+};
+{
+  const u0 = update; let t = 0; update = function (dt) { u0(dt); if (!G.fast && (t -= dt) < 0) { t = .4; CW.tick(); } };
+  const g0 = UI.w_guild; UI.w_guild = function () { return CW.card() + g0.call(this); };
+  const a0 = LIVE.away; LIVE.away = function (min) { a0.call(this, min); try { CW.away(min); } catch (e) { console.error(e); } };
+}

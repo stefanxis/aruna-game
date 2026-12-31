@@ -1,0 +1,86 @@
+// Skill test mode, opened from the character select screen: any class and path at full strength against the dummies.
+// Nothing here is a character of the player: while G.trial is set not one byte is written to storage, and leaving reloads the title.
+'use strict';
+const TRIAL = {
+  c: 'sword', g: 'm', j: 3, sk: null, demo: 0, why: '',
+  ids(c = this.c, j = this.j) { return jobChain(j).flatMap(t => TREES[c][t]); },
+  // ---------------------------------------------------------------- choosing (title panel and window share this form)
+  form(inGame) {
+    const C = CLASSES[this.c], L = this.ids(), k = SKILLS[L.includes(this.sk) ? this.sk : this.sk = L.find(i => !SKILLS[i].passive)], act = L.filter(i => !SKILLS[i].passive);
+    return `<div class="tyw"><div class="tyc">${Object.entries(CLASSES).map(([q, D]) => `<button class="${q === this.c ? 'on' : ''}" data-a="try:c:${q}" style="--c:${CLSHUE[q]}"><canvas data-try="${q}" width="48" height="52"></canvas><b>${D.n}</b></button>`).join('')}</div>
+      <div class="tyo"><div class="sg">${[3, 4].map(j => `<button class="btn${j === this.j ? ' gold' : ''}" data-a="try:j:${j}">${esc(this.g === 'f' && C.jobs[j].nf || C.jobs[j].n)}</button>`).join('')}</div><div class="sg">${[['m', 'ชาย'], ['f', 'หญิง']].map(([g, n]) => `<button class="btn${g === this.g ? ' gold' : ''}" data-a="try:g:${g}">${n}</button>`).join('')}</div></div>
+      <p class="tyn">สกิลสายนี้ ${L.length} สกิล กดใช้ได้ ${act.length} ติดตัว ${L.length - act.length} แตะไอคอนเพื่ออ่าน</p>
+      <div class="tyg">${L.map(i => `<button class="${i === this.sk ? 'on' : ''}${SKILLS[i].passive ? ' pas' : ''}" data-a="try:i:${i}" aria-label="${esc(SKILLS[i].n)}">${skIc(i, 40)}</button>`).join('')}</div>
+      <div class="tyd"><b>${esc(k.n)}</b> <small>${k.passive ? 'ติดตัว' : 'ใช้งาน'}</small><p>${esc(k.d)}</p></div>
+      <div class="tyb"><button class="btn gold xl" data-a="try:go">${inGame ? 'เปลี่ยนเป็นตัวนี้' : 'เข้าลานทดสอบ'}</button>${inGame ? '' : '<button class="btn" data-a="try:back">กลับ</button>'}</div></div>`;
+  },
+  draw() { const e = G.trial ? $('#wbody') : $('#t_try'); if (!e) return; const y = e.scrollTop, q = e.querySelector('.tyg')?.scrollTop; if (G.trial) UI.open('try', true); else e.innerHTML = this.form(0); e.scrollTop = y; if (q) e.querySelector('.tyg').scrollTop = q; this.paint(); },
+  paint() {
+    const id = this.pt = {}, f = () => { if (this.pt !== id) return; const L = document.querySelectorAll('canvas[data-try]'); if (!L.length) return; requestAnimationFrame(f); const s = performance.now() / 1000;
+      for (const c of L) { const im = IMG[`h_${c.dataset.try}_${this.g}_0`], on = c.parentNode.classList.contains('on'), r = on ? [0, 3, 7][Math.floor(s / 1.4) % 3] : 0, n = r ? 6 : 4; if (!im.ok) continue; heroPart(c, `h_${c.dataset.try}_${this.g}_0`, r, Math.floor(s * (r ? 9 : 5)) % n, 8, 0, 48, 52); } }; f();
+  },
+  /** from the title: c is the class to start with (the one being looked at) */
+  show(c, g, j) { if (CLASSES[c]) this.c = c; if (g) this.g = g; if (j > 2) this.j = j; else if (j) this.j = j + 2; this.from = $('#t_make').hidden ? 'pick' : 'make'; $('#t_menu').hidden = $('#t_make').hidden = true; $('#t_try').hidden = false; $('#title').className = 'try'; $('.tl').hidden = true; this.draw(); $('#title').scrollTop = 0; },
+  hide() { $('#t_try').hidden = true; $('#t_try').innerHTML = ''; $('.tl').hidden = false; if (this.from === 'make') { title.cls = this.c; title.g = this.g; title.create(); } else title.back(); },
+  // ---------------------------------------------------------------- the borrowed hero
+  gear(s, w) { return { id: S.uid++, s, w, t: TIER_N.length - 1, r: 3, up: 10, slots: 0, cards: [], o: [] }; },
+  begin() {
+    const o = G.trial ? S : title.slots[title.at] || {}, keep = {}; for (const k of ['vol', 'mus', 'lay', 'zoom', 'vfxs', 'fxq', 'gq', 'go', 'gn', 'spd']) if (o[k] !== undefined) keep[k] = o[k];
+    G.trial = 1; S = Object.assign(newSave('ผู้ทดสอบ', this.c, this.g), keep, { lv: MAXLV, job: this.j, jlv: JOBMAX[this.j], jobSkp: 98, q: 0 }); Object.assign(S.auto, { quest: false, up: false, equip: false, loot: false }); S.it = { hp1: 99, mp1: 99 };
+    for (const s of Object.keys(SLOTS)) S.eq[s] = this.gear(s, s === 'weapon' ? wtsOf(S)[0] : undefined);
+    G.title = false; G.ents = []; G.bossAt = {}; G.t = 0; P = mkHero('player', S.name, S.cls, S.g, S.job, 0, 0, S.lv); modesInit(S); resetBuild(true); autoBuild();
+    for (const i of this.ids()) S.sk[i] = SKILLS[i].max; S.sp = S.skp = 0; const act = this.ids().filter(i => !SKILLS[i].passive); for (let i = 0; i < 8; i++) if (!S.bar[i]) S.bar[i] = act.find(x => !S.bar.includes(x)) || null; for (const i of act) S.auto.sk[i] = 1;
+    refresh(); P.hp = P.mhp; P.mp = P.mmp; this.sk = null; this.why = ''; this.demo = 0; DMS.sp = DMS.cd = 1; vfxSync();
+    $('#title').hidden = true; $('#hud').hidden = false; document.body.classList.add('trial'); UI._bar = null; UI.face(); resize(); Snd.setVol(S.vol, S.mus); M = null; UI.close(); DM.go0(); this.dock();
+  },
+  out() { UI.fade(() => { TAPIN.skip(); location.reload(); }); },
+  // ---------------------------------------------------------------- casting from the strip
+  /** a tap always shows the skill. When the real rules would refuse it, it is shown for free and the reason is written down */
+  use(id) {
+    const k = SKILLS[id]; this.sk = id; this.why = ''; if (k.passive || !M || M.moving || P.dead) return this.info();
+    P.casting?.v && (P.casting.v.dead = 1); P.casting = P.want = P.cmd = P.path = null; P.lock = P.acd = 0; P.cds = {}; P.st = {}; P.mp = P.mmp; P.hp = P.mhp; if (isHid(P)) unhide(P);
+    const t = M.dm.filter(m => !m.gone).sort((a, b) => dist(a, P) - dist(b, P))[0]; P.tgt = t; if (P.cls === 'necro') this.dead(id, t); const foe = needsFoe(k) ? t : null; let why = whyNot(P, id, foe);
+    if (why) for (const w of wtsOf(S)) { if (S.eq.weapon.w === w) continue; const w0 = S.eq.weapon; S.eq.weapon = this.gear('weapon', w); refresh(); const y = whyNot(P, id, foe); if (!y) { why = ''; break; } S.eq.weapon = w0; refresh(); }
+    if (!why) { P.mp = P.mmp; useSkill(id); return this.info(); }
+    this.why = why; const n = sv(k, 'o', S.sk[id]); if (n) P.spheres = Math.max(P.spheres || 0, n);
+    if (foe) { const r = Math.min(rangeOf(P, id, S.sk[id]), 150), d = dist(P, t); if (d > r) { const u = (d - r + 6) / d, x = P.x + (t.x - P.x) * u, y = P.y + (t.y - P.y) * u; if (!solidAt(G.Z, x, y)) { P.x = x; P.y = y; } } }
+    if (id === 'turnundead') { const b = M.dm.find(m => m.dg.boss), q = b.race; b.race = 'undead'; after(.5, () => { b.race = q; }); cast(P, id, b, { free: 1 }); } else cast(P, id, foe, { free: 1 }); shout(P, k.n); setAnim(P, k.ty === 'p' && foe ? 'attack' : 'cast', .35); G.manual = G.t; this.info();
+  },
+  /** what a necromancer works with: full souls, corpses by the skill, a servant to order about */
+  dead(id, t) {
+    P.souls = soulCap(P); P.phyT = 0; const at = id === 'corpseburst' ? t : ['devour', 'bonearmor', 'raisedead', 'deathnova'].includes(id) ? P : null; if (at) for (const [x, y] of [[-46, 12], [48, 16], [6, 34]]) G.corpses.push({ x: at.x + x, y: at.y + y, t: 6 });
+    if (['commanddead', 'sacrificeminion'].includes(id) && !minionsOf(P).length) for (const i of ['skelmage', 'bonegolem']) if (SKILLS[i] && S.sk[i]) summon(P, SKILLS[i], S.sk[i]);
+  },
+  step(dt) { if (!this.demo) return; this.dt = (this.dt || 0) - dt; if (this.dt > 0) return; const L = this.ids().filter(i => !SKILLS[i].passive); const i = this.at | 0; if (i >= L.length) { this.demo = 0; this.at = 0; return this.dock(); } this.at = i + 1; this.wipe(); this.use(L[i]); this.dt = Math.max(2, castTime(P, L[i], S.sk[L[i]]) + 1.7); $(`#try [data-a="try:u:${L[i]}"]`)?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); },
+  /** back to a clean room: buffs, zones, summons and numbers */
+  wipe() { delBuff(P, () => true); P.st = {}; P.spheres = P.souls = 0; G.corpses = []; for (const z of [...G.zones]) endZone(z); for (const m of M?.dm || []) { m.buffs = []; m.st = {}; } if (isHid(P)) unhide(P); for (const e of G.ents) if (e.owner === P && e !== P && !e.pet) e.gone = e.dead = 1; refresh(); DM.reset(); },
+  // ---------------------------------------------------------------- the strip on top of the screen
+  dock() {
+    let e = $('#try'); if (!e) { e = document.createElement('section'); e.id = 'try'; e.setAttribute('aria-label', 'โหมดทดสอบสกิล'); $('#hud').append(e); }
+    e.innerHTML = `<div class="tr1"><b>${esc(jobName(S))}</b><span>DPS <i id="mh_t">0</i></span><span class="tr0">แรงสุด <i id="dm_m">0</i></span><nav><button data-a="open:try">เปลี่ยนอาชีพ</button><button data-a="try:demo" class="${this.demo ? 'on' : ''}">${this.demo ? 'หยุดสาธิต' : 'สาธิตทุกสกิล'}</button><button data-a="try:fx">เอฟเฟกต์: ${VFX_TH[vfxNow]}</button><button data-a="open:dummy">ตั้งค่าหุ่น</button><button data-a="try:wipe">ล้างบัฟ</button></nav><button data-a="try:out" class="ex">ออก</button></div>
+      <div class="tr2">${this.ids().map(i => `<button class="${SKILLS[i].passive ? 'pas' : ''}" data-a="try:u:${i}" title="${esc(SKILLS[i].n)}" aria-label="${esc(SKILLS[i].n)}">${skIc(i, 44)}</button>`).join('')}</div><p id="tryi"></p>`; const w = e.querySelector('.tr2'); w.addEventListener('wheel', v => { if (v.deltaY) { w.scrollLeft += v.deltaY; v.preventDefault(); } }, { passive: false }); this.info();
+  },
+  info() {
+    const p = $('#tryi'); if (!p) return; const k = SKILLS[this.sk]; for (const b of document.querySelectorAll('#try .tr2 button')) b.classList.toggle('on', b.dataset.a === 'try:u:' + this.sk);
+    p.innerHTML = k ? `<b>${esc(k.n)}</b> ${esc(k.d)}${k.passive ? ' <u>สกิลติดตัว ทำงานเอง</u>' : ''}${this.why ? ` <u>ในเกมจริง: ${esc(this.why)}</u>` : ''}` : 'แตะไอคอนสกิลเพื่อใช้ทันที ไม่มีคูลดาวน์ SP ไม่หมด และไม่กระทบเซฟ';
+  },
+};
+{ // the room starts at once; it never writes anything
+  DM.go0 = function () { M = { k: 'dummy', n: 'ลานทดสอบสกิล', ph: 'fight', t: 0, again: '' }; this.reset(); enterRoom({ key: 'dummy', n: 'ลานทดสอบสกิล', lv: 'ไม่กระทบเซฟ', lvl: [S.lv, S.lv], theme: 'bamboo', lay: 'arena', seed: 1, w: 44, h: 30, solo: 1, noDrop: 1 }, this); };
+  const h0 = DM.hud; DM.hud = function () { return G.trial ? '' : h0.call(this); };
+  const s0 = DM.step; DM.step = function (dt) { s0.call(this, dt); if (G.trial) TRIAL.step(dt); };
+  const l0 = leaveMode; leaveMode = function () { G.trial ? TRIAL.out() : l0(); };
+  const v0 = save; save = function () { if (!G.trial) v0(); };
+  for (const f of ['setItem', 'removeItem', 'clear']) { const o = Storage.prototype[f]; Storage.prototype[f] = function (...a) { if (!G.trial) return o.apply(this, a); }; }
+  // windows of the real game (shops, map, save codes) stay shut here
+  const a0 = ANN.add; ANN.add = function (...a) { if (!G.trial) return a0.apply(this, a); };
+  // the way in, on the card of the chosen slot
+  const w0 = title.draw; title.draw = function () { w0.call(this); if (!this.ask && !this.binOpen) $('#t_info h2')?.insertAdjacentHTML('beforebegin', '<button class="btn blue tyx" data-a="try:show">ทดสอบสกิล</button>'); };
+  const OK = new Set(['try', 'dummy', 'skill', 'char']), o0 = UI.open; UI.open = function (w, ...a) { if (G.trial) { if (!OK.has(w)) return; if (TRIAL.demo) { TRIAL.demo = 0; TRIAL.dock(); } if (w === 'try' && !a[0]) TRIAL.sk = null; } return o0.call(this, w, ...a); };
+  UI.titles.try = 'เปลี่ยนตัวละครทดสอบ'; UI.w_try = () => TRIAL.form(1); UI.after_try = () => TRIAL.paint();
+}
+ACTS.try = (a, v) => {
+  const T = TRIAL; if (a === 'c') { T.c = v; T.sk = null; T.draw(); } else if (a === 'g') { T.g = v; T.draw(); } else if (a === 'j') { T.j = +v; T.sk = null; T.draw(); } else if (a === 'i') { T.sk = v; T.draw(); }
+  else if (a === 'show') { const s = title.slots[title.at]; $('#t_make').hidden ? T.show(s?.cls, s?.g, s?.job) : T.show(title.cls, title.g); } else if (a === 'back') T.hide(); else if (a === 'go') T.begin();
+  else if (a === 'u') { if (T.demo) { T.demo = 0; T.dock(); } T.use(v); } else if (a === 'demo') { T.demo ^= 1; T.at = 0; T.dt = 0; S.auto.on = false; T.dock(); } else if (a === 'wipe') { T.wipe(); UI.toast('ล้างบัฟและตัวเลขแล้ว'); } else if (a === 'fx') { S.vfxs = (vfxNow + 2) % 3; setVfx(S.vfxs); T.dock(); } else if (a === 'out') T.out();
+};

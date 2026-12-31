@@ -1,0 +1,42 @@
+// How many people are in the world. Every AI player decides alone when to log in and out: fewer late at night, most in the evening.
+// New players keep signing up while the world runs, with no upper limit. The number online never goes under FLOOR.
+'use strict';
+const CROWD = {
+  FLOOR: 500, on: 0, log: [[], []] /* who left, who came */, sgn: 0, nT: 0,
+  /** records after the first POP are made one by one from the seed and their number, so a save only has to keep how many there are */
+  make(seed, i, used, cls, spread, G_, tw) {
+    const r = RNG((seed + i * 7919) % 2147483647 + 1), n = makeName(r, used), fresh = i >= POP + 700 && r() < .6, lv = fresh ? 1 + Math.floor(r() * 5) : clamp(1 + Math.floor(r() * 120), 1, 120), pe = [0, 0, 0, 1, 1, 3, 3, 4, 4, 5, 5, 2][Math.floor(r() * 12)], b = r() < .5 ? 1 : 2;
+    const fit = SIM.F0.filter(I => lv >= I.lo - 3 && lv <= I.hi + 6), I = fit.length ? fit[Math.floor(r() * fit.length)] : SIM.F0.reduce((a, x) => Math.abs(x.lv - lv) < Math.abs(a.lv - lv) ? x : a);
+    const q = { i, n, cls: spread(cls[Math.floor(r() * cls.length)], i, b), g: r() < .52 ? 'm' : 'f', b, bd: Math.floor(r() * 6), lv, xp: r(), gs: Math.floor(r() * r() * (fresh ? 20 : 100)), p: pe, gu: 0, z: I.z, per: 55 + r() * 90, off: r() * 150, duty: .7 + r() * .27, bag: r(), stay: 1 + r() * 5, dst: null, on: 0, e: null, mine: 0, k: 0 };
+    if (!fresh && r() < .6) { let u = r() * tw, k = 0; while ((u -= G_[k].w) > 0 && k < G_.length - 1) k++; if (lv >= G_[k].min) q.gu = k + 1; }
+    return q;
+  },
+  build(N, R, used, cls, spread, G_, tw) {
+    if (N.n !== 0) N.n = POP; this.k = [used, cls, spread, G_, tw]; this.on = 1e9; this.log = [[], []]; for (const q of R) q.on = 0; const m = Math.max(POP + 700, Number.isFinite(N.m) ? Math.min(N.m, 2e5) : 0); N.m = m; for (let i = POP; i < m; i++) R.push(this.make(N.seed, i, ...this.k));
+  },
+  /** somebody new signs up */
+  join() { const N = SIM.s.sim, q = this.make(N.seed, SIM.R.length, ...this.k); SIM.R.push(q); N.m = SIM.R.length; SIM.by.set(q.n, q); SIM.pop[q.z] = (SIM.pop[q.z] || 0) + 1; if (q.gu) { const g = SIM.GU[q.gu - 1]; if (g.m.length < gCap(g.lv)) g.m.push(q); else q.gu = 0; } q.on = 1; this.on++; this.note(q, 2); return q; },
+  /** sign-ups a second: brisk in a young world, slower as it fills, never zero */
+  rate: () => .08 * POP / SIM.R.length,
+  /** share of the usual play time people really play at this hour, with a slow unrest of its own */
+  wave(t = Date.now()) { const d = new Date(t), h = d.getHours() + d.getMinutes() / 60, m = t / 6e4; return .74 + .22 * Math.cos((h - 20.5) / 24 * TAU) + .05 * Math.sin(m / 47) + .04 * Math.sin(m / 19 + 2) + (d.getDay() % 6 ? 0 : .04); },
+  sched(q) {
+    const was = q.on; let on = SIM.n > 0 && (q.mine || ((Date.now() / 6e4 + q.off) % q.per) < q.duty * q.per * (this.w || (this.w = this.wave()))) ? 1 : 0;
+    if (!on && SIM.n > 0 && this.on - (was ? 1 : 0) < this.FLOOR) on = 1;
+    if (on !== was) { q.on = on; this.on += on ? 1 : -1; if (!q.e || on) this.note(q, on); } return on;
+  },
+  note(q, k) { if (G.title || !this.k) return; const L = this.log[k ? 1 : 0]; L.unshift(q); if (L.length > 3) L.length = 3; },
+  count() { let n = 0; for (const q of SIM.R) if (q.on) n++; return this.on = n; },
+  /** the promise: never fewer than FLOOR */
+  keep() { this.count(); if (SIM.n > 0) for (const q of SIM.R) { if (this.on >= this.FLOOR) break; if (!q.on && !q.e) this.sched(q); } },
+  step(dt) {
+    if ((this.nT -= dt) > 0) return; this.nT = 1; if (!SIM.R.length || SIM.n <= 0) return; this.w = this.wave(); this.keep();
+    this.sgn += this.rate(); while (this.sgn >= 1) { this.sgn--; const q = this.join(); if (q.z === G.zone && !G.Z.D.dyn && !G.title) SIM.arr.push([q, null]); if (!G.title && rnd() < .12) SIM.tell(`${q.n} เข้ามาในโลกอรุณาเป็นครั้งแรก`); }
+  },
+  /** people who signed up while the game was closed */
+  away(min) { if (SIM.n <= 0) return; const a = SIM.R.length, n = Math.min(4000, Math.round(Math.sqrt(a * a + 2 * .016 * POP * min * 60) - a)); for (let i = 0; i < n; i++) this.join(); },
+};
+{ const i0 = SIM.init; SIM.init = function (s) { i0.call(this, s); CROWD.log = [[], []]; CROWD.keep(); };
+  const s0 = SIM.step; SIM.step = function (dt) { s0.call(this, dt); if (S && G.Z && this.s === S) CROWD.step(dt); };
+  const a0 = LIVE.away; LIVE.away = function (min) { if (SIM.n > 0 && min > .3) { CROWD.w = CROWD.wave(); CROWD.away(min); } return a0.call(this, min); }; }
+Object.assign(window, { CROWD });
