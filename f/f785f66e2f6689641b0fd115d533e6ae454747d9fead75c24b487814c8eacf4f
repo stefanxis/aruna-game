@@ -7,6 +7,12 @@
   /** 1 = the game used the back button, 0 = nothing was open */
   window.appBack = () => { try { for (const i of ['pevo', 'gwev']) { const e = document.getElementById(i); if (e) { e.click(); return 1; } } const w = UI.win, k = document.body.childElementCount, e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }); document.dispatchEvent(e); return w || e.defaultPrevented || document.body.childElementCount !== k ? 1 : 0; } catch (e) { return 0; } };
   window.appSave = () => { try { if (!G.title && S) save(); } catch (e) { } return 1; };
+  // the game goes on behind other apps (from app 1.2.0): the app is told whether it should, and what the notification says
+  if (typeof ArunaApp.bg === 'function') {
+    let was = null, at = 0; const tell = f => { try { if (typeof BGR === 'undefined') return; const w = BGR.want(); if (w !== was) ArunaApp.bg(was = w); if (w && (f || Date.now() - at > 9000)) { at = Date.now(); ArunaApp.bgText(...BGR.text()); } } catch (e) { } };
+    addEventListener('DOMContentLoaded', () => { setInterval(() => { if (!document.hidden) tell(); }, 1000); const u0 = update; let t = 0; update = function (dt) { u0(dt); if (document.hidden && (t += dt) > 1) { t = 0; tell(); } }; });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) return tell(1); const w = { low: 'หยุดเล่นเบื้องหลังเพราะแบตเหลือน้อย', long: 'เล่นเบื้องหลังครบ 8 ชั่วโมงแล้ว' }[ArunaApp.bgWhy()]; if (w) setTimeout(() => UI.toast(w), 1500); });
+  }
   // settings: which way the screen turns
   addEventListener('DOMContentLoaded', () => {
     const w0 = UI.w_set; UI.w_set = function () { return w0.call(this).replace('<div class="srw"><span>จำนวนเอฟเฟกต์', () => SROW('ทิศทางหน้าจอ', SEG('appdir', [[0, 'อัตโนมัติ'], [1, 'แนวตั้ง'], [2, 'แนวนอน']], ArunaApp.turn(-1)), 'อัตโนมัติ คือหมุนตามการถือเครื่อง') + '<div class="srw"><span>จำนวนเอฟเฟกต์'); };

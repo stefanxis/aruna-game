@@ -1,0 +1,34 @@
+// The game goes on while something else is on the screen. The clock for that lives in persist.js (a worker, no drawing); here are the switch,
+// what the hero did meanwhile, and the lines the Android app shows in its notification (BgService.java).
+'use strict';
+const BGR = {
+  o: null, deaths: 0,
+  on() { return S?.bg !== 0; },
+  app() { return typeof ArunaApp !== 'undefined'; },
+  /** the app can hold the phone awake only from version 1.2.0 on */
+  can() { return !this.app() || typeof ArunaApp.bg === 'function'; },
+  want() { return this.on() && !G.title && !!S && !!P; },
+  hide() { this.o = this.want() ? { t: Date.now(), g: G.t, lv: S.lv, xp: S.xp, au: S.gold, k: S.kills || 0 } : null; this.deaths = 0; },
+  /** share of a level gained since the game was left, in percent */
+  gain() { const o = this.o; let v = 0; if (!o) return 0; for (let l = o.lv; l < S.lv; l++) v += 1 - (l === o.lv ? o.xp / needBase(l) : 0); return Math.max(0, (v + (S.lv > o.lv ? S.xp : S.xp - o.xp) / needBase(S.lv)) * 100); },
+  line() {
+    const o = this.o; if (!o) return ''; const x = this.gain(), k = (S.kills || 0) - o.k, g = S.gold - o.au, L = []; if (S.lv > o.lv) L.push(`เลเวลขึ้น ${S.lv - o.lv}`); if (S.lv < MAXLV && x >= .1) L.push(`EXP +${x.toFixed(1)}%`); if (k > 0) L.push(`ล้ม ${fmt(k)} ตัว`); if (g > 0) L.push(`ทอง +${fmt(g)}`); if (this.deaths) L.push(`ตาย ${this.deaths} ครั้ง`); return L.join(' · ');
+  },
+  /** two lines for the notification */
+  text() { const t = `${S.name} Lv.${S.lv} · ${G.Z?.D.n || ''}`; return [t, P.dead ? 'ตัวละครล้มอยู่' : this.line() || (S.auto.on ? 'กำลังออโต้' : 'AUTO ปิดอยู่ ตัวละครยืนเฉยๆ')]; },
+  back() {
+    const o = this.o; if (!o || G.title || !S) { this.o = null; return; } const min = (Date.now() - o.t) / 6e4, ran = (G.t - o.g) / 60, s = this.line(); this.o = null; if (min < 1 || ran < .5) return;
+    UI.sys(`เกมทำงานเบื้องหลัง ${Math.max(1, Math.round(Math.min(ran, min)))} นาที${s ? ' · ' + s : ''}`); if (s) UI.toast(s, 'gold');
+  },
+  row() {
+    const c = this.can(); return SROW('ทำงานเบื้องหลัง', c ? TICK('bgx', this.on(), 'ทำงานเบื้องหลัง') : '<b>ต้องใช้แอป 1.2.0</b>', !c ? 'ลง APK รุ่นใหม่ทับของเดิม เซฟไม่หาย' : this.app() ? 'เล่นต่อเมื่อสลับแอปหรือปิดจอ หยุดเองเมื่อแบตต่ำกว่า 15% หรือครบ 8 ชั่วโมง' : 'เล่นต่อเมื่อสลับไปหน้าต่างอื่น บนมือถือเบราว์เซอร์อาจหยุดเกมเอง')
+      + (c && this.app() && this.on() ? SROW('ถ้าเกมหยุดเองตอนปิดจอ', '<button class="btn" data-a="bgbat">ตั้งค่าแบตเตอรี่</button>', 'ในหน้าของเครื่อง เลือก แบตเตอรี่ > ไม่จำกัด') : '');
+  },
+};
+ACTS.bgx = () => { S.bg = BGR.on() ? 0 : 1; save(); reop(); }; ACTS.bgbat = () => ArunaApp.battery();
+{
+  const w0 = UI.w_set; UI.w_set = function () { const h = w0.call(this); return (this.st || 'game') === 'game' ? h.replace('<div class="btns"><button class="btn" data-a="open:gallery">', m => BGR.row() + m) : h; };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) BGR.hide(); else setTimeout(() => BGR.back(), 900); });
+  const d0 = die; die = function (t, src) { const was = t?.dead; d0(t, src); if (t === P && !was && t.dead && BGR.o) BGR.deaths++; };
+}
+Object.assign(window, { BGR });

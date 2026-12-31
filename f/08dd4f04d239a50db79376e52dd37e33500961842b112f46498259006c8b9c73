@@ -69,7 +69,7 @@ function step(e, dx, dy, sp, dt) { const l = Math.hypot(dx, dy); if (l < .01 || 
 /** walk along a path toward a point; true when there */
 function goTo(e, p, near, dt, sp) {
   if (dist(e, p) <= near) { e.path = null; return true; }
-  if (!e.path || dist(e.pg, p) > 40 || G.t > e.pt) { e.path = findPath(G.Z, e, p); e.pg = { x: p.x, y: p.y }; e.pt = G.t + 1.6 + rnd(.6); if (!e.path) { e.stuck = (e.stuck || 0) + 1; return false; } }
+  if (!e.path || dist(e.pg, p) > 40 || G.t > e.pt) { if (!e.path && e.npT > G.t && dist(e.pg, p) < 40) { e.stuck = (e.stuck || 0) + 1; return false; } e.path = findPath(G.Z, e, p); e.npT = e.path ? 0 : G.t + .6; /* no way: not asked again in every frame */ e.pg = { x: p.x, y: p.y }; e.pt = G.t + 1.6 + rnd(.6); if (!e.path) { e.stuck = (e.stuck || 0) + 1; return false; } }
   while (e.path.length && dist(e, e.path[0]) < 5) e.path.shift(); const n = e.path[0]; if (!n) { e.path = null; return dist(e, p) <= near + 24; }
   const ox = e.x, oy = e.y; step(e, n.x - e.x, n.y - e.y, sp || moveSpeed(e), dt); if (Math.hypot(e.x - ox, e.y - oy) < .05) { e.stk = (e.stk || 0) + dt; if (e.stk > .4) { e.stk = 0; e.path = null; knock(e, rnd(-10, 10), rnd(-10, 10)); } } else e.stk = 0; return false;
 }

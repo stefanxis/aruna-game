@@ -89,8 +89,8 @@ const LIVE = {
   // a hidden tab gets no animation frames; a worker's clock keeps the game going, without drawing. The next beat is asked for only when the last one is
   // finished, and none works longer than 50 ms: on a slow phone the world simply runs slower instead of piling up work for the moment the player returns
   let w = null, at = 0, owed = null; const next = () => w?.postMessage(0), beat = () => {
-    if (!document.hidden || G.halt || G.title || !S || G.fast) { at = 0; return next(); } const now = performance.now(), d = at ? Math.min(1.5, (now - at) / 1000) : 0; at = now;
-    try { for (let r = d; r > 1e-3 && performance.now() - now < 50; r -= .034) update(Math.min(.034, r)); ALV.n = 0; } catch (e) { ALV.fail(e); } next();
+    if (!document.hidden || G.halt || G.title || !S || G.fast || S.bg === 0) { at = 0; return next(); } const now = performance.now(), d = at ? Math.min(1.5, (now - at) / 1000) : 0; at = now;
+    try { for (let r = d; r > 1e-3 && performance.now() - now < 50; r -= .05) update(Math.min(.05, r)); /* longer steps than on screen: a third less work for the battery */ ALV.n = 0; } catch (e) { ALV.fail(e); } next();
   };
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { LIVE.hid = Date.now(); at = 0; try { if (!w) { w = new Worker(URL.createObjectURL(new Blob(['onmessage=()=>setTimeout(()=>postMessage(0),250)'], { type: 'text/javascript' }))); w.onmessage = beat; w.onerror = () => 0; } next(); } catch (e) { w = null; } return; }
