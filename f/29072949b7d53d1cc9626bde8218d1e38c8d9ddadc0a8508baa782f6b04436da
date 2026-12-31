@@ -1,0 +1,281 @@
+// Special modes: world boss raids, arena, infinite dungeon, endless tower, item dungeons. Rules and flow only; the windows are in ui_modes.js.
+Object.assign(GOODS, {
+  key_boss: { n: 'เศษกุญแจบอส', d: 'ใช้เปิดห้องเวิลด์บอส ได้จากบอสประจำแผนที่ หอคอย และร้านลานประลอง', p: 0 },
+  pvp_coin: { n: 'เหรียญประลอง', d: 'ใช้แลกของที่ร้านลานประลอง', p: 0 },
+  ticket: { n: 'ตั๋วดันเจียน', d: 'เข้าดันเจียนไอเทมเพิ่มได้ 1 ครั้งเมื่อสิทธิ์รายวันหมด', p: 0 },
+});
+// ---------------------------------------------------------------- tables
+const MINUTE = 6e4, WB_SLOT = 15 * MINUTE, WB_DAILY = 2, WB_TIME = 600;
+/** cond: seal = kills in the boss's region since the last raid, key = boss key shards, mat = n of the material this boss drops, field = the field boss since the last raid, when = game day or night */
+const WBOSS = {
+  b_king: { t: 'ผู้ครองวุ้นบรรพกาล', seal: 20 }, b_treant: { t: 'รากเหง้าแห่งไพร', seal: 25, mat: 5 }, b_tengu: { t: 'ดาบวายุพันเล่ม', key: 1 }, b_hydra: { t: 'เก้าลมหายใจพิษ', seal: 30 }, b_scorp: { t: 'บัลลังก์ทรายเดือด', mat: 8, seal: 20 }, b_kraken: { t: 'เงาใต้สมุทร', field: 1 },
+  b_pharaoh: { t: 'สุริยเทพไม่หลับใหล', key: 2, when: 'day' }, b_lich: { t: 'ราชันย์แห่งความตาย', seal: 30, when: 'night' }, b_queen: { t: 'สปอร์กลืนถ้ำ', mat: 8, seal: 25 }, b_ratking: { t: 'เจ้าท่อหมื่นหาง', key: 1, seal: 20 }, b_colossus: { t: 'ศิลาที่ลุกเดิน', field: 1, key: 1 }, b_frost: { t: 'เหมันต์ไร้ฤดู', seal: 35 },
+  b_dracula: { t: 'งานเลี้ยงโลหิต', key: 2, when: 'night' }, b_clock: { t: 'นาฬิกาเรือนสุดท้าย', mat: 8, seal: 25 }, b_toymaster: { t: 'หุ่นเชิดไร้เชือก', field: 1, seal: 20 }, b_seraph: { t: 'ปีกที่ถูกสาป', key: 3, when: 'day' }, b_dragon: { t: 'เพลิงกัลปาวสาน', field: 1, key: 2 }, b_demon: { t: 'อวสานแห่งอรุณ', field: 1, key: 3, when: 'night' },
+};
+const WB_LIST = Object.keys(WBOSS), wbLv = k => Math.max(5, MOBS[k].lv - 4);
+const TIERS = [[0, 'ไม้ไผ่', '#8fae5a'], [900, 'สำริด', '#c98850'], [1100, 'เงินจันทรา', '#b8c4dc'], [1300, 'ทองอรุณ', '#f0b838'], [1500, 'มรกต', '#40c888'], [1750, 'เพชรคราม', '#50a8f0'], [2000, 'ราชันย์', '#b868f0'], [2250, 'ตำนานอรุณา', '#ff6858']];
+const tierOf = r => { let i = 0; TIERS.forEach((t, j) => { if (r >= t[0]) i = j; }); return i; };
+const PVP = { '1v1': { n: '1 ต่อ 1', d: 'ชนะ 2 ใน 3 ยก', t: 60, best: 2 }, '3v3': { n: '3 ต่อ 3', d: 'ทีมที่เหลือรอดชนะ', t: 120, best: 1 }, ffa: { n: 'ตะลุมบอน 8 คน', d: 'ตัวใครตัวมัน จัดอันดับตามคนที่รอดนานสุด', t: 150, best: 1 } };
+const PSHOP = [['ore', 5, 10], ['elixir', 1, 14], ['crystal', 1, 18], ['key_boss', 1, 25], ['ticket', 1, 25], ['chest2', 1, 45], ['resetscroll', 1, 50], ['chest3', 1, 150]];
+const MODS = {
+  fire: { n: 'มอนสเตอร์ไฟ', d: 'ศัตรูเป็นธาตุไฟ โจมตีแรงขึ้น 15%' }, dark: { n: 'มืดมิด', d: 'มองเห็นได้แค่รอบตัว' }, rich: { n: 'สมบัติเพิ่ม', d: 'หีบเพิ่ม ทองดรอปมากขึ้น 40%' }, swift: { n: 'ฝูงปราดเปรียว', d: 'ศัตรูวิ่งเร็วขึ้น 30%' },
+  giant: { n: 'ร่างยักษ์', d: 'ศัตรูอึดขึ้น 40% ให้ EXP เพิ่ม 40%' }, swarm: { n: 'ฝูงใหญ่', d: 'ศัตรูมากขึ้นแต่เปราะลง' }, dry: { n: 'ขวดยาแตก', d: 'ใช้ยาไม่ได้ในชั้นนี้' }, calm: { n: 'แสงอรุณ', d: 'ฟื้นฟู HP 1% ทุกวินาที' } };
+const OBJ = { kill: 'กำจัดมอนสเตอร์', exit: 'ค้นหาทางออก', elite: 'ล่าหัวหน้าฝูง', wave: 'ต้านทานคลื่นศัตรู', treasure: 'กวาดหีบสมบัติ', boss: 'โค่นบอส' };
+const BLESS = {
+  atk: { n: 'พรแห่งคมดาบ', d: 'ATK และ MATK +10%', b: { atkp: 10, matkp: 10 } }, hp: { n: 'พรแห่งชีวิต', d: 'HP สูงสุด +15%', b: { hpp: 15 } }, def: { n: 'พรแห่งศิลา', d: 'พลังป้องกัน +15%', b: { defp: 15 } }, aspd: { n: 'พรแห่งวายุ', d: 'ความเร็วโจมตี +10%', b: { aspdp: 10 } },
+  crit: { n: 'พรแห่งดวงตา', d: 'CRIT +10', b: { crit: 10 } }, cast: { n: 'พรแห่งดารา', d: 'ลดเวลาร่าย 12% และ SP +10%', b: { castp: 12, spp: 10 } }, steal: { n: 'พรแห่งโลหิต', d: 'ดูดเลือด 2%', b: { steal: 2 } }, spd: { n: 'พรแห่งนักเดินทาง', d: 'ความเร็วเดิน +8% หลบหลีก +10', b: { spdp: 8, flee: 10 } },
+  gold: { n: 'พรแห่งเศรษฐี', d: 'ทองดรอป +25%', b: { goldp: 25 } }, xp: { n: 'พรแห่งปราชญ์', d: 'EXP +12%', b: { xpp: 12 } }, luck: { n: 'พรแห่งโชค', d: 'โอกาสดรอป +12%', b: { dropp: 12 } }, life: { n: 'พรแห่งรุ่งอรุณ', d: 'ฟื้นคืนชีพได้เพิ่ม 1 ครั้ง และฟื้นฟูเต็ม', one: 1 } };
+const IDUN = {
+  gold: { n: 'ท้องพระคลังร้าง', r: 'ทอง', ic: 'gold', theme: 'pyramid' }, ore: { n: 'เหมืองผลึกคราม', r: 'แร่และผลึกคุ้มครอง', ic: 'ore', theme: 'cave' }, gear: { n: 'คลังแสงต้องสาป', r: 'อุปกรณ์', ic: 'chest', theme: 'castle' },
+  card: { n: 'วงกตภาพวาด', r: 'การ์ดมอนสเตอร์', ic: 'card', theme: 'toyworld' }, exp: { n: 'ลานฝึกวีรชน', r: 'EXP และ Job EXP', ic: 'ui_star', theme: 'sky' }, mat: { n: 'สวนนักปรุงยา', r: 'ยาและวัตถุดิบ', ic: 'hp3', theme: 'jungle' } };
+const ILV = [10, 30, 50, 70, 90, 110], IDAILY = 2, ISCORE = { S: 34, A: 22, B: 10 }, TOWER_MAX = 9999; // the tower has no top: floors above 120 stay at the level cap and grow tougher
+// ---------------------------------------------------------------- helpers
+/** gold and experience a player of this level earns in one minute of ordinary hunting: the yardstick for every reward */
+const goldU = lv => (5 + lv * 2.6) * 7.5, xpU = lv => xpAt(lv) * 7.5;
+const dayKey = () => { const d = new Date(); return d.getFullYear() * 1e4 + (d.getMonth() + 1) * 100 + d.getDate(); }, weekKey = () => Math.floor(((Date.now() - new Date().getTimezoneOffset() * MINUTE) / 864e5 + 3) / 7);
+const weekLeft = () => (weekKey() + 1) * 7 * 864e5 - 3 * 864e5 - (Date.now() - new Date().getTimezoneOffset() * MINUTE);
+const clockS = s => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }, isNight = () => Math.cos(G.day * TAU) * -1.6 - .25 > 0;
+const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = ri(0, i); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const bigText = (a, b = '') => { if (G.fast) return; const e = $('#banner'); e.innerHTML = `<b>${esc(a)}</b><span>${esc(b)}</span>`; e.classList.remove('go'); void e.offsetWidth; e.classList.add('go'); };
+const mobsNear = (lv, n) => shuffle(Object.keys(MOBS).filter(k => !MOBS[k].boss && !MOBS[k].ev).sort((a, b) => Math.abs(MOBS[a].lv - lv) - Math.abs(MOBS[b].lv - lv)).slice(0, 10)).slice(0, n);
+const wildThemes = () => Object.keys(THEMES).filter(t => !['town', 'port', 'snowtown', 'dusk', 'suncity'].includes(t) && (S.lv >= W2LV - 5 || !Object.values(ZONES).some(z => z.w2 && z.theme === t)) && (S.lv >= W3LV - 5 || !Object.values(ZONES).some(z => z.w3 && z.theme === t)));
+/** current run: null outside the modes. ph = phase, t = seconds left */
+let M = null;
+const Md = () => S.modes;
+// ---------------------------------------------------------------- saved state
+const RN1 = 'มังกร พยัคฆ์ หมูป่า จันทร์ ดาว เงา สายลม แมวเหมียว ส้มตำ ลุง ป้า น้อง Dark Neo Moon Star Iron Silver Zero Lucky'.split(' '), RN2 = 'พเนจร ทมิฬ น้อย สายฟ้า ใจดี ขี้เซา ซิ่ง 99 เทพ จอมซน Blade Fox Soul Knight Wing Cat Storm TH X Hunter'.split(' ');
+function makeRivals() {
+  const L = [], used = new Set(); while (L.length < 100) {
+    const n = L.length < BOT_NAMES.length ? BOT_NAMES[L.length] : pick(RN1) + pick(RN2); if (used.has(n)) continue; used.add(n);
+    const r = Math.round(clamp(1180 + (rnd() + rnd() + rnd() - 1.5) * 760, 640, 2380)), lv = clamp(Math.round(22 + (r - 640) / 1740 * 92 + rnd(-8, 8)), 12, MAXLV), g = ri(30, 260), w = Math.round(g * clamp(.5 + (r - 1180) / 3600 + rnd(-.05, .05), .2, .85)); L.push({ n, c: pick(Object.keys(CLASSES)), g: pick(['m', 'f']), j: jobFor(lv), lv, r, w, l: g - w, gu: pick(GUILDS), s: ri(0, 9) });
+  } return L;
+}
+function modesInit(s) {
+  s.modes ||= {}; const m = s.modes; m.boss = { n: {}, base: {}, fb: {}, win: {}, ...m.boss }; m.pvp = { r: 1000, w: 0, l: 0, top: 1000, week: weekKey(), log: [], buy: {}, ...m.pvp }; if (!Array.isArray(m.pvp.riv) || m.pvp.riv.length < 50) { m.pvp.riv = makeRivals(); m.pvp.rt = Date.now(); }
+  m.inf = { best: 0, runs: 0, ...m.inf }; m.tow = { best: 0, week: weekKey(), wf: 0, ...m.tow }; m.item = { day: 0, n: {}, rank: {}, ...m.item }; m.key = { ...m.key }; M = null; modesTick(1);
+  clearInterval(modesInit.h); modesInit.h = setInterval(() => { try { modesTick(); } catch (e) { } }, 1000);
+}
+/** once a second: day/week resets, shards from field bosses, the rivals' own matches */
+function modesTick(first) {
+  if (!S?.modes?.pvp || G.title && !first) return; const m = Md(), d = dayKey(), w = weekKey();
+  if (m.day !== d) { m.day = d; m.boss.n = {}; m.item.n = {}; m.pvp.day = 0; } if (m.tow.week !== w) { m.tow.week = w; m.tow.wf = 0; } if (m.pvp.week !== w) seasonEnd(w);
+  let got = 0; for (const k of WB_LIST) { const n = S.book[k] || 0, o = m.key[k]; if (o === undefined) { m.key[k] = n; continue; } if (n > o && !G.Z?.D.mode) got += n - o; m.key[k] = n; } if (got) { S.it.key_boss = (S.it.key_boss || 0) + got; UI.loot('key_boss', `${GOODS.key_boss.n} x${got}`, '#ffd860'); UI.dirty = 1; }
+  const steps = Math.min(240, Math.floor((Date.now() - (m.pvp.rt || 0)) / (4 * MINUTE))); if (steps > 0 || !m.pvp.rt) { m.pvp.rt = Date.now(); for (let i = 0; i < steps * 5; i++) { const a = pick(m.pvp.riv), b = m.pvp.riv.filter(x => x !== a && Math.abs(x.r - a.r) < 160); if (b.length) duelSim(a, pick(b)); } }
+}
+const elo = (a, b) => 1 / (1 + 10 ** ((b - a) / 400));
+function duelSim(a, b) { const win = rnd() < elo(a.r + rnd(-60, 60), b.r), d = Math.round(20 * ((win ? 1 : 0) - elo(a.r, b.r))); a.r = Math.max(400, a.r + d); b.r = Math.max(400, b.r - d); a[win ? 'w' : 'l']++; b[win ? 'l' : 'w']++; if (rnd() < .01 && a.lv < MAXLV) a.lv++; }
+function seasonEnd(w) {
+  const p = Md().pvp, t = tierOf(p.r); if (p.sg) { const c = 20 + t * 25, g = Math.round(goldU(S.lv) * (3 + t * 3)); S.it.pvp_coin = (S.it.pvp_coin || 0) + c; S.gold += g; S.note = `จบฤดูกาลประลอง ระดับ${TIERS[t][1]} ได้ ${c} เหรียญ และ ${fmt(g)} ทอง`; if (!G.title) UI.toast(S.note, 'gold'); }
+  p.week = w; p.sg = 0; p.buy = {}; p.r = Math.round(1000 + (p.r - 1000) * .5); for (const r of p.riv) r.r = Math.round(1180 + (r.r - 1180) * .8);
+}
+/** place of the player among the rivals for pvp / inf / tow */
+const rivTow = r => clamp(Math.round((r.r - 560) / 17) + r.s - 4, 1, 118), rivInf = r => clamp(Math.round((r.r - 600) / 38) + (r.s * 7) % 10, 1, 70);
+function ranking(kind) { const m = Md(), f = { pvp: r => r.r, inf: rivInf, tow: rivTow }[kind], me = { me: 1, n: S.name, c: S.cls, g: S.g, j: S.job, lv: S.lv, w: m.pvp.w, l: m.pvp.l, v: kind === 'pvp' ? m.pvp.r : m[kind].best }; return [me, ...m.pvp.riv.map((r, i) => ({ ...r, i, v: f(r) }))].sort((a, b) => b.v - a.v || (a.me ? -1 : 0)); }
+// ---------------------------------------------------------------- rewards
+/** pays a reward {gold, xp, jx, it:{}, gear:[], cards:[]} and returns the list for the result window */
+function grant(r) {
+  const L = []; if (r.gold) { r.gold = Math.round(r.gold); S.gold += r.gold; L.push(['gold', `${fmt(r.gold)} ทอง`]); } for (const k in r.it || {}) if (r.it[k] > 0) { S.it[k] = (S.it[k] || 0) + r.it[k]; L.push([goodOf(k).ic || k, `${goodOf(k).n} x${r.it[k]}`]); }
+  for (const g of r.gear || []) { L.push([itemIcon(g), itemName(g), RAR[g.r].c]); addItem(g); } for (const c of r.cards || []) { L.push(['card', 'การ์ด' + MOBS[c].n, '#ffd860']); addCard(c); } if (r.xp || r.jx) { const x = Math.round(r.xp || 0), j = Math.round(r.jx || 0); L.push(['ui_star', `EXP ${fmt(x)} · Job ${fmt(j)}`]); gainXp(x, j); } UI.dirty = 1; save(); return L;
+}
+// ---------------------------------------------------------------- entering and leaving
+const modeBusy = () => { if (G.Z.D.mode || M) { UI.toast('ออกจากโหมดที่เล่นอยู่ก่อน', '#ff9aa8'); return true; } if (P.dead) { UI.toast('ต้องฟื้นก่อน'); return true; } return false; };
+/** builds the generated zone and walks in; o = {n, lv, lvl, theme, lay, w, h, dark, solo}, H = hooks */
+function enterRoom(o, H) {
+  const id = 'dyn_' + o.key; const go = () => { if (!M) return; M.moving = 1; ZONES[id] = { bots: 0, cnt: 0, mobs: [], exits: {}, dyn: 1, seed: ri(1, 1e6), ...o, mode: { noRespawn: 1, onEnter: Z => { M.moving = 0; M.Z = Z; stripBuffs(); H.enter(Z); }, onUpdate: dt => modeStep(dt, H), onKill: (m, s) => { if (M && m.kind === 'mob') H.kill?.(m, s); }, onDeath: e => modeDeath(e, H), onExit: () => { if (M && !M.moving) M = null; stripBuffs(); }, hud: () => M ? H.hud ? H.hud() : hudBase() : '', noDrop: o.noDrop, noPot: o.noPot } }; dropZone(id); enterZone(id); };
+  M.moving = 1; if (!M.ret) M.ret = { x: P.x, y: P.y, z: G.zone }; UI.close(); UI.fade(go);
+}
+function stripBuffs() { for (const e of G.ents.concat(P)) if (e.buffs?.length) e.buffs = e.buffs.filter(b => !String(b.id).startsWith('md_')); refresh(); }
+function leaveMode() {
+  if (!M || M.leaving) return; M.leaving = 1; const r = M.ret; UI.close(); UI.fade(() => { M = null; if (P.dead) rise(P, 1); const z = r && ZONES[r.z] && !ZONES[r.z].dyn ? r.z : ZONES[S.last] && !ZONES[S.last].dyn ? S.last : 'town'; enterZone(z, null, r && r.z === z && !solidAt(getZone(z), r.x, r.y) ? { x: r.x, y: r.y } : null); P.hp = Math.max(P.hp, P.mhp * .5); save(); });
+}
+function fall(e) { e.dead = true; e.hp = 0; e.dt = 0; e.path = e.tgt = e.cmd = e.casting = null; e.buffs = []; e.st = {}; e.kx = e.ky = 0; setAnim(e, 'die'); for (const m of G.ents) if (m.tgt === e) { m.tgt = null; if (m.thr) delete m.thr[e.id]; } if (e === P) Snd.play('die'); }
+function rise(e, k = 1) { e.dead = false; e.gone = false; e === P ? refresh() : heroStats(e); M?.buff?.(e); e.hp = Math.round(e.mhp * k); e.mp = Math.round(e.mmp * k); e.lock = 0; e.adur = 0; e.casting = null; setAnim(e, 'idle'); e.inv = 3; fx('respawn', 0, 0, { follow: e }); }
+function modeDeath(e, H) { if (e.dead) return true; if (!e.hero || !M) return false; fall(e); if (M.ph !== 'end') H.death?.(e); return true; }
+function modeStep(dt, H) {
+  if (!M || M.leaving || M.moving) return; if (M.live && (M.lt = (M.lt || 0) - dt) < 0 && !G.fast) { M.lt = .15; for (const k in M.live) { const e = document.getElementById(k), v = String(M.live[k]); if (e && e.textContent !== v) e.textContent = v; } }
+  if (M.ph === 'end') { M.end -= dt; (M.live ||= {}).mh_t = clockS(M.end); if (M.end <= 0) leaveMode(); return; }
+  H.step(dt);
+}
+/** the match or run is over: show the result, then return by itself */
+function endMode(title, good, rows, loot, extra = '') { M.ph = 'end'; M.end = 25; M.live = {}; for (const e of G.ents) if (e.team && e !== P && e.kind !== 'npc') { e.tgt = null; if (e.kind === 'mob') e.gone = 1; } G.tele = []; G.shots = []; M.res = { title, good, rows, loot, extra, k: M.k, again: M.again }; if (P.dead) rise(P, .6); Snd.play(good ? 'level' : 'fail'); UI.dirty = 1; save(); if (!G.fast) setTimeout(() => { if (M?.res) UI.open('mres'); }, 700); }
+const hudBase = (o = '') => M.ph === 'end' ? `<div class="mh"><b>${esc(M.res.title)}</b><span>กลับอัตโนมัติใน <i id="mh_t"></i></span><button data-a="open:mres">ดูผล</button><button data-a="md:leave">ออก</button></div>` : `<div class="mh"><b>${esc(M.n)}</b><span class="tm" id="mh_t"></span><span id="mh_o"></span><button data-a="md:leave">ออก</button></div>${o}`;
+const tough = (m, h = 1, a = 1) => { m.mhp = Math.max(1, Math.round((m.mhp || m.hp) * h)); m.hp = m.mhp; m.atk *= a; if (m.matk) m.matk *= a; return m; };
+/** a monster at a free spot; k = species, o = {lv, hp, atk, name, boss, add, at} */
+function put(k, o = {}) { let s = o.at; if (!s || solidAt(G.Z, s.x, s.y)) { const L = G.Z.spots.filter(p => dist(p, P) > (o.near ? 90 : 180) && (!o.near || dist(p, P) < o.near)); s = pick(L.length ? L : G.Z.spots); } const m = tough(mkMob(k, s.x, s.y, { lv: o.lv, name: o.name, boss: o.boss, add: o.add }), o.hp, o.atk); if (o.sc) { m.r *= 1.25; } G.ents.push(m); if (o.hunt) m.tgt = P; if (dist(m, P) < 420) fx('poof', m.x, m.y); IMG['m_' + m.d.sheet]; return m; }
+const foesLeft = () => G.ents.filter(e => e.kind === 'mob' && !e.dead && !e.gone && e.team === 2);
+/** revive counter shared by the dungeon runs; returns false when no life is left */
+function runDeath(e, over) { if (e !== P) { e.rev = 10; return; } if (M.lives > 0) { M.lives--; M.rv = 4; UI.toast(`จะฟื้นใน 4 วินาที เหลือโอกาส ${M.lives} ครั้ง`, '#ffb0a0'); } else over(); }
+function runRevive(dt) { if (M.rv > 0 && (M.rv -= dt) <= 0 && P.dead) { rise(P, .8); P.x = G.Z.start.x; P.y = G.Z.start.y; } for (const e of G.ents) if (e.hero && e !== P && e.dead && e.party && (e.rev = (e.rev ?? 10) - dt) <= 0) { rise(e, .6); e.x = P.x; e.y = P.y; } }
+// ---------------------------------------------------------------- 1. world boss
+/** the day is cut into quarter hours; each world boss owns its own one, and neighbours in time are far apart in level */
+const wbNow = (t = Date.now()) => Math.floor((t - new Date(t).getTimezoneOffset() * MINUTE) / WB_SLOT);
+const wbTurn = k => { const n = WB_LIST.length, O = wbTurn.o ||= WB_LIST.slice().sort((a, b) => MOBS[a].lv - MOBS[b].lv); let m = 7; while (n % m === 0) m += 2; return O.indexOf(k) * m % n; };
+/** quarter hours until the room opens; the order starts again at midnight, so the times are the same every day */
+const wbLeft = (k, s = wbNow()) => { const d = s % 96, t = wbTurn(k), n = WB_LIST.length, x = d <= t ? t : t + Math.ceil((d - t) / n) * n; return x < 96 ? x - d : 96 - d + t; }, wbOpen = k => wbLeft(k) === 0;
+const wbTime = k => { const w = WB_SLOT - Date.now() % WB_SLOT; return (wbOpen(k) ? w : w + (wbLeft(k) - 1) * WB_SLOT) / 1000; };
+/** countdown text, with hours when it is long */
+const wbCd = k => { const t = Math.max(0, Math.floor(wbTime(k))), p = v => String(v).padStart(2, '0'); return t >= 3600 ? `${Math.floor(t / 3600)}:${p(Math.floor(t / 60) % 60)}:${p(t % 60)}` : `${Math.floor(t / 60)}:${p(t % 60)}`; };
+/** today's opening times, local clock */
+const wbClock = k => { const L = []; for (let s = wbTurn(k); s < 96; s += WB_LIST.length) L.push(`${String(s >> 2).padStart(2, '0')}:${String(s % 4 * 15).padStart(2, '0')}`); return L.join(' '); };
+const wbRegion = k => { const th = ZONES[zoneOfMob(k)]?.theme; return [...new Set(ZORDER.filter(z => ZONES[z].theme === th).flatMap(z => ZONES[z].mobs || []))]; }, wbKills = k => wbRegion(k).reduce((a, m) => a + (S.book[m] || 0), 0);
+/** entry requirements -> [{ok, t}] */
+function wbCond(k) {
+  const c = WBOSS[k], b = Md().boss, L = [{ ok: wbOpen(k), t: wbOpen(k) ? 'ห้องบอสเปิดอยู่' : 'ห้องบอสยังปิด', cd: 1 }, { ok: S.lv >= wbLv(k), t: `Lv.${wbLv(k)} ขึ้นไป` }, { ok: (b.n[k] || 0) < WB_DAILY, t: `สิทธิ์วันนี้ ${WB_DAILY - (b.n[k] || 0)}/${WB_DAILY}` }];
+  if (c.seal) { const n = clamp(wbKills(k) - (b.base[k] || 0), 0, c.seal); L.push({ ok: n >= c.seal, t: `ปราบมอนในถิ่น${ZONES[zoneOfMob(k)].n} ${n}/${c.seal}` }); } if (c.key) L.push({ ok: (S.it.key_boss || 0) >= c.key, t: `${GOODS.key_boss.n} ${S.it.key_boss || 0}/${c.key}` }); if (c.mat) { const d = MOBS[k].drop; L.push({ ok: (S.it[d] || 0) >= c.mat, t: `${goodOf(d).n} ${S.it[d] || 0}/${c.mat}` }); }
+  if (c.field) L.push({ ok: (S.book[k] || 0) > (b.fb[k] ?? 0), t: `ล้มบอสในแผนที่${ZONES[zoneOfMob(k)].n} 1 ครั้ง` }); if (c.up) { const u = S.eq.weapon?.up || 0; L.push({ ok: u >= c.up, t: `อาวุธตีบวก +${c.up} ขึ้นไป (ตอนนี้ +${u})` }); } if (c.gold) L.push({ ok: S.gold >= c.gold, t: `เครื่องบรรณาการ ${fmt(c.gold)} ทอง` }); if (c.tow) L.push({ ok: Md().tow.best >= c.tow, t: `ผ่านหอคอยชั้น ${c.tow} (สูงสุด ${Md().tow.best})` }); if (c.inf) L.push({ ok: Md().inf.best >= c.inf, t: `ผ่านดันเจียนไร้สิ้นสุดชั้น ${c.inf} (สูงสุด ${Md().inf.best})` }); if (c.pvp) L.push({ ok: Md().pvp.w >= c.pvp, t: `ชนะลานประลอง ${Math.min(c.pvp, Md().pvp.w)}/${c.pvp} ครั้ง` }); if (c.prev) L.push({ ok: (b.win[c.prev] || 0) > 0, t: `เคยพิชิต${MOBS[c.prev].n}` }); if (c.when) L.push({ ok: isNight() === (c.when === 'night'), t: c.when === 'night' ? 'เวลากลางคืนในเกม' : 'เวลากลางวันในเกม' }); return L;
+}
+function wbStart(k) {
+  if (modeBusy()) return; if (wbCond(k).some(c => !c.ok)) return UI.toast('ยังไม่ครบเงื่อนไข', '#ff9aa8'); const n = ri(16, 22), L = Array.from({ length: n }, (_, i) => { const lv = clamp(MOBS[k].lv + ri(-2, 6), 5, MAXLV), cls = i < 3 ? 'priest' : pick(Object.keys(CLASSES)); return { name: '', cls, g: pick(['m', 'f']), lv, job: i < 3 && lv > 37 ? jobFor(lv, 1) : jobFor(lv) }; }); const N = shuffle(BOT_NAMES); L.forEach((b, i) => { b.name = N[i]; }); lobby('boss', { L, n: 'รวมพลบุก' + MOBS[k].n, done: () => wbEnter(k, L) });
+}
+function wbEnter(k, L) {
+  if (modeBusy() || wbCond(k).some(c => !c.ok && !c.cd)) return; const c = WBOSS[k], b = Md().boss, d = MOBS[k]; b.n[k] = (b.n[k] || 0) + 1; b.base[k] = wbKills(k); if (c.key) S.it.key_boss -= c.key; if (c.gold) S.gold = Math.max(0, S.gold - c.gold); if (c.mat) S.it[MOBS[k].drop] -= c.mat;
+  M = { k: 'boss', b: k, n: WBOSS[k].t, ph: 'count', cd: 3.9, t: WB_TIME, T: WB_TIME, raid: L, step: 0, dead: 0, again: 'boss' };
+  enterRoom({ key: 'boss', n: 'ห้องบอส: ' + d.n, lv: WBOSS[k].t, lvl: [d.lv, d.lv], theme: ZONES[zoneOfMob(k)].theme, lay: 'arena', w: 34, h: 28, noDrop: 1 }, WB);
+}
+const WB = {
+  enter(Z) {
+    const k = M.b, d = MOBS[k], B = M.boss = tough(mkMob(k, Z.boss.x, Z.boss.y, {}), WB_HP, 1.1); B.name = d.n; M.a0 = B.atk; M.m0 = B.matk; M.s0 = B.spd; M.mobs = ZONES[zoneOfMob(k)].mobs; G.ents.push(B); fx('b_arrive', B.x, B.y + 4); UI.boss = B;
+    M.raid.forEach((r, i) => { const b = mkBot(Z.start.x + rnd(-50, 50), Z.start.y + rnd(-70, 70), r.lv, { name: r.name, cls: r.cls, g: r.g, job: r.job }); if (solidAt(Z, b.x, b.y)) { b.x = Z.start.x; b.y = Z.start.y; } b.raid = 1; G.ents.push(b); }); M.men = G.ents.filter(e => e.hero); preload(M.men.map(heroKey)); fx('summon', B.x, B.y);
+  },
+  step(dt) {
+    const B = M.boss; if (hold(dt)) { B.lock = .3; return; } M.t -= dt; for (const e of G.ents) if (e.hero && e.dead && (e.rev -= dt) <= 0) { rise(e, .7); e.x = G.Z.start.x + rnd(-20, 20); e.y = G.Z.start.y + rnd(-20, 20); }
+    if (B.dead) return WB.end(true); if (M.t <= 0) return WB.end(false); B.tgt ||= nearestMob(B, () => 1); UI.boss = B; const h = B.hp / B.mhp;
+    if (M.step < 3 && h < [.75, .5, .25][M.step]) { M.step++; const n = 2 + M.step; for (let i = 0; i < n; i++) put(pick(M.mobs), { lv: Math.max(1, B.lv - 3), hp: .8, add: 1, near: 400 }); UI.toast(`${B.name} เรียกสมุนออกมา!`, '#ffb0a0'); if (M.step === 2) WB.storm(); }
+    if (!M.rage && (M.t < M.T * .25 || h < .12)) { M.rage = 1; B.atk = M.a0 * 1.4; if (M.m0) B.matk = M.m0 * 1.4; B.spd = M.s0 * 1.25; bigText('คลุ้มคลั่ง!', `${B.name} โจมตีแรงขึ้น 40%`); fx('boom', B.x, B.y - 20); G.shake = 6; }
+    if (M.safe && (M.safe.t -= dt) <= 0) { const s = M.safe; M.safe = null; G.vfx = G.vfx.filter(v => !v.mdsafe); G.shake = 8; fx('boom', B.x, B.y); for (const e of G.ents) if (e.hero && !e.dead && !(e.inv > 0) && dist(e, s) > s.r) { const v = Math.round(e.mhp * .45); e.hp -= v; e.flash = .15; num(e.x, e.y - e.h, v, 1, 1); if (e.hp <= 0) heroDie(e); } else if (e.hero && !e.dead) fx('heal', 0, 0, { follow: e }); }
+    const R = WB.rank(), i = R.findIndex(r => r.e === P); M.live = { mh_t: clockS(M.t), mh_o: P.dead ? `ฟื้นใน ${Math.ceil(P.rev)}` : M.safe ? `เข้าวงแสงภายใน ${Math.ceil(M.safe.t)}!` : M.rage ? 'บอสคลุ้มคลั่ง' : `อันดับดาเมจ ${i + 1}/${R.length}` }; R.slice(0, 5).forEach((r, j) => { M.live['mr_n' + j] = r.e === P ? S.name : r.e.name; M.live['mr_v' + j] = fmt(r.v); });
+  },
+  /** half-way phase: a blast over the whole room, only the circle of light is safe */
+  storm() { const Z = G.Z, a = rnd(TAU); let x = Z.boss.x + Math.cos(a) * 200, y = Z.boss.y + Math.sin(a) * 120; if (solidAt(Z, x, y)) { x = Z.start.x; y = Z.start.y; } M.safe = { x, y, r: 74, t: 6 }; safeArt(); fx('md_safe', x, y, { life: 6, floor: 1, mdsafe: 1 }); Z.lights.push({ x, y, r: 150, c: '#ffe080' }); bigText('รีบเข้าวงแสง!', 'บอสรวมพลังระเบิดทั้งห้อง'); for (const e of G.ents) if (e.kind === 'bot' && rnd() < .7) e.inv = 7; },
+  rank() { const B = M.boss, D = B.dmg || {}; return M.men.map(e => ({ e, v: (D[e.id] || 0) + G.ents.reduce((a, m) => m.owner === e ? a + (D[m.id] || 0) : a, 0) })).sort((a, b) => b.v - a.v); },
+  death(e) { e.rev = e === P ? 6 : 9; },
+  end(win) {
+    const R = WB.rank(), tot = R.reduce((a, r) => a + r.v, 0) || 1, i = R.findIndex(r => r.e === P), v = R[i].v, k = M.b, lv = MOBS[k].lv, b = Md().boss, part = v > 0, q = i === 0 ? 1.6 : i < 3 ? 1.25 : i < 6 ? 1 : .75, r = { gold: 0, it: {}, gear: [], cards: [] };
+    if (part) { r.gold = goldU(lv) * 14 * q * (win ? 1 : .25); if (win) { r.it.ore = i < 3 ? 8 : 5; r.it.runechisel = i < 3 ? 2 : 1; if (lv >= 40) r.it.fluxstone = i === 0 ? 3 : i < 3 ? 2 : 1; { const sk = stoneK(pick(IRKK), clamp(1 + Math.floor(lv / 40) + (i === 0 ? 1 : 0), 1, 5)); r.it[sk] = i < 3 ? 2 : 1; } if (lv > 30) r.it.crystal = i < 3 ? 2 : 1; r.gear.push(mkItem(lv, i === 0 ? 3 : i < 3 ? 2 : 1)); r.it[lv < S.lv - 20 ? 'chest' : i === 0 ? 'chest3' : i < 3 ? 'chest2' : 'chest'] = 1; if (S.lv >= 20 && lv >= S.lv - 25) { r.it.lgcore = i < 3 ? 2 : 1; if (rnd() < (i === 0 ? .12 : i < 3 ? .09 : .06)) r.gear.push(mkLegend(Math.min(lv, S.lv + 5))); } if (rnd() < (i === 0 ? .03 : i < 3 ? .02 : .01)) r.cards.push(k); b.win[k] = (b.win[k] || 0) + 1; } else r.it.ore = 1; } b.fb[k] = (S.book[k] || 0) + (win && part && !M.boss.dead ? 1 : 0);
+    endMode(win ? 'ปราบเวิลด์บอสสำเร็จ' : 'บอสหนีไปได้', win, R.map((x, j) => ({ me: x.e === P, a: j + 1, n: x.e === P ? S.name : x.e.name, h: heroKey(x.e), s: jobName(x.e), v: fmt(x.v), p: x.v / tot, tag: j === 0 && win ? 'MVP' : '' })), grant(r), part ? '' : 'ไม่ได้สร้างดาเมจให้บอส จึงไม่ได้รับรางวัล');
+    if (win && part) UI.sys(`★ ห้องเวิลด์บอส: ${M.boss.name} ถูกปราบ MVP คือ ${R[0].e === P ? S.name : R[0].e.name}`);
+  },
+  hud() { return hudBase(M.ph === 'end' ? '' : `<ol class="mr">${[0, 1, 2, 3, 4].map(i => `<li><i id="mr_n${i}"></i><b id="mr_v${i}"></b></li>`).join('')}</ol>`); },
+  auto(dt) { if (M.safe) { if (dist(P, M.safe) > M.safe.r * .5) goTo(P, M.safe, 24, dt); else if (P.tgt?.hp > 0 && !P.tgt.dead) fight(P, P.tgt, dt, S.auto.sk); if (dist(P, M.safe) > M.safe.r * .8) P.path = null; return true; } const B = M.boss; if (B.dead) return false; const a = foesLeft().find(m => m.tgt === P && m !== B && dist(m, P) < 90); if (!P.tgt || P.tgt.dead || !a && P.tgt !== B) P.tgt = a || B; P.tt = G.t + 60; return false; },
+};
+/** the circle of light on the floor, drawn once: 4 frames of a flat pulsing ring */
+function safeArt() {
+  if (META.vfx.md_safe) return; const w = 152, h = 78, c = mkCanvas(w * 4, h), g = c.getContext('2d'); for (let f = 0; f < 4; f++) for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) { const d = Math.hypot((x - w / 2 + 1) / (w / 2 - 1), (y - h / 2 + 1) / (h / 2 - 1)), a = Math.atan2((y - h / 2) * 2, x - w / 2), v = d > 1 ? 0 : d > .95 ? '#fff6c0' : d > .9 ? '#ffc840' : Math.abs(d - .72 + f * .05) < .025 ? '#ffe890' : d > .5 && d < .56 && Math.floor((a + f * .1) * 5) % 2 ? '#ffd860' : (x + y) % 4 ? 0 : '#ffe8904d'; if (v) { g.fillStyle = v; g.fillRect(f * w + x, y, 2, 2); } }
+  c.ok = 1; IMGS.v_md_safe = c; META.vfx.md_safe = { w, h, n: 4, cols: 4, fps: 6, loop: true, ax: w / 2, ay: h / 2 };
+}
+let WB_HP = 9;
+/** counts 3-2-1 with everybody frozen; true while it holds */
+function hold(dt) { if (M.ph !== 'count') return false; const a = Math.ceil(M.cd); M.cd -= dt; const b = Math.ceil(M.cd); for (const e of G.ents) if (e.hero) { e.cmd = e.path = null; e.kx = e.ky = 0; e.inv = Math.max(e.inv || 0, .2); if (e.anim === 'walk') setAnim(e, 'idle'); e.lock = Math.max(e.lock, .12); } if (b !== a && b > 0 && b < 4) { bigText(b); Snd.play('click'); } M.live = { mh_t: b > 0 ? b : '', mh_o: 'เตรียมตัว' }; if (M.cd <= 0) { M.ph = 'fight'; bigText('ลุย!'); for (const e of G.ents) { e.lock = 0; if (e.hero) e.inv = .3; } return false; } return true; }
+// ---------------------------------------------------------------- 2. arena
+/** waiting room shared by the matchmaker and the raid */
+let Q = null;
+function lobby(k, o) { Q = { k, t: 0, i: 0, ...o }; UI.open('mq'); const step = () => { const q = Q; if (!q || UI.win !== 'mq') { Q = null; clearInterval(q?.h); return; } q.t += .25; if (q.k === 'boss') { q.i = Math.min(q.L.length, Math.floor(q.t * 7)); if (q.i >= q.L.length && !q.go) q.go = q.t + 1.2; } else if (!q.L && q.t >= q.wait) { q.L = q.find(); q.go = q.t + 2.2; Snd.play('quest'); } if (q.go && q.t >= q.go) { clearInterval(q.h); Q = null; UI.close(); q.done(q); return; } UI.open('mq', true); }; Q.h = setInterval(step, 250); }
+const foeOf = r => ({ name: r.n, cls: r.c, g: r.g, job: r.j, guild: r.gu, r: r.r, lv: r.lv, riv: Md().pvp.riv.findIndex(x => x.n === r.n) });
+/** arena level: everyone is brought near the player's level, the rating decides how strong the opponent is */
+const arenaLv = r => clamp(S.lv + Math.round((r - 1100) / 150), 1, MAXLV);
+function pvpQueue(k) {
+  if (modeBusy()) return; const near = n => shuffle([...Md().pvp.riv].sort((a, b) => Math.abs(a.r - Md().pvp.r) - Math.abs(b.r - Md().pvp.r)).slice(0, n + 10)).slice(0, n).map(foeOf);
+  lobby('pvp', { m: k, n: PVP[k].n, wait: rnd(2.2, 4.5), find: () => near({ '1v1': 1, '3v3': 5, ffa: 7 }[k]), done: q => pvpEnter(k, q.L) });
+}
+const pvpRival = i => { const r = Md().pvp.riv[i]; if (!r || modeBusy()) return; const L = [foeOf(r)]; lobby('pvp', { m: '1v1', n: 'ท้าประลอง', wait: .5, find: () => L, done: () => pvpEnter('1v1', L) }); };
+function challengeBot(b) { if (modeBusy()) return; if (S.lv < 5) return UI.toast('ดวลได้เมื่อถึง Lv.5'); const L = [{ name: b.name, cls: b.cls, g: b.g, job: b.job, guild: b.guild, lv: b.lv, r: 0, exact: 1 }]; pvpEnter('1v1', L, 1); }
+function pvpEnter(k, L, duel) { if (modeBusy()) return; M = { k: 'pvp', m: k, duel, n: duel ? 'ดวลกระชับมิตร' : PVP[k].n, L, ph: 'count', cd: 3.9, t: PVP[k].t, sc: [0, 0], rd: 1, out: [], again: duel ? '' : 'arena', buff: PV.buff }; enterRoom({ key: 'pvp', n: duel ? 'ลานดวล' : 'ลานประลองอรุณา', lv: PVP[k].n, lvl: [S.lv, S.lv], theme: pick(['castle', 'ruins', 'bamboo', 'desert', 'snow', 'sky'].filter(t => THEMES[t])), lay: 'arena', solo: 1, noDrop: 1, noPot: 1, ...(k === '1v1' ? { w: 26, h: 21 } : {}) }, PV); }
+const PV = {
+  buff(e) { addBuff(e, { id: 'md_arena', t: 9999, b: { hpp: 300 } }); },
+  enter(Z) { M.men = [P]; M.L.forEach((o, i) => { const mate = M.m === '3v3' && i < 2, b = mkBot(0, 0, o.exact ? o.lv : arenaLv(o.r), { name: o.name, cls: o.cls, g: o.g, job: o.job, guild: o.guild, team: mate ? 1 : M.m === 'ffa' ? 3 + i : 3 }); b.o = o; G.ents.push(b); M.men.push(b); }); preload(M.men.map(heroKey)); PV.place(Z); },
+  place(Z) { const A = M.men.filter(e => e.team === 1), F = M.men.filter(e => e.team !== 1), c = Z.boss; if (M.m === 'ffa') M.men.forEach((e, i) => { const a = i / M.men.length * TAU + Math.PI; let k = 1; do { e.x = c.x + Math.cos(a) * 250 * k; e.y = c.y + Math.sin(a) * 180 * k; k -= .1; } while (solidAt(Z, e.x, e.y) && k > .2); }); else for (const [L, s] of [[A, Z.start], [F, Z.exitSpot]]) L.forEach((e, i) => { e.x = s.x; e.y = s.y + [0, 40, -40][i % 3]; if (solidAt(Z, e.x, e.y)) e.y = s.y; }); for (const e of M.men) { e.st = {}; e.cds = {}; e.acd = 0; rise(e, 1); e.tgt = e.path = null; face(e, c); } G.shots = []; G.pools = []; G.tele = []; G.ents = G.ents.filter(e => e.kind !== 'minion'); },
+  death(e) { M.out.unshift(e); },
+  step(dt) {
+    if (hold(dt)) { PV.text(); return; } M.t -= dt; if (M.ph === 'rest') { M.rest -= dt; PV.text(); if (M.rest <= 0) { M.rd++; M.ph = 'count'; M.cd = 3.4; M.t = PVP[M.m].t; M.out = []; PV.place(G.Z); } return; }
+    const a = M.men.filter(e => !e.dead), T = new Set(a.map(e => e.team)); PV.text(); if (M.m === 'ffa' && P.dead && M.t > 8) M.t = Math.min(M.t, 8);
+    if (T.size > 1 && M.t > 0) return; const hp = t => M.men.filter(e => e.team === t).reduce((s, e) => s + Math.max(0, e.dead ? 0 : e.hp / e.mhp), 0);
+    if (M.m === 'ffa') { const O = [...a.sort((x, y) => y.hp / y.mhp - x.hp / x.mhp), ...M.out]; return PV.end(O.indexOf(P) < 4, O); } const win = hp(1) > hp(3); M.sc[win ? 0 : 1]++; const need = PVP[M.m].best; if (M.sc[0] >= need || M.sc[1] >= need) return PV.end(win); M.ph = 'rest'; M.rest = 2.4; bigText(win ? 'ชนะยกนี้' : 'แพ้ยกนี้', `${M.sc[0]} : ${M.sc[1]}`);
+  },
+  text() { const k = M.m; if (M.ph !== 'count') M.live = { mh_t: clockS(M.t) }; M.live.mh_o = k === 'ffa' ? `เหลือ ${M.men.filter(e => !e.dead).length} คน` : k === '3v3' ? `${M.men.filter(e => e.team === 1 && !e.dead).length} ต่อ ${M.men.filter(e => e.team === 3 && !e.dead).length}` : `ยก ${M.rd} · ${M.sc[0]} : ${M.sc[1]}`; },
+  end(win, O) {
+    BG.learn(!!win);
+    const p = Md().pvp, F = M.men.filter(e => e.team !== 1), avg = F.reduce((a, e) => a + (e.o.r || 0), 0) / F.length, rows = (O || M.men).map((e, i) => ({ me: e === P, a: O ? i + 1 : e.team === 1 ? 'เรา' : 'คู่แข่ง', n: e === P ? S.name : e.name, h: heroKey(e), s: `${jobName(e)}${M.duel ? '' : ' · ' + (e === P ? p.r : e.o.r)}`, v: `HP ${Math.round(e.dead ? 0 : clamp(e.hp / e.mhp, 0, 1) * 100)}%` }));
+    if (M.duel) { const loser = win ? F[0] : null; return endMode(win ? 'ชนะการดวล' : 'แพ้การดวล', win, rows, [], `ดวลกระชับมิตร ไม่มีผลต่อคะแนน${loser ? ` ${loser.name} ยอมรับฝีมือคุณ` : ''}`); }
+    const o = p.r, s = O ? 1 - O.indexOf(P) / 7 : win ? 1 : 0, d = Math.round(32 * (s - elo(o, avg))) || (win ? 1 : -1); p.r = Math.max(400, o + d); p.top = Math.max(p.top || 0, p.r); p[win ? 'w' : 'l']++; p.sg = (p.sg || 0) + 1; for (const e of F) { const r = p.riv[e.o.riv]; if (!r) continue; r.r = Math.max(400, r.r - Math.round(d / F.length)); r[win ? 'l' : 'w']++; }
+    const n = p.day || 0, full = win && n < 10; if (win) p.day = n + 1; p.log.unshift({ w: win ? 1 : 0, d, m: M.m, n: F[0].name, i: M.m === '1v1' ? F[0].o.riv : -1 }); p.log.length = Math.min(p.log.length, 8);
+    const loot = grant({ gold: goldU(S.lv) * (win ? 1.5 : .5), xp: xpU(S.lv) * (win ? 1.2 : .5), jx: xpU(S.lv) * (win ? 1.2 : .5), it: { pvp_coin: win ? full ? 10 + (O ? Math.max(0, 6 - 2 * O.indexOf(P)) : 0) : 3 : 2 } }), a = tierOf(o), b = tierOf(p.r);
+    endMode(O ? `ได้อันดับ ${O.indexOf(P) + 1}` : win ? 'ชนะ!' : 'พ่ายแพ้', win, rows, loot, `คะแนน ${o} → ${p.r} (${d > 0 ? '+' : ''}${d})${b > a ? ` เลื่อนสู่ระดับ${TIERS[b][1]}!` : b < a ? ` ตกลงระดับ${TIERS[b][1]}` : ''}`);
+  },
+  auto() { return false; },
+};
+// ---------------------------------------------------------------- 3 + 4. infinite dungeon and endless tower share one floor engine
+function infStart() { if (modeBusy()) return; Md().inf.runs++; M = { k: 'inf', n: 'ดันเจียนไร้สิ้นสุด', f: 0, bl: {}, lives: 2, gold0: S.gold, k0: S.kills, buff: blessBuff, again: 'dungeon' }; floorNext(); }
+function towStart(f) { const t = Md().tow; if (S.lv < 10) return UI.toast('เข้าหอคอยได้เมื่อถึง Lv.10', '#ff9aa8'); if (modeBusy() || f > 1 && f > towCheck() + 1) return; M = { k: 'tow', n: 'หอคอยเอนด์เลส', f: f - 1, bl: {}, lives: 2, gold0: S.gold, k0: S.kills, loot: [], again: 'dungeon' }; floorNext(); }
+const towCheck = () => Math.floor(Math.min(Md().tow.best, TOWER_MAX - 1) / 10) * 10, towLv = f => Math.min(MAXLV, Math.round(4 + f * .95)), towBoss = f => { const L = Object.keys(MOBS).filter(k => MOBS[k].boss).sort((a, b) => MOBS[a].lv - MOBS[b].lv); return L[(f / 5 - 1) % L.length]; };
+function blessBuff(e) { if (e !== P) return; const b = {}; for (const k in M.bl) for (const x in BLESS[k].b || {}) b[x] = (b[x] || 0) + BLESS[k].b[x] * M.bl[k]; if (Object.keys(b).length) addBuff(P, { id: 'md_bless', t: 99999, b }); }
+/** everything about the next floor is rolled here */
+function floorNext() {
+  const f = ++M.f, tow = M.k === 'tow', boss = f % 5 === 0; M.lv = tow ? towLv(f) : Math.max(1, S.lv - 3 + Math.round((f - 1) * .8)); M.obj = boss ? 'boss' : tow ? 'kill' : pick(['kill', 'kill', 'exit', 'elite', 'wave', 'treasure']); M.mods = floorRules(f, tow, boss); if (M.obj === 'treasure') M.mods = M.mods.filter(m => m !== 'rich');
+  M.ph = 'run'; M.done = 0; M.t = M.T = 360; M.cnt = 0; M.need = 1; M.picks = null; M.rv = 0;
+  enterRoom({ key: 'run', n: tow ? `หอคอยเอนด์เลส ชั้น ${f}` : `ดันเจียนไร้สิ้นสุด ชั้น ${f}`, lv: `${OBJ[M.obj]} · Lv.${M.lv}`, lvl: [M.lv, M.lv], theme: tow ? wildThemes()[Math.floor((f - 1) / 10) * 5 % wildThemes().length] : pick(wildThemes()), plain: tow ? 1 : 0, lay: tow ? 'tower' : boss || M.obj === 'wave' ? 'arena' : pick(['maze', 'rooms', 'cave']), noPot: M.mods.includes('dry'), ...(M.mods.includes('dark') ? { dark: .82 } : {}) }, FL);
+}
+const FL = {
+  enter(Z) {
+    const f = M.f, tow = M.k === 'tow', has = m => M.mods.includes(m), L = mobsNear(M.lv, 3), base = { lv: M.lv, hp: (has('giant') ? 1.4 : 1) * (has('swarm') ? .65 : 1) * towUp(M), atk: (has('fire') ? 1.15 : 1) * Math.sqrt(towUp(M)) }; M.kinds = L; M.base = base; M.chests = []; M.exit = null; M.wv = 0; M.wt = 1;
+    M.add = (k, o) => { const m = put(k, { ...base, ...o }); if (has('fire')) m.el = 'fire'; if (has('swift')) m.spd *= 1.3; if (has('giant')) { m.xp *= 1.4; m.jx = (m.jx || m.jxp || 0) * 1.4; } if (has('rich')) m.g = (m.g || m.lv * 3) * 1.4; return m; };
+    if (M.obj === 'boss') { const k = tow ? towBoss(f) : pick(WB_LIST.filter(b => Math.abs(MOBS[b].lv - M.lv) < 25).concat('b_demon').slice(0, 6)); M.b = M.add(k, { lv: M.lv, hp: (tow ? .8 : .6) * towUp(M), at: Z.boss, boss: 1 }); for (let i = 0; i < 3; i++) M.add(L[i % 3], { add: 1 }); }
+    else if (M.obj === 'wave') M.need = 3; else { const n = tow ? Math.min(20, 9 + Math.floor(f / 8)) : Math.round((M.obj === 'exit' ? 20 : 26) * (has('swarm') ? 1.45 : 1)); for (let i = 0; i < n; i++) M.add(L[i % 3]); if (M.obj === 'kill') M.need = tow ? n : Math.round(n * .7); if (M.obj === 'elite') { M.need = 3; for (let i = 0; i < 3; i++) { const m = M.add(L[i], { hp: base.hp * 5, atk: base.atk * 1.3, name: 'หัวหน้า' + MOBS[L[i]].n }); m.elite = 1; m.xp *= 4; m.jx = (m.jx || m.jxp || 0) * 4; } } }
+    if (!tow) { const n = M.obj === 'treasure' ? 5 : has('rich') ? 5 : 2, C = shuffle(Z.chests?.length ? Z.chests : Z.spots).slice(0, n); if (M.obj === 'treasure') { while (C.length < 5) C.push(pick(Z.spots)); M.need = 5; } for (const c of C) M.chests.push(FL.chest(Z, c)); }
+    if (M.obj === 'exit') FL.gate(); blessBuff(P); P.hp = Math.max(P.hp, P.mhp * .5); if (tow) fx('levelup', 0, 0, { follow: P });
+  },
+  chest(Z, c) { const m = META.props.chest, o = { x: c.x, y: c.y }; if (m) Z.props.push(o.p = { n: 'chest', x: c.x, y: c.y + 6, m, big: false }); Z.lights.push({ x: c.x, y: c.y, r: 50, c: '#ffd860' }); return o; },
+  open(c) { c.got = 1; const Z = G.Z, i = Z.props.indexOf(c.p); if (i >= 0) Z.props.splice(i, 1); fx('loot', c.x, c.y); Snd.play('chest'); const m = { x: c.x, y: c.y }, lv = Math.min(M.lv, S.lv + 3); drop(m, 'gold', Math.round(goldU(lv) * rnd(.35, .7))); if (rnd() < .4) drop(m, 'ore', ri(1, 2)); if (rnd() < .3) drop(m, 'gear', mkItem(Math.min(MAXLV, lv), rnd() < .3 ? 2 : 1)); if (rnd() < .4) drop(m, shopPot('hp'), 1); if (M.obj === 'treasure') M.cnt++; },
+  gate() { if (M.exit) return; const s = G.Z.exitSpot || G.Z.boss; M.exit = { x: s.x, y: s.y, to: null, dir: 'N' }; G.Z.portals.push(M.exit); { const n = gateArt(G.Z.D.theme); G.vfx.push({ n, x: s.x, y: s.y, t: 0, m: META.vfx[n], sc: 1, perm: 1 }); } G.Z.lights.push({ x: s.x, y: s.y - 30, r: 90, c: gateHex() }); },
+  finish() { if (M.done) return; M.done = 1; FL.gate(); UI.toast('สำเร็จ! ประตูสู่ชั้นถัดไปเปิดแล้ว', '#8aff9a'); Snd.play('quest'); },
+  kill(m) { if (M.done || M.ph !== 'run') return; if (M.obj === 'kill' && !m.add || M.obj === 'elite' && m.elite || M.obj === 'boss' && m === M.b) M.cnt++; },
+  death(e) { runDeath(e, () => { M.fall = 1; FL.over('หมดแรงกลางทาง'); }); },
+  step(dt) {
+    runRevive(dt); if (M.ph === 'pick') { M.pt -= dt; M.live = { mh_t: clockS(M.pt), mh_o: 'เลือกพร' }; if (M.pt <= 0 || S.auto.on && M.pt < 24) FL.take(pick(M.picks)); return; }
+    M.t -= dt; if (M.t <= 0) return FL.over('หมดเวลา'); if (M.mods.includes('calm') && !P.dead && (M.hl = (M.hl || 0) - dt) < 0) { M.hl = 1; P.hp = Math.min(P.mhp, P.hp + P.mhp * .01); }
+    if (M.obj === 'wave' && !M.done && !P.dead && !foesLeft().length && (M.wt -= dt) < 0) { if (M.wv >= 3) M.cnt = 3; else { M.cnt = M.wv++; M.wt = 1.5; bigText('คลื่นที่ ' + M.wv); const n = 3 + M.wv; for (let i = 0; i < n; i++) M.add(M.kinds[i % 3], { near: 420, hunt: 1, hp: M.base.hp * .85 }); } }
+    for (const c of M.chests) if (!c.got && !P.dead && dist(P, c) < 26) FL.open(c); if (M.obj !== 'exit' && !M.done && M.cnt >= M.need) FL.finish();
+    M.live = { mh_t: clockS(M.t), mh_o: P.dead ? `ฟื้นใน ${Math.ceil(M.rv)}` : M.done ? 'ไปที่ประตู' : M.obj === 'exit' ? OBJ.exit : `${OBJ[M.obj]} ${Math.min(M.cnt, M.need)}/${M.need}`, mh_l: M.lives }; if (M.exit && !P.dead && dist(P, M.exit) < 26) FL.clear();
+  },
+  clear() {
+    const f = M.f, m = Md(); Snd.play('portal'); if (M.k === 'tow') { const t = m.tow; t.best = Math.max(t.best, f); if (f > t.wf) { t.wf = f; M.loot.push(...grant(towReward(f))); UI.toast(`ผ่านชั้น ${f} รับรางวัลประจำสัปดาห์`, 'gold'); } if (f >= TOWER_MAX) return FL.over('พิชิตยอดหอคอย', 1); if (f % 10 === 0) UI.sys(`★ บันทึกจุดพักหอคอยที่ชั้น ${f}`); P.hp = Math.max(P.hp, P.mhp * .7); return FL.pick(); }
+    m.inf.best = Math.max(m.inf.best, f); const lv = Math.min(M.lv, S.lv + 5); grant({ gold: goldU(lv) * .7, xp: xpU(lv) * .5, jx: xpU(lv) * .5, it: f % 5 === 0 ? { chest2: 1, ore: 3 } : {} }); FL.pick();
+  },
+  pick() { M.ph = 'pick'; M.pt = 30; M.picks = boonPick(); for (const e of foesLeft()) e.gone = 1; P.tgt = null; UI.open('mbless'); },
+  take(k) { if (!M || M.ph !== 'pick' || !M.picks.includes(k)) return; if (BLESS[k].one) { M.lives++; P.hp = P.mhp; P.mp = P.mmp; } else M.bl[k] = (M.bl[k] || 0) + 1; Snd.play('buff'); floorNext(); },
+  over(why, good) { const tow = M.k === 'tow', d = M.ph === 'pick' || good ? M.f : M.f - 1; endMode(why || 'จบการสำรวจ', !!good || d > 0, null, tow ? M.loot.slice(-12) : [], `ผ่าน ${d} ชั้น · ปราบ ${S.kills - M.k0} ตัว · ทองที่ได้ ${fmt(Math.max(0, S.gold - M.gold0))} · สถิติสูงสุด ชั้น ${tow ? Md().tow.best : Md().inf.best}<br>ของที่เก็บระหว่างทางอยู่ในกระเป๋าแล้ว`); },
+  hud() { if (M.ph === 'end') return hudBase(); return `<div class="mh"><b>ชั้น ${M.f}</b><span class="tm" id="mh_t"></span><span id="mh_o"></span><span>ฟื้นได้ <i id="mh_l">${M.lives}</i></span>${M.ph === 'pick' ? '<button data-a="open:mbless">เลือกพร</button>' : ''}<button data-a="md:leave">ออก</button></div>${M.mods.length ? `<div class="mm">${M.mods.map(m => `<span title="${MODS[m].d}">${MODS[m].n}</span>`).join('')}</div>` : ''}`; },
+  auto(dt) {
+    if (M.ph !== 'run') return true; const hit = G.ents.some(m => m.kind === 'mob' && !m.dead && m.tgt === P && dist(m, P) < 150), loot = S.auto.loot && !petPick() && G.drops.some(d => d.t > .5 && d.t < 20 && dist(d, P) < 200); if (hit) { if (P.tgt && P.tgt.tgt !== P && dist(P.tgt, P) > 150) P.tgt = null; return false; }
+    const c = M.chests.filter(c => !c.got).sort((a, b) => dist(a, P) - dist(b, P))[0]; if (loot) { P.tgt = null; return false; } if (c && (M.obj === 'treasure' || dist(c, P) < 330)) { P.tgt = null; FL.walk(c, 20, dt); return true; } if (M.exit && (M.done || M.obj === 'exit')) { P.tgt = null; FL.walk(M.exit, 14, dt); return true; }
+    if (M.obj === 'elite') { const e = foesLeft().filter(m => m.elite).sort((a, b) => dist(a, P) - dist(b, P))[0]; if (e && P.tgt !== e) { P.tgt = e; P.stuck = 0; P.tt = G.t + 120; } } if (M.obj === 'boss' && M.b && !M.b.dead && !P.tgt) { P.tgt = M.b; P.tt = G.t + 200; } return false;
+  },
+  /** walks to a point; if no path is found for a while the goal comes to the player, so a run can never get stuck */
+  walk(o, near, dt) { const g = M.go === o ? M : Object.assign(M, { go: o, gt: 0, gd: 1e9, stk: 0 }); const d = dist(P, o); if (d < g.gd - 12) { g.gd = d; g.gt = 0; } g.gt += dt; if (P.stuck > 5 || g.gt > 14) { P.stuck = 0; g.gt = 0; g.gd = 1e9; P.x = o.x; P.y = o.y; return; } goTo(P, o, near, dt); },
+};
+function towReward(f) { const lv = Math.min(MAXLV, towLv(f)), r = { gold: goldU(lv) * (f % 5 ? 1 : 3), xp: xpU(lv) * .5, jx: xpU(lv) * .5, it: {} }; if (f % 5 === 0) { r.it.ore = 3; r.it.chest2 = 1; } if (f % 10 === 0) { r.it.key_boss = 1; r.it.crystal = 1; } if (f % 20 === 0) r.it.chest3 = 1; return r; }
+// ---------------------------------------------------------------- 5. item dungeons
+const itemLeft = k => IDAILY - (Md().item.n[k] || 0);
+function itemPay(k) { const m = Md().item; if (itemLeft(k) > 0) m.n[k] = (m.n[k] || 0) + 1; else if (S.it.ticket > 0) S.it.ticket--; else { UI.toast('สิทธิ์วันนี้หมดแล้ว', '#ff9aa8'); return false; } return true; }
+function itemReward(k, t, rk) {
+  const lv = ILV[t] + 6, q = { S: 1, A: .7, B: .4, C: .12 }[rk], r = { it: {}, gear: [], cards: [] }, pot = 1 + (lv >= 20) + (lv >= 45) + (lv >= 70); if (k === 'gold') r.gold = goldU(lv) * 12 * q; else r.gold = goldU(lv) * q;
+  if (k === 'ore') { r.it.ore = Math.round((8 + t * 3) * q); if (t && rk !== 'C') r.it.crystal = rk === 'S' ? 2 : 1; } if (k === 'gear') { const n = { S: 3, A: 2, B: 1, C: 0 }[rk]; for (let i = 0; i < n; i++) r.gear.push(mkItem(lv, i ? 1 : 2)); if (!n) r.it.ore = 1; }
+  if (k === 'card') { if (rnd() < .06 * q) r.cards.push(pick(mobsNear(lv, 6))); else r.it.ore = Math.ceil(4 * q); } if (k === 'exp') { r.xp = xpU(Math.min(S.lv, lv + 8)) * 10 * q; r.jx = r.xp; } if (k === 'mat') { r.it['hp' + pot] = Math.round(16 * q); r.it['mp' + pot] = Math.round(10 * q); if (t > 1 && rk === 'S') r.it.elixir = 1; for (const m of mobsNear(lv, 3)) { const d = MOBS[m].drop; if (d && !GOODS[d]?.d && !['gold', 'gear', 'card'].includes(d)) r.it[d] = (r.it[d] || 0) + Math.ceil(8 * q); } } return r;
+}
+function itemStart(k, t) { if (modeBusy() || S.lv < ILV[t] || !itemPay(k)) return; M = { k: 'item', d: k, tr: t, n: IDUN[k].n, ph: 'count', cd: 2.9, t: 180, cnt: 0, lives: 1, again: 'dungeon' }; enterRoom({ key: 'item', n: IDUN[k].n, lv: `ขั้น ${t + 1} · Lv.${ILV[t]}`, lvl: [ILV[t], ILV[t]], theme: IDUN[k].theme, lay: 'arena', w: 36, h: 28, noDrop: 1 }, IT); }
+function itemSweep(k, t) { if (modeBusy() || Md().item.rank[k + t] !== 'S' || S.lv < ILV[t] || !itemPay(k)) return; const L = grant(itemReward(k, t, 'S')); UI.sweep = { k, L }; UI.toast('กวาดล้างสำเร็จ', 'gold'); Snd.play('coin'); UI.open('dungeon', true); }
+const itemRank = n => n >= ISCORE.S ? 'S' : n >= ISCORE.A ? 'A' : n >= ISCORE.B ? 'B' : 'C';
+const IT = {
+  enter() { M.kinds = mobsNear(ILV[M.tr] + 3, 3); for (let i = 0; i < 9; i++) IT.add(); },
+  add() { const m = put(pick(M.kinds), { lv: ILV[M.tr] + 3, hp: .9, atk: .9, near: 420, hunt: M.cnt > 0 }); m.xp *= .4; m.jx = (m.jx || m.jxp || 0) * .4; },
+  kill() { M.cnt++; if (M.cnt === ISCORE.S) M.t = Math.min(M.t, 1.5); }, death(e) { runDeath(e, () => { M.t = Math.min(M.t, 1); }); },
+  step(dt) { if (hold(dt)) return; runRevive(dt); M.t -= dt; if ((M.sp = (M.sp || 0) - dt) < 0 && !P.dead) { M.sp = .9; if (foesLeft().length < 9 && M.cnt < ISCORE.S) IT.add(); } const r = itemRank(M.cnt), nx = { C: 'B', B: 'A', A: 'S' }[r]; M.live = { mh_t: clockS(M.t), mh_o: P.dead ? `ฟื้นใน ${Math.ceil(M.rv)}` : `ปราบ ${M.cnt} · แรงก์ ${r}${nx ? ` (${nx} ที่ ${ISCORE[nx]})` : ''}` }; if (M.t <= 0) IT.end(); },
+  end() { const m = Md().item, id = M.d + M.tr, r = itemRank(M.cnt), o = 'CBAS'; if (o.indexOf(r) > o.indexOf(m.rank[id] || 'C') || !m.rank[id]) m.rank[id] = r; endMode(`แรงก์ ${r}`, r !== 'C', null, grant(itemReward(M.d, M.tr, r)), `ปราบได้ ${M.cnt} ตัว${r === 'S' ? '<br>ได้แรงก์ S แล้ว ครั้งต่อไปกดกวาดล้างเพื่อรับรางวัลทันทีได้' : ''}`); },
+  auto() { return false; },
+};
+// ---------------------------------------------------------------- engine hooks
+function modeAuto(dt) { if (!M || M.moving || M.leaving || M.ph === 'end' || M.ph === 'count') return !!M; return ({ boss: WB, pvp: PV, inf: FL, tow: FL, item: IT })[M.k].auto(dt); }
+/** the leave button: a second tap is asked while something would be lost */
+function modeLeave() {
+  if (!M) { if (G.Z.D.mode) enterZone('town'); return; } if (M.ph === 'end') return leaveMode(); if (!(M.ask > performance.now())) { M.ask = performance.now() + 4000; return UI.toast({ pvp: M.duel ? 'แตะออกอีกครั้งเพื่อยอมแพ้' : 'แตะออกอีกครั้งเพื่อยอมแพ้ (เสียคะแนน)', boss: 'แตะออกอีกครั้ง จะไม่ได้รับรางวัลห้องนี้', item: 'แตะออกอีกครั้งเพื่อจบและรับรางวัลตามแรงก์ตอนนี้' }[M.k] || 'แตะออกอีกครั้งเพื่อจบการสำรวจ ของที่เก็บแล้วไม่หาย', '#ffd9a0'); }
+  if (M.k === 'pvp') PV.end(false, M.m === 'ffa' ? [...M.men.filter(e => e !== P), P] : null); else if (M.k === 'item') IT.end(); else if (M.k === 'boss') leaveMode(); else FL.over('จบการสำรวจ');
+}

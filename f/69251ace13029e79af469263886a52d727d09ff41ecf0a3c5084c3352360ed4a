@@ -1,0 +1,791 @@
+// Map generation (one layout function per map shape), pathfinding, ground rendering (dual-grid autotile). Zone and theme tables live in maps.js.
+const T = 32, LIQ = 30;
+/** terrain ids in draw priority (higher drawn over lower); ids below LIQ are liquids */
+const TER = `water bog sludge deepsea icewater glowwater choco skyvoid blood abysslava lava duskwater glasswater oilsea starvoid riftsea jadewater aurorasea skysea inkwater rosewater milkwater mirrorwater stormwater brine tar acid riftsky starmilk void wetsand shellsand sand beachgrass coralsand seabed reef sunktile sandstone packsand crackedearth dune pyramidtile redrock redsand scrub soil dirt basalt scorched ash orchard gravel bamboo maple jungledirt jungle fern drymud mud swampgrass grass forest loam mycelium sporemoss caverock cavegravel minefloor snowpath packice snow snowcobble icefloor frostrock frosttile ruinstone ruingrass mosaic quay cobble sewerbrick slimebrick sewerstone marble castlewood carpet brass darkiron cogfloor cookie toyblocks frosting cloud skygrass skymarble obsidian hellsoil bonetile duskpath duskgrass duskheath duskcobble glassroad glasssand glassflat starsoil starmoss starpath moonstone moonash moontile rustplate rustgrate rustroad voidrock voidcrust voidtile lantleaf lantmoss lantpath aurice aursnow aurpath godmeadow godmarble godtile stone cryptmoss crypttile planks inkpaper inkwash inkpath rosegrass rosepetal rosepath kingroad suntile sunlawn dawngrass dawnfield silkgrass silkfloor reedgrass mirflat stormgrass stormrock obsidian embersand saltpan pinksand bonedust rustgrass glowmoss purpleloam azurestone cloudgrass starfloor goldveil`.split(' ');
+const TIDS = Object.fromEntries(TER.map((n, i) => [n, i])), tid = n => TIDS[n] ?? TIDS.dirt;
+const cell = v => Math.floor(v / T), mid = c => c * T + T / 2;
+const DYN_SIZE = { maze: [58, 50], rooms: [66, 54], arena: [30, 24], cave: [62, 52], tower: [28, 24] };
+
+/** props that must stay a closed row when a small plan is blown up, and plants that get company */
+const ROWY = { fence: 'x', palisade: 'x', snow_fence: 'x', bookshelf: 'x', grape_trellis: 'x', ruin_wall: 'xy' }, CLUMP = /tree|flower|pumpkin|berry|^tomb$|grave_cross|maple|lolli|gumdrop|candy_c|coral_|crystal_(big|pink|green)|bone_pile/;
+/**
+ * Drawing kit used by the layout functions: terrain brushes, roads that turn into bridges over liquid, props, exits.
+ * Field layouts are written as a small plan (D.lw x D.lh cells); every brush blows it up to the real D.w x D.h grid, so
+ * coast lines, caves and glades keep full detail while roads and props keep their size. K.real() switches to real cells.
+ */
+function mapKit(id) {
+  const D = ZONES[id], th = D.theme, P = THEMES[th] || THEMES.meadow, ds = DYN_SIZE[D.lay] || [64, 52]; D.w ||= ds[0]; D.h ||= ds[1];
+  const R = RNG(D.seed ?? id.split('').reduce((a, c) => a * 31 + c.charCodeAt(0) | 0, 7)), W = D.w, H = D.h, N = W * H;
+  let lw = D.lw || W, lh = D.lh || H, sx = W / lw, sy = H / lh, one = -1;
+  const Z = { id, D, W, H, ter: new Uint8Array(N), solid: new Uint8Array(N), keep: new Uint8Array(N), props: [], fx: [], lights: [], portals: [], npcs: [], spots: [], chests: [], treasure: [], chunks: new Map() };
+  const wall = new Uint8Array(N), ter = Z.ter, X_ = x => Math.round((x + .5) * sx - .5), Y_ = y => Math.round((y + .5) * sy - .5), lx = x => (x + .5) / sx - .5, ly = y => (y + .5) / sy - .5, RI = (x, y) => y * W + x, RB = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
+  const ix = (x, y) => one >= 0 ? one : clamp(Y_(y), 0, H - 1) * W + clamp(X_(x), 0, W - 1), inb = (x, y) => x > -.5 && y > -.5 && x < lw - .5 && y < lh - .5;
+  const G = Array.from({ length: 400 }, R), noise = (x, y, s, o = 0) => { x = x / s + o; y = y / s + o * 1.7; const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, a = (i % 20 + 20) % 20, a1 = (a + 1) % 20, b = (j % 20 + 20) % 20 * 20, b1 = (b + 20) % 400, U = u * u * (3 - 2 * u), V = v * v * (3 - 2 * v), p = G[b + a], q = G[b1 + a], t = p + (G[b + a1] - p) * U; return t + (q + (G[b1 + a1] - q) * U - t) * V; };
+  const base = tid(P.base), alt = tid(P.alt), liq = tid(P.liq), road = tid(P.road), br = tid(P.br || 'planks');
+  const K = { Z, D, P, R, W: lw, H: lh, ter, wall, ix, inb, noise, base, alt, liq, road, br, cx: lw >> 1, cy: lh >> 1, dungeon: !P.edge.length };
+  K.real = () => { sx = sy = 1; lw = K.W = W; lh = K.H = H; K.cx = W >> 1; K.cy = H >> 1; return K; };
+  Z.liq = liq; K.lx = lx; K.ly = ly;
+  const rr = K.rr = (a, b) => a + R() * (b - a), ri = K.ri = (a, b) => Math.floor(a + R() * (b - a + 1)), pk = K.pk = a => a[Math.floor(R() * a.length)];
+  const set = (i, t, k) => { ter[i] = t; wall[i] = 0; if (k) Z.keep[i] = 1; }, B0 = (a, s) => Math.round(a * s), B1 = (a, s) => Math.round((a + 1) * s) - 1;
+  const area = (x0, y0, x1, y1, f) => { x0 = Math.max(0, B0(Math.round(x0), sx)); y0 = Math.max(0, B0(Math.round(y0), sy)); x1 = Math.min(W - 1, B1(Math.floor(x1), sx)); y1 = Math.min(H - 1, B1(Math.floor(y1), sy)); for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) f(RI(x, y)); };
+  const put = K.put = (x, y, t, k) => { if (one >= 0) return set(one, t, k); x = Math.round(x); y = Math.round(y); if (inb(x, y)) area(x, y, x, y, i => set(i, t, k)); };
+  K.at = (x, y) => inb(x, y) ? ter[ix(x, y)] : liq;
+  /** calls f(x, y, cell) with plan coordinates for every real cell */
+  K.each = f => { for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { one = y * W + x; f(lx(x), ly(y), one); } one = -1; };
+  K.fill = t => { ter.fill(t); return K; };
+  /** blobs of terrain t where the noise is above th */
+  K.patch = (t, lim = .62, s = 7, o = 3, on = base) => K.each((x, y, i) => { if (ter[i] === on && noise(x, y, s, o) > lim) ter[i] = t; });
+  const blob = (cx, cy, rx, ry, jag, f) => { const x0 = Math.max(0, Math.floor((cx - rx - 2) * sx)), x1 = Math.min(W - 1, Math.ceil((cx + rx + 3) * sx)), y0 = Math.max(0, Math.floor((cy - ry - 2) * sy)), y1 = Math.min(H - 1, Math.ceil((cy + ry + 3) * sy)); for (let Y = y0; Y <= y1; Y++) for (let X = x0; X <= x1; X++) { const x = lx(X), y = ly(Y); if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1 + (jag ? (noise(x, y, 2.4, 1) - .5) * jag : 0)) f(RI(X, Y)); } };
+  const disc = K.disc = (cx, cy, rx, ry, t, k, jag = .5) => blob(cx, cy, rx, ry, jag, i => set(i, t, k));
+  K.ring = (cx, cy, rx, ry, w, t, k, jag = .2, a0 = 0, a1 = TAU) => { const f = (sx > 1.3 && w <= 1.6 ? w * .8 : w) / Math.min(rx, ry); K.each((x, y) => { const d = Math.hypot((x - cx) / rx, (y - cy) / ry); if (Math.abs(d - 1) > f + (noise(x, y, 3, 4) - .5) * jag) return; const a = (Math.atan2((y - cy) / ry, (x - cx) / rx) + TAU) % TAU; if (a0 <= a1 ? a >= a0 && a <= a1 : a >= a0 || a <= a1) put(x, y, t, k); }); };
+  const box = K.box = (x0, y0, x1, y1, t, k) => area(x0, y0, x1, y1, i => set(i, t, k));
+  /** a trail through the points; liquid cells become a bridge unless o.over. Roads widen a little on big maps, open ground (o.k = 0) fully */
+  const way = K.way = (pts, w = 1.4, t = road, o = {}) => {
+    const pl = tid('planks'), sc = (sx + sy) / 2, r = sc === 1 ? w : o.k === 0 || w >= 2.6 ? w * sc : w * 1.22, q = sc === 1 ? 0 : .5 * (sc - 1);
+    for (let s = 1; s < pts.length; s++) {
+      const [x0, y0] = pts[s - 1], [x1, y1] = pts[s], L = Math.hypot((x1 - x0) * sx, (y1 - y0) * sy), n = Math.max(1, Math.ceil(L * (r > 2 ? 1 : 1.6))), a = o.wob ? R() * 9 : 0;
+      for (let i = 0; i <= n; i++) {
+        const u = i / n, k = Math.sin(u * Math.PI) * (o.wob || 0), cx = (lerp(x0, x1, u) + Math.sin(u * 7 + a) * k * .5) * sx + q, cy = (lerp(y0, y1, u) + Math.cos(u * 6 + a) * k * .6) * sy + q;
+        for (let y = Math.round(cy - r); y <= cy + r; y++) for (let x = Math.round(cx - r); x <= cx + r; x++) if (RB(x, y) && (o.sq || Math.hypot(x - cx, y - cy) <= r + .3)) { const j = RI(x, y), c = ter[j], b = c < LIQ && !o.over; if (o.soft && c >= LIQ && c !== base) { wall[j] = 0; Z.keep[j] = 1; continue; } set(j, b ? o.br ?? br : c === pl && !o.over ? c : t, o.k ?? 1); }
+      }
+    }
+  };
+  /** blocks a cell: a tree or rock wall outdoors, the pit in dungeons */
+  const blk = i => { if (Z.keep[i]) return; if (K.dungeon) ter[i] = liq; else wall[i] = 1; };
+  K.block = (x, y) => { if (one >= 0) return blk(one); if (inb(x, y)) area(x, y, x, y, blk); };
+  K.blockAll = () => { for (let i = 0; i < N; i++) blk(i); };
+  K.blockDisc = (cx, cy, rx, ry, jag = .5) => blob(cx, cy, rx, ry, jag, blk);
+  K.blockBox = (x0, y0, x1, y1) => area(x0, y0, x1, y1, blk);
+  const fr = t => t >= LIQ;
+  /** places a prop on a real cell (skipped when the art is missing); solid ones block their footprint */
+  const place = K.place = (n, x, y, o = {}) => {
+    const m = META.props[n]; if (!m || !RB(x, y)) return false;
+    const hw = o.hw ?? m.hw ?? 0, up = o.up ?? m.up ?? 0, S = [];
+    if (m.gate) for (let j = y - up; j <= y; j++) for (let k = 0; k <= (m.gw || 0); k++) S.push([x - m.gate - k, j], [x + m.gate + k, j]); else if (m.solid) for (let j = y - up; j <= y; j++) for (let i = x - hw; i <= x + hw; i++) S.push([i, j]);
+    Z.props.push({ n, x: mid(x) + Math.round(o.dx || 0), y: mid(y) + 8 + Math.round(o.dy || 0), m, big: m.h > 50, cx: x, cy: y, o });
+    for (const [i, j] of S) if (RB(i, j)) Z.solid[RI(i, j)] = 1;
+    if (m.gate) for (let j = y - up; j <= y; j++) for (let i = x - m.gate + 1; i < x + m.gate; i++) if (RB(i, j)) Z.keep[RI(i, j)] = 1;
+    if (m.light) for (const [a, b] of m.lights || [[0, -Math.min(40, m.h * .5)]]) Z.lights.push({ x: mid(x) + (o.dx || 0) + a, y: mid(y) + b, r: m.lr || 60, c: m.light, night: o.night });
+    return true;
+  };
+  const prop = K.prop = (n, x, y, o = {}) => {
+    x = Math.round(x); y = Math.round(y); if (!inb(x, y)) return false; if (sx <= 1.2) return place(n, x, y, o);
+    const f = ROWY[n], X = clamp(X_(x), 0, W - 1), Y = clamp(Y_(y), 0, H - 1); if (f) { let q = false; for (let j = f === 'xy' ? B0(y, sy) : Y; j <= (f === 'xy' ? B1(y, sy) : Y); j++) for (let i = B0(x, sx); i <= B1(x, sx); i++) if (!f[1] || ter[RI(clamp(i, 0, W - 1), clamp(j, 0, H - 1))] >= LIQ) q = place(n, i, j, o) || q; return q; }
+    const q = place(n, X, Y, o); if (q && CLUMP.test(n)) for (let k = 0; k < 2; k++) { const i = X + (k ? ri(-1, 1) : 1 + ri(0, 1)), j = Y + (k ? 1 + ri(0, 1) : ri(-1, 0)); if (R() < .62 && RB(i, j) && !Z.keep[RI(i, j)] && !Z.solid[RI(i, j)] && ter[RI(i, j)] >= LIQ) place(n, i, j, { ...o, dx: rr(-8, 8), dy: rr(-6, 6) }); } return q;
+  };
+  /** a landmark: clears liquid and walls under its footprint first, and keeps the scatter away */
+  K.land = (n, x, y, o = {}) => { const m = META.props[n]; if (!m) return false; x = X_(sx > 1 ? x : Math.round(x)); y = Y_(sy > 1 ? y : Math.round(y)); const r = Math.max(m.gate || 0, o.hw ?? m.hw ?? 0) + (o.pad ?? 1), up = (o.up ?? m.up ?? 0) + 1; for (let j = y - up; j <= y + 1; j++) for (let i = x - r; i <= x + r; i++) if (RB(i, j)) { const c = RI(i, j); if (ter[c] < LIQ) { if (o.wet) continue; ter[c] = base; } wall[c] = 0; Z.keep[c] = 1; } Z.mark ||= { x: mid(x), y: mid(y), n }; return place(n, x, y, o); };
+  K.row = (n, pts, o) => { for (const [x, y] of pts) { const i = ix(Math.round(x), Math.round(y)); if (inb(Math.round(x), Math.round(y)) && ter[i] >= LIQ && !Z.solid[i]) prop(Array.isArray(n) ? pk(n) : n, x, y, o); } };
+  K.fx = (n, x, y, r, c, solid) => { x = X_(Math.round(x)); y = Y_(Math.round(y)); if (!RB(x, y)) return; const i = RI(x, y); Z.fx.push({ n, x: mid(x), y: mid(y) + 6 }); if (r) Z.lights.push({ x: mid(x), y: mid(y) - 24, r, c }); if (solid) { if (ter[i] < LIQ) ter[i] = base; Z.solid[i] = 1; Z.keep[i] = 1; } };
+  /** exits: a portal at the map edge in the exit's direction; at = {N: fraction along the edge} */
+  K.exits = (at = {}, r = 3) => { const E = {}; for (const d in D.exits || {}) { const f = at[d] ?? rr(.36, .64), x = d === 'W' ? 3 : d === 'E' ? W - 4 : Math.round(clamp(W * f, 6, W - 7)), y = d === 'N' ? 3 : d === 'S' ? H - 4 : Math.round(clamp(H * f, 6, H - 7)); E[d] = [lx(x), ly(y)]; K.pads.push([x, y, r]); Z.portals.push({ x: mid(x), y: mid(y), to: D.exits[d], dir: d }); } K.E = E; return E; };
+  K.pads = []; K.goals = [];
+  /** boss arena: a paved clearing with four markers */
+  K.boss = (x, y, rx = 7, ry = 5.4, o = {}) => {
+    x = Math.round(x); y = Math.round(y); Z.boss = { x: mid(X_(x)), y: mid(Y_(y)) }; if (rx) disc(x, y, rx, ry, o.t ?? road, 1, o.jag ?? .3); K.arena = [X_(x), Y_(y), rx * sx, ry * sy];
+    if (o.mark !== 0) for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const X = x + a * Math.max(4, Math.round(rx * .84)), Y = y + b * Math.max(3, Math.round(ry * .76)); if (!inb(X, Y)) continue; const i = ix(X, Y); if (ter[i] < LIQ) ter[i] = base; wall[i] = 0; Z.keep[i] = 1; const n = o.mark || K.marker(); if (n === 'brazier') K.fx('brazier', X, Y, 100, P.liq === 'icewater' ? '#80c8ff' : '#ffa040', 1); else prop(n, X, Y); }
+  };
+  K.marker = () => ({ meadow: 'statue', orchard: 'scarecrow', forest: 'statue', bamboo: 'stone_lantern', jungle: 'tiki', swamp: 'skull_totem', beach: 'tiki', coral: 'sunken_pillar', desert: 'pillar2', canyon: 'totem_pole', cave: 'lantern_post', mushroomcave: 'shroom_mid', sewer: 'sewer_lamp', ruins: 'ruin_pillar', snow: 'ice_spike', icecave: 'ice_pillar', clockwork: 'tesla_coil', toyworld: 'candy_cane', sky: 'sky_lamp', duskmoor: 'sun_stone', glassdune: 'glass_spire', starreef: 'star_fall', bloodmoon: 'moon_lamp', rustcity: 'rust_lamp', voidrift: 'void_eye', lantern: 'lant_post', aurora: 'aur_brazier', godfall: 'god_brazier', inkvale: 'ink_lantern', thornrose: 'thr_lamp', dawnplain: 'dwn_shrine', silkwood: 'slk_thread', mirrorlake: 'mir_mirror', thunderhigh: 'thu_rod', emberwaste: 'emb_vent', saltpink: 'slt_crystal', titanbone: 'ttn_totem', glowjungle: 'glw_heart', skybreak: 'skb_pillar', origin: 'org_orb', pyramid: 'pyramid_torch', hell: 'hell_brazier', castle: 'candelabra' })[th] || 'brazier';
+  /** joins every exit to a point */
+  K.join = (x, y, w = 1.4, wob = 4, t = road) => { for (const d in K.E) way([K.E[d], [x, y]], w, t, { wob }); };
+  K.spread = (n, gap, m = 5, f = () => true, tries = 500) => { const L = []; for (let k = 0; k < tries && L.length < n; k++) { const x = ri(m, W - 1 - m), y = ri(m, H - 1 - m); if (f(x, y) && L.every(p => Math.hypot(p[0] - x, p[1] - y) >= gap)) L.push([x, y]); } return L; };
+  /** minimum spanning tree over points plus a few loops -> [[i, j]] */
+  K.mst = (L, extra = 0) => { const E = [], on = new Set([0]), d = (a, b) => Math.hypot(L[a][0] - L[b][0], L[a][1] - L[b][1]); while (on.size < L.length) { let b = null, bd = 1e9; for (const i of on) for (let j = 0; j < L.length; j++) if (!on.has(j) && d(i, j) < bd) { bd = d(i, j); b = [i, j]; } on.add(b[1]); E.push(b); } const C = []; for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) if (!E.some(e => e[0] === i && e[1] === j || e[0] === j && e[1] === i)) C.push([d(i, j), i, j]); C.sort((a, b) => a[0] - b[0]); for (let i = 0; i < Math.min(extra, C.length); i++) E.push([C[i][1], C[i][2]]); return E; };
+  /** maze over a grid of cells -> carve(cx, cy, dx, dy) for every opened passage */
+  K.maze = (nx, ny, carve, loops = .12) => { const seen = new Uint8Array(nx * ny), st = [[0, ny >> 1]]; seen[(ny >> 1) * nx] = 1; const DI = [[1, 0], [-1, 0], [0, 1], [0, -1]]; while (st.length) { const [x, y] = st[st.length - 1], o = DI.filter(([a, b]) => x + a >= 0 && y + b >= 0 && x + a < nx && y + b < ny && !seen[(y + b) * nx + x + a]); if (!o.length) { st.pop(); continue; } const [a, b] = pk(o); seen[(y + b) * nx + x + a] = 1; carve(x, y, a, b); st.push([x + a, y + b]); } for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) for (const [a, b] of [[1, 0], [0, 1]]) if (x + a < nx && y + b < ny && R() < loops) carve(x, y, a, b); };
+  /** cellular-automata cave mask over the real cells: 1 = floor */
+  K.caves = (open = .56, it = 4) => { let c = new Uint8Array(N); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) c[RI(x, y)] = Math.min(x, y, W - 1 - x, H - 1 - y) > 2 && R() < open ? 1 : 0; while (it--) { const n = new Uint8Array(N); for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) { const i = RI(x, y); n[i] = c[i] + c[i - 1] + c[i + 1] + c[i - W] + c[i - W - 1] + c[i - W + 1] + c[i + W] + c[i + W - 1] + c[i + W + 1] >= 5 ? 1 : 0; } c = n; } return c; };
+  return K;
+}
+
+/** helpers for the walled towns: streets, rows of houses, street furniture, townsfolk */
+function cityKit(K) {
+  const { Z, W, H, R, box, place } = K, ix = (x, y) => y * W + x, H_ = [], ROAD = K.road, wide = n => { const m = META.props[n]; return m ? Math.max((m.hw || 0) * 2 + 1, m.w / 32) : 0; };
+  const free = (x, y) => x > 1 && y > 1 && x < W - 2 && y < H - 2 && !Z.solid[ix(x, y)] && K.ter[ix(x, y)] >= LIQ && !Z.keep[ix(x, y)];
+  const C = {
+    street: (x0, y0, x1, y1, w = 1, t = K.road) => box(Math.min(x0, x1) - (x0 === x1 ? w : 0), Math.min(y0, y1) - (y0 === y1 ? w : 0), Math.max(x0, x1) + (x0 === x1 ? w : 0), Math.max(y0, y1) + (y0 === y1 ? w : 0), t, 1),
+    /** houses side by side between x0 and x1 with their base on line y */
+    row(x0, x1, y, L) { L = L.filter(n => META.props[n]); const w = L.map(wide), gap = Math.max(0, (x1 - x0 + 1 - w.reduce((a, b) => a + b, 0)) / (L.length + 1)); let x = x0 + gap; L.forEach((n, i) => { const c = Math.round(x + w[i] / 2 - .5), m = META.props[n], hw = m.hw || 0; if (place(n, c, y)) { H_.push([n, c, y]); for (let j = y - (m.up || 0) - 1; j <= y; j++) for (let a = c - hw - 1; a <= c + hw + 1; a++) if (a >= 0 && a < W && K.ter[ix(a, j)] !== ROAD) { if (K.lot && j > y - 3 && K.ter[ix(a, j)] === K.base) K.ter[ix(a, j)] = K.lot; Z.keep[ix(a, j)] = 1; } if (K.ter[ix(c, y + 1)] !== ROAD) for (let j = y + 1; j < y + 3 && K.ter[ix(c, j)] !== ROAD; j++) K.put(c, j, ROAD, 1); } x += w[i] + gap; }); },
+    npc: (k, x, y) => { if (NPCS[k]) Z.npcs.push({ k, x: mid(x), y: mid(y) }); },
+    /** every master stands beside the door of his own house */
+    doors(M) { for (const k in M) { const h = H_.find(h => h[0] === M[k]); if (h) C.npc(k, h[1] + (META.props[h[0]].hw > 1 ? 1.4 : 1.2), h[2] + 1); } },
+    dec: (n, x, y, any, o) => { x = Math.round(x); y = Math.round(y); if (free(x, y) || any && !Z.solid[ix(x, y)]) return place(n, x, y, o); },
+    lamps(L, n) { for (const [y, x0, x1] of L) for (let x = x0 + 3; x < x1; x += 9) for (const [a, b] of [[x, y + 2], [x + 4, y - 2]]) if (a < x1 && free(a, b) && free(a, b - 1)) place(n, a, b, { night: 1 }); },
+    /** trees, beds, barrels and carts in the gaps between the houses */
+    deco(x0, y0, x1, y1, n, st) { const T_ = { sun: ['sun_tree', 'sun_tree', 'sun_palm'], dusk: ['amber_tree', 'plum_tree', 'dusk_pine'], cw: ['cherry', 'oak2', 'oak', 'cherry', 'topiary'], port: ['palm', 'beach_palm', 'topiary'], snow: ['snow_pine', 'snow_pine_s', 'lantern_pine'] }[st], S_ = { sun: ['sun_bed', 'sun_bed', 'sun_bed', 'barrel', 'crate', 'bench', 'well', 'handcart'], dusk: ['dk_bed', 'dk_bed', 'dusk_bush', 'barrel', 'crate', 'dk_stall', 'dusk_rock'], cw: ['bed_a', 'bed_b', 'bed_c', 'barrel', 'crate', 'bush', 'hay', 'bench', 'well', 'laundry'], port: ['bed_a', 'bed_c', 'barrel', 'crate', 'cargo', 'fishnet', 'laundry', 'bench'], snow: ['firewood', 'snow_bush', 'barrel', 'crate', 'sled', 'snow_rock'] }[st], P = []; for (let k = 0; k < 6000 && P.length < n * 3.2; k++) { const x = K.ri(x0, x1), y = K.ri(y0, y1), tr = P.length % 3 < 2; if (!free(x, y) || !free(x - 1, y) || !free(x + 1, y) || tr && !free(x, y - 1) || P.some(p => Math.abs(p[0] - x) + Math.abs(p[1] - y) < 3)) continue; if (place(K.pk(tr ? T_ : S_), x, y, { dx: K.rr(-6, 6) })) P.push([x, y]); } },
+  };
+  return C;
+}
+/** a town wall with stepped corners, towers and gatehouses; g = {N: x, S: x, W: y, E: y} */
+function cityWall(K, x0, y0, x1, y1, c, pre, g) {
+  const { Z, place, W } = K, h = c >> 1, near = (v, q, r) => q !== undefined && Math.abs(v - q) <= r, T_ = new Set(), tw = (x, y) => { const k = x + ',' + y; if (!T_.has(k)) { T_.add(k); place(pre + '_tower', x, y); } };
+  const hor = (a, b, y, q) => { for (let x = a; x <= b; x++) if (!near(x, q, 3)) place(pre + '_h', x, y); }, ver = (x, a, b, q) => { for (let y = a; y <= b; y++) if (!near(y, q, 2)) place(pre + '_v', x, y); };
+  hor(x0 + c, x1 - c, y0, g.N); hor(x0 + c, x1 - c, y1, g.S); ver(x0, y0 + c, y1 - c, g.W); ver(x1, y0 + c, y1 - c, g.E);
+  for (const [X, s] of [[x0, 1], [x1, -1]]) for (const [Y, v] of [[y0, 1], [y1, -1]]) { // two steps at every corner
+    const a = X + s * c, b = X + s * h, e = Y + v * h, f = Y + v * c, H_ = (p, q, y) => hor(Math.min(p, q), Math.max(p, q), y), V_ = (x, p, q) => ver(x, Math.min(p, q) + 1, Math.max(p, q) - 1); V_(a, Y, e); H_(a, b, e); V_(b, e, f); H_(b, X, f); tw(a, Y); tw(b, e); tw(X, f);
+  }
+  for (const [y, q] of [[y0, g.N], [y1, g.S]]) { for (let x = x0 + c + 13; x < x1 - c - 8; x += 13) if (!near(x, q, 9)) tw(x, y); if (q !== undefined) place(pre + '_gate', q, y); }
+  for (const [x, q] of [[x0, g.W], [x1, g.E]]) { for (let y = y0 + c + 12; y < y1 - c - 6; y += 12) if (!near(y, q, 10)) tw(x, y); if (q !== undefined) { place(pre + '_side', x, q - 3); place(pre + '_side', x, q + 9); } }
+}
+const hex6 = (cx, cy, r, ry = r, n = 6, a = -Math.PI / 2) => Array.from({ length: n }, (_, i) => [cx + Math.cos(a + i / n * TAU) * r, cy + Math.sin(a + i / n * TAU) * ry]);
+/** every layout draws terrain, exits, its set-piece and the boss arena; finishZone does the rest */
+const LAYOUTS = {
+  // ---- towns ----
+  town(K) {
+    // the capital: moat, eight-cornered wall with four gates, castle in the north, red carpet down to the fountain plaza
+    const { Z, W, H, R, box, disc, way, road, put, place, base } = K, C = cityKit(K), { street, row, npc, dec, deco } = C, cx = 75, cy = 66, soil = tid('soil'), sand = tid('sand'), mos = tid('mosaic'), quay = tid('quay'), carpet = tid('carpet'), dirt = tid('dirt');
+    K.lot = tid('gravel'); K.fill(base); K.patch(tid('forest'), .64, 9); K.exits({ N: 105 / W, S: (cx + .1) / W, W: 70.1 / H, E: 70.1 / H });
+    const sd = (x, y) => { const a = Math.abs(x - cx), b = Math.abs(y - cy); return Math.max(a - 53, b - 44, (a + b - 87) * .72); };
+    K.each((x, y, i) => { const d = sd(x, y); if (d > 3.4 && d < 9 + K.noise(x, y, 9, 4) * 3.5) put(x, y, K.liq); else if (d <= 0) put(x, y, base); });
+    // canal through the south-west quarter with stone banks
+    box(20, 93, 53, 97, quay); box(49, 93, 54, 112, quay); box(16, 94, 52, 96, K.liq); box(50, 94, 53, 116, K.liq);
+    // streets
+    box(cx - 4, 42, cx + 4, 112, road, 1); box(24, 68, 126, 72, road, 1); street(28, 50, 122, 50); street(28, 60, 122, 60); street(28, 80, 92, 80); street(28, 90, 122, 90); street(56, 100, 122, 100); street(26, 101, 47, 101, 1, dirt);
+    for (const x of [30, 42, 58, 92, 108, 120]) street(x, 50, x, 90); for (const x of [58, 92, 108, 120]) street(x, 90, x, 101); street(42, 90, 42, 101, 1); street(105, 22, 105, 50, 1.4); street(105, 38, 119, 38);
+    for (const d of 'NSWE') { const [x, y] = K.E[d]; if (d < 'O' && d === 'N') way([[x, y], [105, 23]], 2, road, { sq: 1, br: quay }); else if (d === 'S') way([[x, y], [cx, 109]], 2, road, { sq: 1, br: quay }); else way([[x, y], [d === 'W' ? 24 : 126, 70]], 2, road, { sq: 1, br: quay }); }
+    box(62, 42, 88, 49, road, 1); disc(cx, 70, 13, 9.4, road, 1, 0); K.ring(cx, 70, 11, 7.6, .7, mos, 1, 0); disc(cx, 70, 6, 4.2, mos, 1, 0); box(44, 82, 57, 89, road, 1); box(cx - 1, 42, cx + 1, 61, carpet, 1);
+    // the castle
+    for (const s of [-1, 1]) { place('cs_wing', cx + s * 9, 41); place('cs_tower_l', cx + s * 13, 42); for (let k = 15; k < 21; k++) place('cw_h', cx + s * k, 41); place('cs_tower', cx + s * 21, 42); place('cs_tower', cx + s * 7, 37); }
+    place('cs_keep', cx, 42); for (const s of [-1, 1]) { place('statue_lion', cx + s * 4, 44); place('statue_hero', cx + s * 9, 47); place('bed_c', cx + s * 6, 44); place('bed_a', cx + s * 12, 44); place('topiary', cx + s * 8, 44); place('topiary', cx + s * 14, 44); }
+    for (let y = 46, k = 0; y < 108; y += 4, k++) for (const s of [-1, 1]) if (y < 60 || y > 81) { place(k % 2 ? 'lamp2' : y < 62 ? 'flag_red' : 'flag_blue', cx + s * 4, y, { night: 1 }); if (y !== 50 && y !== 90) dec(k % 2 ? 'cherry' : ['bed_a', 'bed_b', 'bed_c'][k % 3], cx + s * 5, y); }
+    // fountain plaza
+    Z.fx.push({ n: 'fountain', x: mid(cx), y: mid(70) + 14, solid: 1 }); for (let y = 69; y <= 70; y++) for (let x = cx - 1; x <= cx + 1; x++) Z.solid[K.ix(x, y)] = 1;
+    for (const [x, y] of [[-11, -5], [11, -5], [-11, 5], [11, 5]]) { place('lamp2', cx + x, 70 + y, { night: 1 }); place('bench', cx + x * .7, 70 + y * 1.3); } for (const [x, y] of [[-8, -6], [8, -6], [-8, 7], [8, 7]]) dec('bed_b', cx + x, 70 + y, 1); place('notice', cx - 9, 66); place('stall_bread', cx + 10, 67); place('stall_fruit', cx - 11, 71 - 3);
+    // houses, block by block; the front doors look south on the street below
+    row(29, 38, 48, ['ct_mansion']); row(40, 51, 48, ['ct_church']); row(89, 101, 48, ['ct_academy']); row(108, 119, 48, ['ct_mansion2']); row(108, 119, 36, ['ct_mansion']);
+    row(32, 41, 58, ['ct_h2', 'ct_h1']); row(44, 57, 58, ['ct_clinic', 'ct_rune']); box(58, 55, 66, 59, road); row(60, 66, 54, ['ct_gacha']); row(66, 70, 58, ['ct_h6']); MACH.put(K, [60.7, 63, 65.3], 58); row(80, 91, 58, ['ct_cards', 'ct_reopt']); row(94, 107, 58, ['ct_guild']); row(110, 119, 58, ['ct_h3', 'ct_h8']); row(121, 126, 58, ['ct_h5']);
+    row(24, 29, 67, ['ct_h7']); row(32, 41, 67, ['ct_h9', 'ct_h4']); row(44, 57, 67, ['ct_inn', 'ct_smith']); row(94, 107, 67, ['ct_jobhall', 'ct_h6']); row(110, 119, 67, ['ct_row2']); 
+    row(24, 29, 78, ['ct_h3']); row(32, 41, 78, ['ct_h5', 'ct_h8']); row(44, 57, 78, ['ct_shop', 'ct_hunter']); row(60, 65, 78, ['ct_h2']); row(84, 91, 78, ['ct_portal']); row(110, 119, 78, ['ct_row3']); row(121, 126, 78, ['ct_h1']);
+    row(31, 40, 88, ['ct_row1', 'ct_h6']); row(60, 70, 88, ['ct_row1', 'ct_h3']); row(80, 91, 88, ['ct_tavern', 'ct_row3']); row(94, 107, 88, ['ct_arena']); row(110, 119, 88, ['ct_h4', 'ct_h9']);
+    row(60, 70, 98, ['ct_h9', 'ct_row2']); row(80, 91, 98, ['ct_row1', 'ct_h5']); row(94, 107, 98, ['ct_h2', 'ct_h7', 'ct_h3']); row(110, 119, 98, ['ct_h8', 'ct_h1']); row(122, 125, 98, ['ct_h5']);
+    row(28, 41, 99, ['ct_stable', 'ct_h7']); place('windmill', 46, 104, { hw: 1, up: 1 }); street(92, 78, 108, 78, 0); row(93, 107, 77, ['ct_h2', 'ct_h9', 'ct_row1']); row(24, 29, 58, ['ct_h2']); row(24, 29, 88, ['ct_h8']); row(121, 126, 88, ['ct_h6']); street(27, 41, 38, 41, 0); row(27, 37, 40, ['ct_h6', 'ct_row2']); row(27, 37, 33, ['ct_h4', 'ct_h9']); street(27, 34, 38, 34, 0); street(119, 28, 119, 38, 0); street(105, 28, 119, 28, 0); row(108, 118, 27, ['ct_row1', 'ct_h2']); row(62, 68, 107, ['ct_greenhouse']); row(112, 118, 107, ['ct_greenhouse']);
+    // market square
+    ['fruit', 'fish', 'cloth'].forEach((n, i) => place('stall_' + n, 46 + i * 4, 84)); ['potion', 'arms', 'bread'].forEach((n, i) => place('stall_' + n, 46 + i * 4, 88)); for (const [x, y] of [[44, 86], [56, 86], [56, 83]]) place('rug_goods', x, y); place('handcart', 44, 83); place('carriage', 55, 74); place('crate', 44, 81 - 6); place('barrel', 58 - 1, 82);
+    // royal garden west, pond garden and orchard, farm beds in the south as inside the old walls
+    box(41, 28, 53, 39, road); box(43, 30, 51, 37, base); disc(47, 34, 3.6, 2.4, K.liq, 0, .2); place('gazebo', 58, 35); for (let x = 41; x <= 53; x++) if (Math.abs(x - 47) > 1) { put(x, 27, base); place('hedge', x, 27); put(x, 40, base); if (x < 53) place('hedge', x, 40); } for (let y = 28; y < 40; y++) for (const x of [40, 54]) if (y !== 34) place('hedge', x, y); for (const [x, y, n] of [[43, 31, 'bed_a'], [51, 31, 'bed_a'], [43, 37, 'bed_b'], [51, 37, 'bed_b'], [47, 30, 'bed_c'], [47, 38, 'bed_c'], [44, 34, 'statue_lion'], [50, 34, 'statue_lion']]) place(n, x, y); street(47, 40, 47, 41, 1); street(54, 34, 60, 34, 0); street(38, 34, 40, 34, 0); street(38, 34, 38, 49, 0); street(60, 34, 60, 48, 0);
+    for (const [x0, y0, x1, y1, n] of [[33, 104, 37, 107, 'wheat'], [39, 104, 43, 107, 'veg'], [82, 103, 89, 107, 'veg'], [94, 103, 105, 107, 'wheat']]) { box(x0, y0, x1, y1, soil, 1); for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) place(n, x, y, { dy: -4 }); for (let x = x0; x <= x1; x++) if (Math.abs(x - (x0 + x1) / 2) > 1) place('fence', x, y0 - 1); } dec('scarecrow', 38, 105); dec('scarecrow', 92, 105);
+    for (let x = 86; x < 102; x += 3) for (let y = 26; y < 34; y += 3) dec(R() < .4 ? 'oak2' : 'cherry', x + (y % 2), y); place('well', 124, 62); place('laundry', 116, 54); place('laundry', 98, 94); place('laundry', 36, 54); place('laundry', 65, 94); place('hay', 24, 97 + 1);
+    // wall, towers, gates
+    cityWall(K, 22, 22, 128, 110, 10, 'cw', { N: 105, S: cx, W: 70, E: 70 });
+    K.each((x, y, i) => { const d = sd(x, y); if (d > -.4 && d < 4 && Z.keep[i] === 0 && K.ter[i] >= LIQ) Z.solid[i] = 1; });
+    for (const s of [-1, 1]) { place('lamp2', cx + s * 3, 122, { night: 1 }); place('statue_lion', cx + s * 3, 112); place('lamp2', 105 + s * 3, 10, { night: 1 }); for (const X of [[11, 20], [130, 139]]) for (let x = X[0]; x <= X[1]; x++) if (K.at(x, 70) === quay) place('rail', x, 70 + s * 3 - (s > 0 ? 0 : 0)); }
+    // farms and hamlets outside
+    for (const [n, x, y] of [['ct_h7', 7, 60], ['ct_h9', 142, 60], ['ct_h7', 143, 82], ['ct_h1', 66, 126], ['ct_h7', 88, 126], ['windmill', 7, 84], ['ct_h7', 96, 8]]) K.land(n, x, y); street(7, 61, 7, 70, 0, dirt); street(142, 61, 142, 70, 0, dirt); street(143, 72, 143, 84, 0, dirt); street(7, 72, 7, 85, 0, dirt);
+    for (const [x0, y0, x1, y1] of [[4, 88, 9, 98], [139, 88, 145, 98], [139, 44, 145, 53]]) { box(x0, y0, x1, y1, soil, 1); for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) place((y0 + x0) % 2 ? 'veg' : 'wheat', x, y, { dy: -4 }); }
+    deco(24, 24, 126, 108, 95, 'cw'); C.lamps([[50, 28, 122], [60, 28, 122], [80, 28, 58], [90, 28, 122], [100, 58, 122]], 'lamp2'); for (const x of [34, 50, 100, 116]) for (const s of [-1, 1]) dec(s < 0 ? 'lamp2' : 'flag_blue', x, 70 + s * 3, 0, { night: 1 });
+    // people: each master at his own door
+    C.doors({ smith: 'ct_smith', healer: 'ct_clinic', merchant: 'ct_shop', guild: 'ct_hunter', sage: 'ct_academy', jobmaster: 'ct_jobhall', cardmaster: 'ct_cards', arena: 'ct_arena', dungeon: 'ct_portal', rune: 'ct_rune', reopt: 'ct_reopt', guildmaster: 'ct_guild', cap_inn: 'ct_inn', cap_priest: 'ct_church' });
+    for (const [k, x, y] of [['gacha', 58, 59], ['elder', cx + 3, 74], ['guard', cx - 3, 107], ['king', cx - 2, 44], ['queen', cx + 2, 44], ['cap_royal', cx - 3, 48], ['cap_royal2', cx + 3, 48], ['cap_gate_n', 107, 25], ['cap_gate_w', 27, 68], ['cap_gate_e', 123, 72], ['cap_bard', cx - 6, 74], ['cap_boy', cx + 7, 65], ['cap_girl', cx + 6, 66], ['cap_gardener', 48, 38], ['cap_fruit', 47, 85], ['cap_arms', 51, 89], ['cap_scholar', 97, 50], ['cap_farmer', 36, 102]]) npc(k, x, y);
+    Z.start = { x: mid(cx), y: mid(76) }; K.nt = (x, y) => sd(x, y) < 9; K.seal = 1;
+    Z.poi = [[70, 66], [80, 66], [70, 74], [80, 75], [75, 78], [75, 56], [72, 52], [78, 47], [50, 60], [55, 69], [48, 80], [54, 80], [50, 86], [46, 86], [54, 86], [62, 60], [86, 60], [100, 60], [97, 70], [104, 70], [86, 80], [100, 90], [92, 85], [83, 90], [66, 90], [45, 50], [95, 50], [105, 34], [34, 70], [116, 70], [114, 60], [36, 60], [75, 96], [75, 104], [66, 100], [100, 100], [114, 100], [42, 86], [30, 74], [120, 86], [113, 38], [47, 40], [42, 98], [36, 101], [58, 74], [92, 74], [108, 80], [75, 90], [70, 47], [75, 116]].map(q => ({ x: mid(q[0]), y: mid(q[1]) }));
+  },
+  port(K) {
+    K.road = tid('cobble'); K.lot = tid('sand');
+    // harbour town: wall to the north and west, white and orange houses, a long quay with ships in the south and east
+    const { Z, W, H, box, disc, way, put, place, liq } = K, C = cityKit(K), { street, row, npc, dec, deco } = C, sand = tid('sand'), wet = tid('wetsand'), grass = tid('grass'), wood = tid('planks'), cob = K.road, mos = tid('mosaic'), quay = K.base;
+    K.fill(grass); K.patch(sand, .66, 8, 5, grass); K.exits({ N: .42, E: .5, W: .5 }); const nx = K.E.N[0], ey = K.E.E[1];
+    K.each((x, y) => { const s = 74 + (K.noise(x, y, 7, 2) - .5) * 4; if (x > 14 && x < 94 && y > 13 && y < 72) put(x, y, quay); if (x < 30 && y > 66) put(x, y, y > s + 9 ? liq : y > s + 6 ? wet : sand); else if (y >= 72 || x >= 94 + (y < 20 ? (20 - y) * .5 : 0)) put(x, y, liq); });
+    K.patch(grass, .56, 6, 9, quay);
+    // piers
+    for (const [x, y1] of [[38, 90], [56, 93], [74, 90]]) way([[x, 70], [x, y1]], 1.4, wood, { over: 1, sq: 1 }); way([[34, 89], [44, 89]], 1, wood, { over: 1, sq: 1 }); way([[52, 92], [62, 92]], 1, wood, { over: 1, sq: 1 }); way([[92, 34], [104, 34]], 1.2, wood, { over: 1, sq: 1 }); way([[92, ey], [W - 4, ey]], 1.6, wood, { over: 1, sq: 1 }); way([[22, 70], [22, 84]], 1, wood, { over: 1, sq: 1 });
+    for (const [x, y] of [[45, 80], [49, 87], [64, 80], [67, 89], [81, 80], [83, 89], [100, 44], [100, 30]]) K.land('ship', x, y, { wet: 1 }); disc(103, 20, 6, 5, sand); disc(103, 20, 4.6, 3.8, grass, 1); K.land('lighthouse', 103, 19); way([[92, 24], [103, 22]], 1, wood, { over: 1, sq: 1 });
+    street(nx, 4, nx, 70, 2); street(4, ey, 93, ey, 2); street(18, 26, 91, 26); street(18, 38, 91, 38); street(18, 62, 91, 62); street(16, 70, 92, 70, 2); for (const x of [30, 64, 80]) street(x, 26, x, 70); street(19, 26, 19, 70);
+    disc(nx, ey, 10, 7, cob, 1, 0); K.ring(nx, ey, 8, 5.4, .7, mos, 1, 0); Z.fx.push({ n: 'fountain', x: mid(Math.round(nx)), y: mid(Math.round(ey)) + 14, solid: 1 }); for (let y = -1; y <= 0; y++) for (let x = -1; x <= 1; x++) Z.solid[K.ix(nx + x, ey + y)] = 1;
+    row(20, 29, 24, ['pt_h2', 'pt_h3']); row(32, 44, 24, ['pt_h1', 'pt_row', 'pt_h4']); row(51, 63, 24, ['pt_h1', 'port_house_a', 'pt_h4']); row(66, 79, 24, ['pt_h3', 'pt_row']); row(82, 90, 24, ['pt_h4']);
+    row(20, 29, 36, ['port_house_b', 'pt_h1']); row(32, 44, 36, ['port_inn', 'pt_h3']); row(51, 63, 36, ['port_shop', 'pt_h2']); row(66, 79, 36, ['pt_row', 'pt_h4']); row(82, 91, 36, ['port_house_a', 'pt_h3']);
+    row(20, 29, 47, ['pt_h4', 'pt_h2']); row(66, 79, 47, ['ct_smith', 'pt_h1']); row(82, 91, 47, ['pt_h2', 'port_house_b']); row(20, 29, 60, ['pt_row']); row(31, 40, 60, ['pt_h1', 'port_house_a']); row(31, 36, 47, ['pt_row']); row(55, 63, 60, ['pt_h3', 'pt_h4']); row(58, 63, 47, ['pt_h2']); row(20, 44, 18, ['pt_h3', 'pt_row', 'pt_h1', 'port_house_b']); street(19, 19, 44, 19, 0); row(51, 91, 18, ['pt_h4', 'pt_row', 'pt_h2', 'pt_h3', 'pt_row', 'pt_h1']); street(51, 19, 91, 19, 0); street(19, 19, 19, 26, 0); street(91, 19, 91, 26, 0); row(66, 79, 60, ['port_warehouse', 'port_warehouse']); row(82, 91, 60, ['pt_h1', 'pt_h3']);
+    for (const [n, x, y] of [['stall_fish', 34, 66], ['fish_stall', 38, 66], ['stall_fruit', 42, 66], ['stall_cloth', 54, 66], ['fish_stall', 58, 66], ['stall_potion', 62, 66], ['cargo', 70, 67], ['cargo', 73, 66], ['crate', 76, 67], ['barrel', 78, 66], ['cargo', 85, 66], ['anchor', 89, 68], ['fishnet', 30, 73], ['fishnet', 26, 72], ['rug_goods', 47, 65], ['notice', nx + 6, 44], ['statue_hero', nx - 7, 45], ['port_sign', 12, ey - 3], ['port_sign', nx + 4, 8], ['parasol', 20, 78], ['parasol', 27, 79], ['sandcastle', 24, 79], ['rowboat', 15, 80]]) place(n, Math.round(x), y);
+    for (let x = 34; x < 92; x += 6) place('bollard', x, 72 - 1); for (const [x, y] of [[44, 94], [70, 95], [90, 92], [98, 60], [106, 74], [8, 92]]) if (META.props.buoy) Z.props.push({ n: 'buoy', x: mid(x), y: mid(y), m: META.props.buoy, cx: x, cy: y });
+    // wall: north side and west side only, open towards the sea
+    const w = { pre: 'cw' }; for (let x = 14; x <= 94; x++) if (Math.abs(x - Math.round(nx)) > 3) place('cw_h', x, 13); place('cw_gate', Math.round(nx), 13); for (let y = 14; y <= 66; y++) if (y < ey - 2 || y > ey + 2) place('cw_v', 14, y); for (const [x, y] of [[14, 13], [94, 13], [30, 13], [62, 13], [78, 13], [14, 30], [14, 67]]) place('cw_tower', x, y); place('cw_side', 14, Math.round(ey) - 3); place('cw_side', 14, Math.round(ey) + 9);
+    deco(16, 16, 92, 70, 40, 'port'); C.lamps([[26, 18, 91], [38, 18, 91], [62, 18, 91]], 'lamp2'); for (let x = 22; x < 92; x += 9) if (Math.abs(x - nx) > 9) dec('port_lamp', x, Math.round(ey) - 3, 0, { night: 1 }); for (const x of [36, 54, 72]) for (const y of [76, 84]) place('port_lamp', x, y, { night: 1 }); for (const x of [96, 103]) place('port_lamp', x, Math.round(ey) - 2, { night: 1 });
+    C.doors({ port_healer: 'port_inn', port_merchant: 'port_shop', port_smith: 'ct_smith' }); for (const [k, x, y] of [['harbormaster', nx + 4, ey], ['port_sage', nx + 4, ey + 3], ['port_guard', 17, ey + 2], ['port_guard2', nx + 3, 16], ['port_fisher', 41, 88], ['port_bard', nx - 5, ey + 3], ['port_girl', 24, 77]]) npc(k, Math.round(x), Math.round(y));
+    Z.start = { x: mid(Math.round(nx)), y: mid(Math.round(ey) + 5) }; K.nt = (x, y) => x > 13 && y > 12; K.seal = 1; K.base = quay; Z.poi = [[40, 50], [56, 50], [nx, 58], [nx, 40], [nx, 30], [38, 38], [56, 38], [72, 38], [86, 38], [24, 38], [24, 26], [40, 26], [58, 26], [72, 26], [86, 26], [24, 50], [34, 50], [70, 50], [86, 50], [24, 62], [36, 62], [58, 62], [72, 62], [86, 62], [36, 70], [47, 70], [60, 70], [80, 70], [38, 80], [38, 88], [56, 82], [58, 92], [74, 80], [98, 50], [104, 50], [22, 78], [26, 76], [98, 34], [nx, 17], [10, 50]].map(q => ({ x: mid(Math.round(q[0])), y: mid(q[1]) }));
+  },
+  snowtown(K) {
+    K.lot = tid('snowpath');
+    // the snow village behind a frosty wall: church, hall, frozen pond and the great lantern tree
+    const { Z, W, H, box, disc, way, put, place, road, base } = K, C = cityKit(K), { street, row, npc, dec, deco } = C, cx = 56, cy = 50, path = tid('snowpath');
+    K.fill(base); K.patch(K.alt, .68, 8); K.exits({ N: 40.1 / W, S: (cx + .1) / W, E: (cy + .1) / H }); const sd = (x, y) => { const a = Math.abs(x - cx), b = Math.abs(y - 49); return Math.max(a - 42, b - 35, (a + b - 69) * .72); }; K.each((x, y) => { if (sd(x, y) <= 0) put(x, y, base); });
+    street(cx, 26, cx, H - 4, 2); street(16, cy, W - 4, cy, 2); street(40, 4, 40, 74, 1.4); street(20, 37, 92, 37); street(20, 63, 92, 63); street(24, 74, 88, 74); for (const x of [22, 74, 90]) street(x, 37, x, 74); 
+    disc(cx, cy, 10, 7.4, road, 1, 0); K.ring(cx, cy, 8, 5.6, .7, tid('frosttile'), 1, 0); place('snow_bigtree', cx, cy); for (const [x, y] of [[-3, 1], [3, 1], [-2, 2], [2, 2]]) place('gift_box', cx + x, cy + y); disc(30, 22, 7, 4.4, K.alt, 0, .3); disc(30, 22, 5.4, 3.2, K.liq, 0, .3); box(cx - 1, 27, cx + 1, 43, tid('carpet'), 1);
+    row(51, 61, 25, ['sn_hall']); row(66, 77, 35, ['sn_church']); row(24, 38, 35, ['snow_inn', 'sn_h1', 'sn_h2']); row(43, 53, 35, ['sn_row', 'sn_h3']); row(78, 92, 35, ['sn_h2', 'sn_h4', 'sn_h3']); row(18, 28, 30, ['sn_h2', 'sn_h1']); street(18, 31, 40, 31, 0); row(76, 92, 28, ['sn_h1', 'sn_row', 'sn_h4']); street(75, 29, 93, 29, 0); street(93, 29, 93, 37, 0); row(16, 21, 47, ['sn_h1']); row(92, 96, 47, ['sn_h2']); row(92, 96, 61, ['sn_h1']); row(16, 21, 61, ['sn_h4']);
+    row(24, 38, 47, ['sn_h3', 'snow_shop', 'sn_h1']); row(76, 89, 47, ['sn_row', 'sn_h2']); row(24, 38, 61, ['snow_house_a', 'sn_row']); row(43, 52, 61, ['sn_h2', 'sn_h4']); row(60, 72, 61, ['sn_smith', 'sn_h1']); row(76, 89, 61, ['sn_h3', 'sn_h4', 'sn_h1']);
+    row(25, 38, 72, ['sn_h4', 'sn_h2', 'sn_h3']); row(43, 53, 72, ['sn_row', 'sn_h1']); row(60, 72, 72, ['sn_h2', 'sn_h3', 'sn_h1']); row(76, 89, 72, ['snow_house_a', 'sn_row']); for (const [x, y] of [[84, 21], [89, 22], [78, 20]]) place('igloo', x, y); K.fx('campfire', 84, 23, 100, '#ffa850', 1);
+    for (const [n, x, y] of [ ['snow_stall', 47, 55], ['snow_stall', 65, 55], ['snow_well', 47, 66], ['firewood', 25, 38 + 11], ['sled', 71, 52], ['sled', 33, 27], ['statue_hero', 50, 29], ['statue_hero', 62, 29], ['snow_sign', 36, 8], ['snow_sign', cx + 4, H - 7], ['snow_sign', W - 8, cy - 3], ['snow_rock', 24, 19]]) place(n, x, y); K.fx('campfire', 49, 44, 100, '#ffa850', 1); K.fx('campfire', 63, 57, 90, '#ffa850', 1);
+    for (let y = 28; y < 44; y += 4) for (const s of [-1, 1]) place(y % 8 ? 'flag_blue' : 'snow_lamp', cx + s * 3, y, { night: 1 });
+    cityWall(K, 14, 14, 98, 84, 8, 'sw', { N: 40, S: cx, E: cy }); K.each((x, y, i) => { const d = sd(x, y); if (d > -.4 && d < 2 && !Z.keep[i]) K.wall[i] = 0; });
+    deco(16, 16, 96, 82, 60, 'snow'); C.lamps([[37, 20, 92], [63, 20, 92], [74, 24, 88]], 'snow_lamp'); for (let x = 20; x < 96; x += 8) if (Math.abs(x - cx) > 11) dec('snow_lamp', x, cy - 3, 0, { night: 1 });
+    C.doors({ snow_smith: 'sn_smith', snow_healer: 'snow_inn', snow_merchant: 'snow_shop', snow_elder: 'sn_hall', snow_priest: 'sn_church' }); for (const [k, x, y] of [['snow_sage', cx + 5, cy + 4], ['snow_guard', 95, cy + 2], ['snow_guard2', 43, 17], ['snow_guard3', cx - 3, 81], ['snow_boy', 50, 46], ['snow_girl', 51, 45]]) npc(k, x, y);
+    Z.start = { x: mid(cx), y: mid(cy + 5) }; K.nt = (x, y) => sd(x, y) < 1; K.seal = 1; Z.poi = [[cx - 6, 46], [cx + 6, 46], [cx, 56], [cx - 7, 53], [cx, 40], [cx, 30], [30, 37], [46, 37], [70, 37], [86, 37], [30, 50], [36, 50], [80, 50], [86, 50], [94, 50], [30, 63], [46, 63], [66, 63], [82, 63], [30, 74], [46, 74], [66, 74], [82, 74], [cx, 68], [cx, 78], [cx, 88], [40, 28], [40, 18], [40, 8], [22, 56], [22, 44], [74, 56], [90, 56], [90, 44], [82, 25], [32, 28], [103, 50], [74, 44], [40, 44], [40, 68]].map(q => ({ x: mid(q[0]), y: mid(q[1]) }));
+  },
+  // ---- meadow / orchard ----
+  lake(K) {
+    const { W, H, disc, way } = K, lx = W * .56, ly = H * .27; K.fill(K.base); K.patch(K.alt, .64); K.exits({ W: .6, E: .55 }); const y = H * .62;
+    disc(lx, ly, 13, 7.6, K.liq, 0, .8); disc(lx + 9, ly + 5, 6, 4, K.liq); disc(lx - 3, ly - 1, 3.2, 2.2, K.base); disc(W * .2, H * .85, 5, 3, K.liq);
+    way([K.E.W, [W * .35, y + 3], [W * .62, y - 1], K.E.E], 1.4, K.road, { wob: 3 }); way([[W * .4, y], [lx - 3, ly]], 1, K.road, { wob: 1 }); way([[W * .66, y], [W * .74, H * .84]], 1, K.road, { wob: 2 }); way([[W * .22, H * .55], [W * .2, H * .24]], 1, K.road, { wob: 3 });
+    K.land('windmill', W * .76, H * .8, { hw: 1, up: 1 }); K.land('cherry', lx - 3, ly - 2); K.row('sunflower', [[-4, 1], [-3, 2], [4, 1], [3, 2], [5, 0]].map(([a, b]) => [W * .76 + a, H * .8 + b])); for (const a of hex6(W * .2, H * .22, 4, 3, 7)) K.land('menhir', a[0], a[1], { pad: 0 });
+  },
+  hills(K) {
+    const { W, H, disc, way, R } = K; K.fill(K.base); K.patch(K.alt, .6, 9); K.exits({ W: .7, E: .4, N: .35 });
+    const L = [[W * .24, H * .66], [W * .36, H * .3], [W * .62, H * .7], [W * .74, H * .34], [W * .5, H * .48]]; for (const [x, y] of [[.13, .3], [.5, .16], [.47, .84], [.88, .74], [.6, .32], [.27, .47]]) K.blockDisc(W * x, H * y, K.rr(4, 6), K.rr(3, 5), .9);
+    disc(W * .84, H * .56, 4.4, 3, K.liq); disc(W * .12, H * .48, 3.4, 2.4, K.liq);
+    way([K.E.W, L[0], L[4], L[3], K.E.E], 1.4, K.road, { wob: 3 }); way([L[4], L[1], K.E.N], 1.3, K.road, { wob: 3 }); way([L[4], L[2]], 1.2, K.road, { wob: 2 });
+    const F = ['flower_r', 'flower_y', 'flower_b', 'flower_r', 'sunflower']; L.slice(0, 4).forEach(([x, y], i) => { disc(x, y, 6, 4.6, K.base, 0); for (let r = 2; r < 6; r += 1.3) for (const q of hex6(x, y, r, r * .75, Math.round(r * 5), r)) if (R() < .85) K.row(F[(i + Math.round(r)) % 5], [q]); });
+    for (const q of hex6(L[4][0], L[4][1], 5, 3.8, 8, .2)) K.land('menhir', ...q, { pad: 0 }); disc(L[4][0], L[4][1], 3, 2.4, K.road, 1);
+  },
+  ringlake(K) {
+    const { W, H, disc, way } = K, x = W * .56, y = H * .5; K.fill(K.base); K.patch(K.alt, .62); K.exits({ W: .5 });
+    disc(x, y, 21, 18, K.liq, 0, .35); disc(x, y, 11.5, 9.5, tid('sand'), 0, .3); disc(x, y, 10.3, 8.4, K.base, 0, .3);
+    way([K.E.W, [x - 23, y]], 1.4, K.road, { wob: 1 }); K.ring(x, y, 23.4, 20.6, 1, K.road, 1, .06); way([[x, y - 21], [x, y]], 1.4); way([[x, y + 21], [x, y]], 1.4); for (const [a, b] of [[-16, -2], [15, 5], [14, -7]]) disc(x + a, y + b, 1.6, 1.2, tid('sand'));
+    K.boss(x, y, 6.4, 5); for (const s of [-1, 1]) for (const b of [-9, 9]) K.land('flower_y', x + s * 3, y + b, { pad: 0 });
+  },
+  rows(K) {
+    const { W, H, box, way, prop } = K, mx = W >> 1, my = H >> 1; K.fill(K.base); K.patch(tid('grass'), .6, 8); K.exits({ E: .5, W: .5 });
+    const F = [[6, 6, mx - 5, my - 5], [mx + 5, 6, W - 7, my - 5], [6, my + 5, mx - 5, H - 7], [mx + 5, my + 5, W - 7, H - 7]];
+    way([K.E.W, K.E.E], 1.5); way([[mx, 5], [mx, H - 6]], 1.3); K.disc(mx, my, 5, 4, K.road, 1, .1); K.land('windmill', mx, my - 1, { hw: 1, up: 1 });
+    F.forEach(([x0, y0, x1, y1], f) => { box(x0, y0, x1, y1, K.alt); const t = ['apple_tree', 'orange_tree', 'orange_tree', 'apple_tree'][f]; if (f === 3) { for (let y = y0 + 1; y < y1; y += 2) for (let x = x0 + 1; x < x1; x += 2) prop(K.pk(['pumpkin', 'pumpkin_s', 'pumpkin_s', 'berry']), x, y); K.land('scarecrow', (x0 + x1) / 2, (y0 + y1) / 2); } else for (let y = y0 + 1; y <= y1; y += 4) for (let x = x0 + 1; x <= x1; x += 3) { prop(t, x, y); if (K.R() < .2) prop('fruit_basket', x + 1, y); } for (let x = x0; x <= x1; x++) if (Math.abs(x - (x0 + x1) / 2) > 2) { prop('fence', x, f < 2 ? y1 + 1 : y0 - 1); } });
+    for (const [x, y] of [[mx - 3, 8], [mx + 3, 12], [mx - 3, H - 9]]) K.land('beehive', x, y, { pad: 0 }); K.land('cider_cart', mx + 3, my + 3, { pad: 0 }); K.land('hay', mx - 3, my + 4, { pad: 0 });
+  },
+  vineyard(K) {
+    const { W, H, way, prop, box } = K; K.fill(K.base); K.patch(K.alt, .62); K.exits({ E: .62, N: .3 });
+    K.each((x, y) => { const c = W * .16 + y * .62 + Math.sin(y * .25) * 3; if (Math.abs(x - c) < 1.8) K.put(x, y, K.liq); });
+    for (const [x0, y0, x1, y1] of [[W * .5, 7, W - 8, H * .44], [7, H * .48, W * .3, H - 8], [W * .32, 9, W * .4, 9]]) if (y1 - y0 > 2) { box(x0, y0, x1, y1, K.alt); for (let y = Math.ceil(y0) + 1; y <= y1; y += 3) for (let x = Math.ceil(x0) + 1; x <= x1; x++) if (Math.abs(x - (x0 + x1) / 2) > 1.5) prop('grape_trellis', x, y); }
+    box(W * .7, H * .72, W - 8, H - 8, K.alt); for (let y = Math.ceil(H * .74); y < H - 8; y += 2) for (let x = Math.ceil(W * .72); x < W - 8; x += 2) prop('sunflower', x, y);
+    way([K.E.E, [W * .62, H * .6], [W * .36, H * .42], K.E.N], 1.4, K.road, { wob: 3 }); way([[W * .5, H * .54], [W * .34, H * .72], [W * .2, H * .44]], 1.1, K.road, { wob: 2 }); K.land('windmill', W * .58, H * .76, { hw: 1, up: 1 }); K.land('cider_cart', W * .52, H * .62, { pad: 0 }); K.land('scarecrow', W * .82, H * .7, { pad: 0 });
+  },
+  // ---- forest ----
+  river(K) {
+    const { W, H, way, disc } = K, rx = y => W * .47 + Math.sin(y * .16) * 6 + Math.sin(y * .05 + 1) * 5; K.fill(K.base); K.patch(K.alt, .6); K.exits({ S: .24, E: .32 });
+    K.each((x, y) => { if (Math.abs(x - rx(y)) < 2.6 + K.noise(x, y, 4) * 1.4) K.put(x, y, K.liq); const t = H * .78 + Math.sin(x * .2) * 2.4; if (x > rx(y) && Math.abs(y - t) < 1.7) K.put(x, y, K.liq); });
+    for (const [x, y] of [[.1, .2], [.3, .42], [.13, .55], [.66, .12], [.72, .55], [.9, .6], [.32, .1]]) K.blockDisc(W * x, H * y, K.rr(4, 6), K.rr(3, 5), .9);
+    const a = Math.round(H * .28), b = Math.round(H * .64); way([K.E.S, [W * .24, b], [rx(b) - 5, b], [rx(b) + 5, b], [W * .74, H * .44], K.E.E], 1.4, K.road, { wob: 2 }); way([[W * .24, b], [W * .2, a], [rx(a) - 5, a], [rx(a) + 5, a], [W * .74, H * .4]], 1.2, K.road, { wob: 2 }); way([[W * .74, H * .46], [W * .76, H * .9]], 1.1, K.road, { wob: 1 }); disc(W * .2, a, 4, 3, K.road, 1); K.land('ancient_tree', W * .2, a - 3); K.land('meadow_log', W * .78, H * .66, { pad: 0 });
+  },
+  camp(K) {
+    const { W, H, way, disc } = K, x = W * .52, y = H * .48; K.fill(K.base); K.blockAll(); K.exits({ W: .3, E: .62, S: .36 });
+    const L = [[W * .2, H * .36], [W * .76, H * .22], [W * .8, H * .68], [W * .3, H * .76], [W * .16, H * .62], [W * .55, H * .84], [W * .4, H * .14]]; L.forEach(([a, b]) => disc(a, b, K.rr(5, 7.5), K.rr(4.4, 6), K.pk([K.base, K.alt]))); disc(x, y, 14, 10.4, K.alt, 0, .2); disc(x, y, 10, 7, tid('dirt'), 0, .3);
+    way([K.E.W, L[0], [x - 13, y], [x + 13, y], L[2], K.E.E], 1.5, K.road, { wob: 2 }); way([L[0], L[4], L[3], K.E.S], 1.4, K.road, { wob: 2 }); way([L[3], L[5], L[2]], 1.2, K.road, { wob: 2 }); way([L[0], L[6], L[1], L[2]], 1.2, K.road, { wob: 2 }); way([[x, y + 12], L[5]], 1.3); way([[x, y], [x, y + 13]], 1.4);
+    for (const [a, b] of hex6(x, y, 13, 9.4, 46)) { const i = K.ix(Math.round(a), Math.round(b)); if (!K.Z.keep[i]) K.prop('palisade', a, b); }
+    for (const [a, b] of [[-7, -4], [0, -6], [7, -4], [-8, 4], [8, 4]]) K.land('goblin_tent', x + a, y + b, { pad: 0 }); for (const [a, b] of [[-12, -2], [-12, 3], [13, -2], [13, 3], [-3, 9], [3, 9]]) K.land('goblin_totem', x + a, y + b, { pad: 0 }); K.fx('campfire', x, y - 1, 120, '#ffa850', 1);
+  },
+  grove(K) {
+    const { W, H, way, disc } = K, x = W * .42, y = H * .5; K.fill(K.base); K.blockAll(); K.exits({ W: .52 });
+    disc(x, y, 16, 13, K.base, 0, .3); disc(x, y, 9.4, 7.4, K.liq, 0, .3); disc(x, y, 5.6, 4.2, K.alt, 0, .3); K.land('ancient_tree', x, y + 1); for (const q of hex6(x, y + 1, 5, 3.4, 9, .3)) K.row('shrooms', [q]);
+    const L = hex6(W * .48, H * .5, W * .36, H * .37, 8, .2); L.forEach(([a, b], i) => { disc(a, b, 6, 5, i % 2 ? K.alt : K.base); way([[x + (a - x) * .55, y + (b - y) * .55], [a, b]], 1.3, K.road, { wob: 2 }); way([[a, b], L[(i + 1) % 8]], 1, K.road, { wob: 2 }); });
+    way([K.E.W, [x - 13, y]], 1.5, K.road, { wob: 2 }); K.ring(x, y, 13, 10.6, 1, K.road, 1, .1); way([[x, y + 11], [x, y + 3]], 1); K.boss(W * .84, H * .46, 7.6, 6.4); way([[x + 12, y], [W * .84, H * .46]], 1.4);
+  },
+  // ---- bamboo ----
+  glades(K, o = {}) {
+    const { W, H, way, disc } = K; K.fill(K.base); K.blockAll(); K.exits(); const L = [...Object.values(K.E), ...K.spread(o.n || 11, 12, 8)].map(([a, b]) => [clamp(a, 7, W - 8), clamp(b, 7, H - 8)]);
+    L.forEach(([a, b], i) => { const r = K.rr(4.6, 7.6); disc(a, b, r, r * .8, i % 3 === 1 ? K.alt : K.base); if (i % 4 === 3) disc(a, b, r * .5, r * .36, K.liq); }); for (const [i, j] of K.mst(L, 5)) way([L[i], L[j]], 1.3, K.road, { wob: 3 }); for (const d in K.E) way([K.E[d], [clamp(K.E[d][0], 7, W - 8), clamp(K.E[d][1], 7, H - 8)]], 1.4);
+    const n = L.length; [['shrine', 4], ['tengu_statue', 6], ['torii', 5], ['tengu_statue', 9]].forEach(([p, i]) => L[i] && K.land(K.P.land[i % K.P.land.length] && META.props[p] ? p : K.P.land[0], L[i][0], L[i][1] - 2, { pad: 0 }));
+  },
+  zen(K) {
+    const { W, H, box, disc, way, prop, cx, cy } = K; K.fill(K.alt); K.each((x, y) => { if (x < 6 || x > W - 7 || y < 5 || y > H - 6) K.block(x, y); }); K.exits({ N: .5, S: .5 });
+    for (const s of [-1, 1]) { disc(cx + s * 19, cy - 13, 9, 6.4, K.liq, 0, .4); disc(cx + s * 19, cy + 14, 9, 6, K.liq, 0, .4); disc(cx + s * 19, cy - 13, 2.6, 2, K.base); disc(cx + s * 19, cy + 14, 2.6, 2, K.base); K.land('maple_red', cx + s * 19, cy - 13, { pad: 0 }); K.land('stone_lantern', cx + s * 19, cy + 14, { pad: 0 }); box(cx + s * 19 - 8, cy - 3, cx + s * 19 + 8, cy + 4, K.road); for (const [a, b] of [[-5, -1], [2, 1], [5, -2], [-2, 3]]) K.land('zen_rock', cx + s * 19 + a, cy + b, { pad: 0 }); way([[cx, cy], [cx + s * 10, cy]], 1.4); way([[cx + s * 5, cy - 13], [cx + s * 27, cy - 13]], 1); way([[cx + s * 5, cy + 14], [cx + s * 27, cy + 14]], 1); way([[cx + s * 28, cy - 13], [cx + s * 28, cy + 14]], 1.2); }
+    way([K.E.S, K.E.N], 1.6); K.ring(cx, cy, 8, 6, 1, K.road, 1, 0); disc(cx, cy, 4, 3, K.base, 0); K.land('shrine', cx, cy); for (const y of [9, 17, H - 18, H - 9]) K.land('torii', cx, y, { pad: 0 });
+    for (let y = 6; y < H - 6; y += 5) for (const s of [-1, 1]) if (Math.abs(y - cy) > 7) prop('stone_lantern', cx + s * 4, y); for (let k = 0; k < 40; k++) { const x = K.ri(7, W - 8), y = K.ri(6, H - 7); if (K.at(x, y) === K.alt && !K.Z.keep[K.ix(x, y)]) prop(K.pk(['maple_red', 'maple_orange']), x, y, { dx: K.rr(-6, 6) }); }
+  },
+  shrine(K) {
+    const { W, H, way, box, disc, prop, cx } = K; K.fill(K.base); K.blockAll(); K.exits({ S: .5 });
+    const T1 = [[H - 14, 15], [H - 30, 18], [H - 47, 20]]; T1.forEach(([y, w], i) => { disc(cx, y, w, 6.4, i % 2 ? K.alt : K.base, 0, .25); for (const s of [-1, 1]) { disc(cx + s * (w - 6), y, 3.6, 2.4, K.liq); prop('stone_lantern', cx + s * 4, y - 3); prop('stone_lantern', cx + s * 4, y + 3); } }); disc(cx, 13, 22, 10, K.alt, 0, .2);
+    way([K.E.S, [cx, 13]], 1.7); for (const s of [-1, 1]) { way([[cx + s * 12, H - 17], [cx + s * 17, H - 24], [cx + s * 14, H - 30]], 1.2, K.base, { wob: 1 }); way([[cx + s * 14, H - 34], [cx + s * 18, H - 40], [cx + s * 15, H - 47]], 1.2, K.base, { wob: 1 }); way([[cx + s * 15, H - 50], [cx + s * 18, 18]], 1.2, K.base, { wob: 1 }); }
+    for (let y = H - 9; y > 24; y -= 5) K.land('torii', cx, y, { pad: 0 }); K.boss(cx, 14, 9, 6); K.land('shrine', cx, 6); for (const s of [-1, 1]) { K.land('tengu_statue', cx + s * 6, 7, { pad: 0 }); K.row('maple_red', [[cx + s * 13, 9], [cx + s * 16, 13], [cx + s * 14, 18]]); }
+  },
+  // ---- coast ----
+  beach(K, o = {}) {
+    const { W, H, way, disc, prop } = K, s = x => H * .6 + Math.sin(x * .13) * 3 + Math.sin(x * .05 + 2) * 3; K.fill(K.base); K.exits({ N: .35, E: .34 }); K.each((x, y) => { if (y > s(x)) K.put(x, y, K.liq); else if (y < 9 + K.noise(x, y, 6) * 9) K.put(x, y, K.alt); });
+    way([K.E.N, [W * .36, H * .32], [W * .7, H * .38], K.E.E], 1.4, K.road, { wob: 3 }); way([[W * .36, H * .32], [W * .12, H * .36]], 1.2, K.road, { wob: 2 }); const px = Math.round(W * .52); way([[px, H * .36], [px, H * .86]], 1.2, tid('planks'), { over: 1, sq: 1 }); way([[px - 6, H * .84], [px + 6, H * .84]], 1.1, tid('planks'), { over: 1, sq: 1 }); K.row('barrel', [[px - 6, H * .82], [px + 6, H * .86]]);
+    for (const [x, y] of [[.16, .8], [.82, .8]]) { disc(W * x, H * y, 5, 3.4, tid('wetsand')); disc(W * x, H * y, 4, 2.6, K.base); K.land('beach_palm', W * x, H * y, { pad: 0 }); way([[W * x, H * y], [W * x, s(W * x) - 2]], 1, K.road, { br: tid('wetsand') }); }
+    for (let x = 8; x < W - 8; x += 5) if (Math.abs(x - px) > 3) prop('parasol', x, s(x) - 5 + (x % 2)); for (const q of [[W * .2, s(W * .2) - 3], [W * .66, s(W * .66) - 3]]) K.land('sandcastle', ...q, { pad: 0 }); K.land('rowboat', px + 3, H * .84 + 3, { pad: 0, wet: 1 });
+  },
+  cove(K) {
+    const { W, H, way, disc } = K, x = W * .5, y = H * .7; K.fill(K.base); K.patch(K.alt, .58, 8); K.exits({ W: .42, E: .5 }); disc(x, y, 25, 15, K.liq, 0, .35); K.box(W * .28, H - 9, W * .72, H - 1, K.liq); disc(W * .15, H * .16, 5, 3, K.liq);
+    disc(x, y + 1, 9, 5.4, K.base, 0, .3); K.land('shipwreck', x, y, { hw: 2, up: 1 }); way([[x, H * .3], [x, y + 3]], 1.2, tid('planks'), {}); K.land('driftwood', x - 5, y + 3, { pad: 0 }); K.land('chest', x + 5, y + 3, { pad: 0 });
+    way([K.E.W, [W * .2, H * .34], [x, H * .28], [W * .8, H * .32], K.E.E], 1.4, K.road, { wob: 3 }); way([[W * .18, H * .36], [W * .14, H * .8]], 1.2, K.road, { wob: 2 }); way([[W * .84, H * .36], [W * .87, H * .84]], 1.2, K.road, { wob: 2 }); for (const [a, b] of [[-15, -4], [14, 5], [-12, 8], [17, -2]]) { disc(x + a, y + b, 1.6, 1.2, K.base); K.land('beach_rock', x + a, y + b, { pad: 0 }); }
+    for (const a of [.12, .88]) { K.land('parasol', W * a, H * .7, { pad: 0 }); K.land('rowboat', W * a + (a < .5 ? 4 : -4), H * .8, { pad: 0 }); }
+  },
+  cape(K) {
+    const { W, H, way, disc } = K; K.fill(K.liq); K.exits({ W: .6, S: .3 }); disc(W * .22, H * .66, W * .27, H * .42, K.base, 0, .3); disc(W * .45, H * .46, 13, 9, K.base); disc(W * .62, H * .34, 11, 7, K.base); disc(W * .82, H * .2, 8.6, 6.4, K.base); disc(W * .72, H * .72, 9, 6, K.base); disc(W * .5, H * .84, 5, 3.4, K.base); disc(W * .2, H * .12, 8, 4.6, K.base); K.patch(K.alt, .56, 6);
+    way([K.E.W, [W * .3, H * .6], K.E.S], 1.4, K.road, { wob: 3 }); way([[W * .3, H * .6], [W * .46, H * .46], [W * .64, H * .33], [W * .82, H * .22]], 1.3, K.road, { wob: 1 }); way([[W * .46, H * .5], [W * .5, H * .82], [W * .72, H * .73], [W * .66, H * .38]], 1.1, K.road, { wob: 1 }); way([[W * .2, H * .13], [W * .24, H * .5]], 1.1);
+    K.land('lighthouse', W * .84, H * .18); K.land('shipwreck', W * .74, H * .7, { hw: 2, up: 1 }); K.land('sandcastle', W * .52, H * .85, { pad: 0 }); K.land('tiki', W * .2, H * .1, { pad: 0 }); K.Z.lights.push({ x: K.Z.W * .84 * T, y: K.Z.H * .18 * T - 90, r: 200, c: '#ffe890', night: 1 });
+  },
+  // ---- jungle / swamp ----
+  junglemaze(K) {
+    const { W, H, way, disc } = K, c = 9, nx = Math.floor((W - 8) / c), ny = Math.floor((H - 6) / c), px = i => 8.5 + i * c, py = j => 8 + j * c; K.fill(K.base); K.patch(K.alt, .55, 6); K.blockAll(); K.exits({ E: (8 + c * 2) / H, W: (8 + c * 4) / H });
+    K.maze(nx, ny, (x, y, a, b) => way([[px(x), py(y)], [px(x + a), py(y + b)]], 1.5, K.base, { wob: 1.6, soft: 1, k: 0 }), .22); way([K.E.E, [px(nx - 1), py(2)]], 1.6); way([K.E.W, [px(0), py(4)]], 1.6);
+    for (const [x, y] of [[2, 2], [5, 3], [4, 1], [1, 3]]) disc(px(x), py(y), 6, 4.6, K.alt); K.land('jungle_idol', px(2), py(2) - 1); K.land('jungle_idol', px(5), py(3) - 1); disc(px(4), py(1), 3.4, 2.2, K.liq); K.blockDisc(px(3), py(4) + 3, 2, 2);
+  },
+  falls(K) {
+    const { W, H, way, disc } = K, x = W * .46; K.fill(K.base); K.patch(K.alt, .56, 6); K.exits({ E: .5, N: .14 });
+    disc(x, 8, 15, 6, K.liq, 0, .3); K.each((a, b) => { const u = (b - 8) / H; if (u < 0) return; for (const s of [-1, 0, 1]) if (Math.abs(a - (x + s * u * W * .5 + Math.sin(b * .22 + s) * 2.4)) < 1.7 + u * 1.6) K.put(a, b, K.liq); }); disc(x, H * .9, W * .36, 5, K.liq, 0, .4);
+    for (const [a, b] of [[.2, .16], [.78, .18], [.9, .74], [.08, .74], [.34, .5], [.62, .52]]) K.blockDisc(W * a, H * b, K.rr(4, 6), K.rr(3, 4.6), .9);
+    for (const f of [.36, .66]) way([[W * .1, H * f], [W * .3, H * (f + .03)], [W * .5, H * (f - .02)], [W * .7, H * (f + .03)], [W * .9, H * f]], 1.3, K.road, { wob: 1 }); way([K.E.E, [W * .88, H * .5]], 1.4); way([[W * .9, H * .36], [W * .9, H * .66]], 1.2); way([K.E.N, [W * .1, H * .36], [W * .1, H * .66]], 1.3, K.road, { wob: 2 }); way([[W * .5, H * .36], [W * .49, H * .64]], 1.1);
+    K.land('jungle_idol', W * .5, H * .5); for (const [a, b] of [[-9, 12], [-4, 14], [6, 13], [11, 11]]) K.land('vine_rock', x + a, b, { pad: 0 }); for (const q of [[.44, .36], [.57, .36]]) K.land('tiki', W * q[0], H * q[1] - 2, { pad: 0 });
+  },
+  boardwalk(K) {
+    const { W, H, way, disc } = K; K.fill(K.liq); K.exits({ S: .3, N: .66 }); const L = [K.E.S, K.E.N, ...K.spread(17, 10.5, 8)]; L.forEach(([a, b], i) => { const r = i < 2 ? 5 : K.rr(3.6, 6.4); disc(a, b, r, r * .76, i % 3 ? K.base : K.alt, 0, .8); });
+    for (const [i, j] of K.mst(L, 7)) { const [a, b] = L[i], [c, d] = L[j]; way([[a, b], K.R() < .5 ? [c, b] : [a, d], [c, d]], 1, K.road, { sq: 1 }); }
+    [['swamp_hut', 4], ['swamp_hut', 9], ['swamp_lantern', 6], ['swamp_lantern', 12], ['skull_totem', 7], ['swamp_lantern', 14]].forEach(([n, i]) => L[i] && K.land(n, L[i][0], L[i][1] - 2, { pad: 0 }));
+  },
+  islets(K) {
+    const { W, H, way, disc, cx } = K, cy = H * .46; K.fill(K.liq); K.exits({ S: .5 }); const L = hex6(cx, cy, 25, 21, 9, Math.PI / 2); disc(...K.E.S, 7, 5, K.base);
+    L.forEach(([a, b], i) => { disc(a, b, K.rr(5, 7), K.rr(4, 5), i % 2 ? K.alt : K.base, 0, .7); const n = L[(i + 1) % 9], m = [(a + n[0]) / 2 + (a - cx) * .06, (b + n[1]) / 2 + (b - cy) * .06]; way([[a, b], m, n], 1); if (i % 3 === 0) way([[a, b], [cx, cy]], 1.1); }); way([K.E.S, L[0]], 1.3);
+    disc(cx, cy, 11, 8.6, K.base, 0, .3); K.boss(cx, cy, 8, 6, { t: tid('drymud') }); K.land('swamp_hut', ...L[2], { pad: 0 }); K.land('swamp_hut', L[7][0], L[7][1] - 1, { pad: 0 }); for (let k = 0; k < 14; k++) { const a = K.R() * TAU, x = cx + Math.cos(a) * 16, y = cy + Math.sin(a) * 13; if (K.at(x | 0, y | 0) < LIQ) { disc(x, y, 1, .8, K.alt); K.land('mangrove', x, y, { pad: 0 }); } }
+  },
+  // ---- coral ----
+  atoll(K) {
+    const { W, H, way, disc, ring, cx, cy } = K; K.fill(K.base); K.patch(K.alt, .58, 6); K.exits({ W: .5, E: .5 }); K.each((x, y) => { const d = Math.hypot((x - cx) / 1.25, y - cy); if (d > 21 && d < 26 + K.noise(x, y, 5) * 4 && Math.abs(y - cy) > 3 || d < 15 && d > 7.6) K.put(x, y, K.liq); });
+    ring(cx, cy, 23, 18, 1.1, K.road, 1, .1); way([K.E.W, [cx - 22, cy]], 1.5, K.road, { wob: 1 }); way([K.E.E, [cx + 22, cy]], 1.5, K.road, { wob: 1 }); for (const [a, b] of hex6(cx, cy, 20, 16, 4, .8)) way([[a, b], [cx, cy]], 1.1, K.road, { br: tid('coralsand') }); disc(cx, cy, 4.4, 3.4, tid('sunktile'), 1, .1); K.land('sunken_statue', cx, cy - 1); for (const q of hex6(cx, cy, 6.6, 5, 6, .3)) K.land(K.pk(['coral_red', 'coral_fan', 'coral_blue']), ...q, { pad: 0 }); K.land('sunken_arch', cx - 15, cy, { pad: 0 }); K.land('sunken_arch', cx + 15, cy, { pad: 0 });
+  },
+  drowned(K) {
+    const { W, H, way, box, disc, prop, R } = K, st = tid('sunktile'); K.fill(K.base); K.patch(K.alt, .6, 6); K.exits({ W: .5, E: .5 }); const nx = 5, ny = 4, bw = (W - 14) / nx, bh = (H - 12) / ny;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const x0 = 7 + i * bw + 2, y0 = 6 + j * bh + 2, x1 = 7 + (i + 1) * bw - 2, y1 = 6 + (j + 1) * bh - 2, k = (i * 3 + j * 5 + K.ri(0, 1)) % 5; if (k === 0) { disc((x0 + x1) / 2, (y0 + y1) / 2, bw * .42, bh * .4, K.liq); continue; } if (i === 2 && (j === 1 || j === 2)) continue; for (let y = Math.round(y0); y <= y1; y++) for (let x = Math.round(x0); x <= x1; x++) if (R() < .86) K.put(x, y, st); const X0 = Math.round(x0), Y0 = Math.round(y0), X1 = Math.floor(x1), Y1 = Math.floor(y1); if (k < 4) for (const [a, b] of [[X0, Y0], [X1, Y0], [X0, Y1], [X1, Y1], [(X0 + X1) >> 1, Y0]]) if (R() < .8) prop('sunken_pillar', a, b); if (k === 2) K.land('sunken_statue', (X0 + X1) >> 1, (Y0 + Y1) >> 1, { pad: 0 }); if (k === 1) K.land('sunken_arch', (X0 + X1) >> 1, Y1, { pad: 0 }); if (k === 3) K.land('clam', (X0 + X1) >> 1, (Y0 + Y1) >> 1, { pad: 0 }); }
+    const m = [W >> 1, H >> 1]; for (let j = 0; j <= ny; j++) way([[7, 6 + j * bh], [W - 8, 6 + j * bh]], 1, K.road, { k: 0, wob: .8, br: K.road }); for (let i = 0; i <= nx; i++) way([[7 + i * bw, 6], [7 + i * bw, H - 7]], 1, K.road, { k: 0, wob: .8, br: K.road }); way([K.E.W, K.E.E], 1.6, st); box(m[0] - 7, m[1] - 5, m[0] + 7, m[1] + 5, st, 1); K.land('shipwreck', m[0], m[1] - 2, { hw: 2, up: 1 });
+  },
+  spiral(K) {
+    const { W, H, way, disc } = K, cx = W * .52, cy = H * .5; K.fill(K.liq); K.exits({ W: .5 }); const at = u => { const a = Math.PI + u * TAU * 1.75, r = 1 - u * .72; return [cx + Math.cos(a) * W * .39 * r, cy + Math.sin(a) * H * .41 * r]; };
+    for (let u = 0; u <= 1; u += .005) disc(...at(u), 3.5, 3, K.noise(u * 60, 1, 3) > .55 ? K.alt : K.base, 0, .6); const S = []; for (let u = 0; u <= 1; u += .02) S.push(at(u)); way(S, 1); way([K.E.W, at(0)], 1.5); disc(...K.E.W, 6, 5, K.base); way([at(1), [cx, cy]], 1.5, K.road, { br: K.road }); disc(cx, cy, 9, 7, K.base, 0, .2); K.boss(cx, cy, 7, 5.4);
+    for (const u of [.12, .34, .52]) { const [a, b] = at(u); K.land('sea_vent', a + 2, b + 2, { pad: 0 }); } way([at(.18), at(.755)], 1, K.road, { br: K.road }); K.land('sunken_arch', ...at(.25), { pad: 0 });
+  },
+  // ---- canyon / desert / pyramid ----
+  gorge(K) {
+    const { W, H, way, disc } = K; K.fill(K.liq); K.exits({ S: .4, N: .6, E: .42 }); const M = [K.E.S, [W * .4, H * .82], [W * .22, H * .66], [W * .42, H * .5], [W * .58, H * .34], [W * .46, H * .18], K.E.N];
+    for (let i = 1; i < M.length; i++) { way([M[i - 1], M[i]], 4.4, K.base, { over: 1, k: 0, wob: 2 }); disc(...M[i], K.rr(6, 8), K.rr(5, 6.4), K.base); } const B = [[[W * .58, H * .36], [W * .78, H * .42], K.E.E], [[W * .22, H * .66], [W * .13, H * .4], [W * .2, H * .2]], [[W * .42, H * .5], [W * .64, H * .62], [W * .8, H * .78]], [[W * .46, H * .18], [W * .2, H * .2]]]; for (const b of B) { way(b, 3.6, K.base, { over: 1, k: 0, wob: 2 }); disc(...b[b.length - 1], 7, 5.4, K.base); } disc(W * .84, H * .14, 6, 5, K.base); way([[W * .84, H * .14], [W * .62, H * .2]], 1.4);
+    K.patch(K.alt, .6, 6); way(M, 1.2, K.road, { wob: 2 }); way(B[0], 1.2, K.road, { wob: 1 }); K.land('red_arch', M[0][0], H - 9, { pad: 0 }); K.land('mesa', W * .8, H * .75); K.land('mesa', W * .14, H * .38); K.land('red_arch', W * .42, H * .5, { pad: 0 }); for (const s of [-3, 3]) K.land('totem_pole', W * .84 + s, H * .14, { pad: 0 });
+  },
+  mesas(K) {
+    const { W, H, way, disc } = K; K.fill(K.liq); K.exits({ S: .5, N: .4 }); const L = [K.E.S, K.E.N]; for (let j = 0; j < 4; j++) for (let i = 0; i < 4 - j % 2; i++) L.push([W * (.16 + i * .23 + (j % 2) * .115) + K.rr(-1.5, 1.5), H * (.18 + j * .2) + K.rr(-1.5, 1.5)]); L.forEach(([a, b], i) => { const r = i < 2 ? 5 : K.rr(5.4, 7.2); disc(a, b, r, r * .72, K.base, 0, .4); disc(a, b, r * .5, r * .36, i % 2 ? K.alt : K.base, 0, .6); });
+    for (const [i, j] of K.mst(L, 8)) way([L[i], L[j]], 1.3, K.road); [['mesa', 5], ['red_arch', 8], ['mesa', 11], ['totem_pole', 9], ['cow_skull', 7]].forEach(([n, i]) => K.land(n, L[i][0], L[i][1] - 1, { pad: 0 }));
+  },
+  oasis(K) {
+    const { W, H, way, disc } = K, x = W * .5, y = H * .36; K.fill(K.base); K.patch(K.alt, .64, 8); K.patch(tid('sand'), .66, 6, 11); K.exits({ W: .7, E: .62 }); disc(x, y, 14, 8.6, tid('sand'), 0, .4); disc(x, y, 11.6, 6.6, K.liq, 0, .4); disc(x + 3, y - 2, 4, 2.4, tid('sand')); K.land('palm', x + 3, y - 2, { pad: 0 });
+    for (const [i, q] of hex6(x, y, 14, 9, 13, .4).entries()) if (i % 4 !== 2) K.land('palm', ...q, { pad: 0 }); way([K.E.W, [W * .3, H * .7], [W * .7, H * .72], K.E.E], 1.5, K.road, { wob: 4 }); way([[x, H * .72], [x, y + 8]], 1.2, K.road, { wob: 1 }); way([[W * .3, H * .7], [W * .15, H * .3]], 1.1, K.road, { wob: 3 }); way([[W * .7, H * .7], [W * .85, H * .24]], 1.1, K.road, { wob: 3 });
+    for (const [a, b] of [[-6, 12], [0, 14], [7, 12]]) K.land('caravan_tent', x + a, y + b, { pad: 0 }); K.fx('campfire', x + 3, y + 12, 90, '#ffa850', 1); K.land('desert_ruin', W * .14, H * .26); K.land('ribcage', W * .86, H * .2); for (let i = 0; i < 4; i++) K.land('obelisk', W * .24 + i * 12, H * .86, { pad: 0 });
+  },
+  pit(K) {
+    const { W, H, way, disc, ring } = K, x = W * .52, y = H * .4; K.fill(K.base); K.patch(K.alt, .62, 7); K.exits({ W: .82, E: .8 }); way([K.E.W, [W * .5, H * .88], K.E.E], 1.5, K.road, { wob: 1 });
+    for (const [r, a] of [[21, 1.57], [14.5, 4.2]]) K.each((X, Y) => { const d = Math.hypot(X - x, (Y - y) * 1.25), n = Math.abs(((Math.atan2(Y - y, X - x) - a + Math.PI * 3) % TAU) - Math.PI); if (Math.abs(d - r) < 1.3 && n * r > 3.4) K.block(X, Y); else if (d < r - 1 && !K.wall[K.ix(X, Y)]) K.put(X, Y, r > 20 ? K.alt : tid('sand')); });
+    K.boss(x, y, 8, 6); way([[x, H * .86], [x, y + 17], [x, y + 14]], 1.4); way([[x, y], [x + Math.cos(4.2) * 16, y + Math.sin(4.2) * 13]], 1.2); K.land('ribcage', x - 17, y + 2, { pad: 0 }); K.land('ribcage', x + 17, y - 1, { pad: 0 }); for (const [a, b] of [[.1, .2], [.9, .2], [.1, .55]]) K.land('desert_ruin', W * a, H * b);
+  },
+  precinct(K) {
+    const { W, H, box, way, cx, cy, liq } = K; K.fill(liq); K.exits({ W: .5, N: .5 }); const sq = (r, q, w, g) => { for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const dx = Math.abs(x - cx), dy = Math.abs(y - cy), d = Math.max(dx - r, dy - q); if (d <= 0 && d > -w && !g.some(([a, b]) => Math.abs(x - cx - a * r) < 3 && Math.abs(y - cy - b * q) < 3)) K.put(x, y, liq); } };
+    box(3, 3, W - 4, H - 4, K.base); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { box(cx + a * 27 - 3, cy + b * 23 - 3, cx + a * 27 + 3, cy + b * 23 + 3, K.alt); } sq(24, 20, 2, [[0, 1], [0, -1], [1, 0], [-1, 0]]); K.patch(K.alt, .66, 6); sq(15, 12, 2, [[0, 1], [.98, 0], [-.98, 0]]);
+    way([K.E.W, [cx, cy]], 1.4); way([[cx, cy], [cx, H - 7]], 1.4); way([[cx + 28, cy], [cx, cy]], 1.4); way([[cx, cy - 16], K.E.N], 1.4); K.ring(cx, cy, 19.5, 16, 1, K.road, 0, 0); box(cx - 6, cy - 5, cx + 6, cy + 5, K.road, 1); K.land('pyramid_mini', cx, cy - 1, { hw: 2, up: 1 }); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { K.land('pyramid_mini', cx + a * 27, cy + b * 23); K.land('anubis_statue', cx + a * 10, cy + b * 8, { pad: 0 }); K.land('pyramid_torch', cx + a * 3, cy + b * 18, { pad: 0 }); }
+  },
+  glyphhall(K) {
+    const { W, H, box, way, prop, cx, cy } = K; K.fill(K.liq); K.exits({ S: .5, N: .5 }); box(cx - 9, 9, cx + 9, H - 10, K.base); for (const s of [-1, 1]) { for (const y of [14, 27, 40, 52]) { box(cx + s * 21 - 7, y - 4, cx + s * 21 + 7, y + 4, K.base); way([[cx, y], [cx + s * 20, y]], 1.4, K.base, { over: 1 }); K.land(['sarcophagus', 'canopic_jar', 'gold_pile', 'scarab_idol'][(y >> 3) % 4], cx + s * 24, y - 2, { pad: 0 }); prop('pyramid_torch', cx + s * 16, y - 3); prop('pyramid_torch', cx + s * 26, y - 3); prop('sarcophagus', cx + s * 18, y + 3); } way([[cx + s * 26, 14], [cx + s * 26, 52]], 1.1, K.base, { over: 1 }); for (let y = 12; y < H - 11; y += 4) { prop('hiero_pillar', cx + s * 4, y); prop('hiero_pillar_b', cx + s * 8, y); } }
+    way([K.E.S, K.E.N], 1.4, K.road, { over: 1 }); K.disc(cx, cy, 3.4, 3.4, K.road, 1, 0); for (const s of [-1, 1]) K.land('anubis_statue', cx + s * 3, 9, { pad: 0 });
+  },
+  tombstep(K) {
+    const { W, H, box, way, prop, cx } = K; K.fill(K.liq); K.exits({ S: .5 }); const S = [[H - 13, 27, 5], [H - 25, 22, 5], [H - 37, 17, 5]]; S.forEach(([y, w, h], i) => { box(cx - w, y - h, cx + w, y + h - 1, K.base); for (const s of [-1, 1]) { box(cx + s * (w - 4) - 2, y - 2, cx + s * (w - 4) + 2, y + 1, K.alt); K.land(i % 2 ? 'gold_pile' : 'sarcophagus', cx + s * (w - 4), y, { pad: 0 }); for (let x = 5; x < w - 6; x += 5) prop(i % 2 ? 'hiero_pillar_b' : 'hiero_pillar', cx + s * x, y - 3); prop('pyramid_torch', cx + s * 3, y - 4); way([[cx + s * (w - 9), y], [cx + s * (w - 9), y - 12]], 1.2, K.base, { over: 1 }); } });
+    box(cx - 15, 5, cx + 15, 24, K.base); way([K.E.S, [cx, 16]], 1.6, K.road, { over: 1 }); K.boss(cx, 15, 9, 6, { jag: 0 }); K.land('pharaoh_statue', cx, 7); for (const s of [-1, 1]) { K.land('anubis_statue', cx + s * 5, 7, { pad: 0 }); K.land('gold_pile', cx + s * 12, 8, { pad: 0 }); K.land('sarcophagus', cx + s * 12, 20, { pad: 0 }); }
+  },
+  // ---- caves / crypt / sewer ----
+  mine(K) {
+    const { W, H, way, disc } = K, c = K.caves(.58), gx = [.18, .5, .82].map(v => Math.round(W * v)), gy = [.2, .5, .8].map(v => Math.round(H * v)); K.fill(K.liq); K.each((x, y, i) => { if (c[i]) K.put(x, y, K.base); }); K.patch(K.alt, .6, 6); K.exits({ S: .5, E: .5, N: .18 });
+    for (const y of gy) way([[gx[0], y], [gx[2], y]], 2.1, K.base, { over: 1, sq: 1, k: 0 }); for (const x of gx) way([[x, gy[0]], [x, gy[2]]], 2.1, K.base, { over: 1, sq: 1, k: 0 }); for (const y of gy) way([[gx[0], y], [gx[2], y]], 1, K.road, { over: 1, sq: 1 }); for (const x of gx) way([[x, gy[0]], [x, gy[2]]], 1, K.road, { over: 1, sq: 1 }); way([K.E.S, [gx[1], gy[2]]], 1.4, K.road, { over: 1 }); way([K.E.N, [gx[0], gy[0]]], 1.4, K.road, { over: 1 }); way([K.E.E, [gx[2], gy[1]]], 1.4, K.road, { over: 1 });
+    for (const [i, y] of gy.entries()) for (const x of [(gx[0] + gx[1]) >> 1, (gx[1] + gx[2]) >> 1]) { K.land('mine_support', x, y + (i % 2), { pad: 0 }); K.land('lantern_post', x + 4, y - 2, { pad: 0 }); K.land(K.pk(['mine_cart', 'ore_gold', 'pickaxes']), x - 4, y + 2, { pad: 0 }); } disc(gx[1], gy[1], 5.4, 4, K.road, 1, .2); K.land('crystal_giant', gx[1], gy[1] - 2);
+  },
+  geode(K) {
+    const { W, H, way, disc, ring, cx, cy } = K, gl = tid('glowwater'), c = K.caves(.57, 5); K.fill(K.liq); K.each((x, y, i) => { if (c[i]) K.put(x, y, K.base); }); K.exits({ W: .5, N: .7 }); disc(cx, cy, 15, 12, K.base, 0, .3); disc(cx, cy, 10, 7.6, gl, 0, .2); disc(cx, cy, 4.4, 3.4, K.alt, 0, .2); K.land('crystal_giant', cx, cy); for (const [i, q] of hex6(cx, cy, 13, 10, 12, .26).entries()) K.land(['crystal_big', 'crystal_pink', 'crystal_green'][i % 3], ...q, { pad: 0 });
+    for (const [x, y] of [[.18, .2], [.82, .24], [.2, .8], [.82, .78]]) { disc(W * x, H * y, 8, 6, K.base); disc(W * x, H * y, 3.6, 2.4, gl); way([[W * x, H * y + 4], [cx + (x < .5 ? -12 : 12), cy + (y < .5 ? -6 : 6)]], 1.4, K.road, { over: 1, wob: 2 }); K.land('crystal_big', W * x, H * y - 4, { pad: 0 }); } ring(cx, cy, 11.6, 9.2, 1, K.road, 1, 0); way([K.E.W, [cx - 11, cy]], 1.5, K.road, { over: 1, wob: 2 }); way([K.E.N, [cx + 4, cy - 9]], 1.5, K.road, { over: 1, wob: 2 }); way([[cx, cy + 8], [cx, cy + 2]], 1, K.road);
+  },
+  graveyard(K) {
+    const { W, H, box, way, prop, cx, cy, R } = K; K.fill(K.liq); K.exits({ S: .5, E: .5 }); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const x = cx + a * 16, y = cy + b * 13; box(x - 11, y - 8, x + 11, y + 8, K.alt); for (let j = -6; j <= 6; j += 4) for (let i = -9; i <= 9; i += 3) if (Math.abs(i) > 1 && R() < .84) prop(K.pk(['tomb', 'tomb', 'grave_cross', 'coffin']), x + i, y + j); way([[x, y - 8], [x, y + 8]], 1); K.land(a * b > 0 ? 'mausoleum' : 'grave_angel', x, y - 3, { pad: 0 }); way([[x, y + 6 * -b], [x, cy]], 1.5, K.base, { over: 1 }); way([[x + 9 * -a, y], [cx, y]], 1.5, K.base, { over: 1 }); }
+    box(4, cy - 2, W - 5, cy + 2, K.base); box(cx - 3, 4, cx + 3, H - 5, K.base); way([[6, cy], K.E.E], 1.2, K.road, { over: 1 }); way([[cx, 6], K.E.S], 1.2, K.road, { over: 1 }); K.disc(cx, cy, 5, 4.4, K.road, 1, 0); K.land('grave_angel', cx, cy - 1, { pad: 0 }); for (const [a, b] of [[-5, -4], [5, -4], [-5, 5], [5, 5]]) K.fx('brazier', cx + a, cy + b, 100, '#80a0ff', 1);
+  },
+  serpent(K) {
+    const { W, H, way, disc, prop } = K, n = 4, y = i => 8 + i * (H - 17) / (n - 1), xa = 9, xb = W - 10; K.fill(K.liq); K.exits({ W: 8 / H, E: (H - 9) / H }); const P = []; for (let i = 0; i < n; i++) { const a = [i % 2 ? xb : xa, y(i)], b = [i % 2 ? xa : xb, y(i)]; if (i === n - 1) { P.push([xa, y(i)], [xb, y(i)]); } else P.push(a, b); }
+    if (n % 2 === 0) { P.length = 0; for (let i = 0; i < n; i++) P.push(...(i % 2 ? [[xb, y(i)], [xa, y(i)]] : [[xa, y(i)], [xb, y(i)]])); }
+    way(P, 3, K.base, { over: 1, sq: 1, k: 0 }); K.patch(K.alt, .58, 5); way(P, .8, K.road, { over: 1, sq: 1 }); way([K.E.W, P[0]], 1.4, K.road, { over: 1 }); way([P[P.length - 1], [xa, H - 6], [xb, H - 9], K.E.E], 1.5, K.road, { over: 1, wob: 0 });
+    for (const [f, i] of [[.3, 0], [.62, 1], [.42, 2], [.75, 0], [.2, 1], [.7, 2]]) { const x = W * f, m = (y(i) + y(i + 1)) / 2; if (K.R() < .55) way([[x, y(i)], [x, y(i + 1)]], 1, K.base, { over: 1, sq: 1 }); else { disc(x, y(i) + 5, 3.6, 3, K.base); K.land(K.pk(['coffin_open', 'crypt_urn', 'grave_angel']), x, y(i) + 5, { pad: 0 }); } }
+    for (let i = 0; i < n; i++) for (let x = 12; x < W - 10; x += 8) { K.row(i % 2 ? 'pillar' : 'bone_pile', [[x, y(i) - 3]]); if (x % 3 === 0) K.fx('brazier', x + 4, Math.round(y(i)) + 3, 90, '#ffa040', 1); }
+  },
+  cathedral(K) {
+    const { W, H, box, way, prop, cy } = K; K.fill(K.liq); K.exits({ W: .5 }); const tx = Math.round(W * .52); box(7, cy - 10, W - 14, cy + 10, K.base); box(tx - 6, 5, tx + 6, H - 6, K.base); K.disc(W - 14, cy, 9, 10, K.base, 0, 0); for (const s of [-1, 1]) { box(9, cy + s * 18 - 5, tx - 12, cy + s * 18 + 5, K.alt); way([[tx, cy + s * 18], [12, cy + s * 18]], 1.4, K.base, { over: 1 }); way([[14, cy], [14, cy + s * 18]], 1.4, K.base, { over: 1 }); for (let x = 11; x < W - 22; x += 5) if (Math.abs(x - tx) > 5) { prop('pillar', x, cy + s * 4); prop(x % 2 ? 'coffin' : 'candles', x, cy + s * 8); } for (let x = 12; x < tx - 12; x += 4) { prop('tomb', x + 1, cy + s * 18 - 3); prop('grave_cross', x + 1, cy + s * 18 + 4); } K.land('grave_angel', tx, cy + s * 20, { pad: 0 }); K.fx('brazier', tx - 5, cy + s * 13, 100, '#80a0ff', 1); K.fx('brazier', tx + 5, cy + s * 13, 100, '#80a0ff', 1); }
+    way([K.E.W, [W - 14, cy]], 1.5, K.road, { over: 1 }); way([[tx, 8], [tx, H - 9]], 1.2, K.road, { over: 1 }); K.boss(W - 16, cy, 7, 6.4, { jag: 0 }); K.land('lich_throne', W - 9, cy, { pad: 0 });
+  },
+  sporecave(K) {
+    const { W, H, way, disc, cx, cy } = K; K.fill(K.base); K.blockAll(); K.exits({ N: .32, E: .6 }); const L = [K.E.N, K.E.E, ...K.spread(11, 13, 9)].map(([a, b]) => [clamp(a, 8, W - 9), clamp(b, 8, H - 9)]); L.forEach(([a, b], i) => { const r = K.rr(6, 8.6); disc(a, b, r, r * .8, K.base, 0, .7); if (i > 1 && i % 2) disc(a, b, r * .55, r * .4, K.liq, 0, .6); else disc(a + 1, b + 1, r * .6, r * .5, K.alt, 0, .8); });
+    for (const [i, j] of K.mst(L, 5)) way([L[i], L[j]], 1.6, K.road, { wob: 3, br: K.road }); for (const d in K.E) K.join(...L[d === 'N' ? 0 : 1], 1.4, 0); L.forEach(([a, b], i) => { if (i > 1 && i % 3 === 1) K.land('shroom_house', a + 2, b - 4, { pad: 0 }); if (i % 3 === 0) K.land('shroom_giant_t', a - 3, b - 3, { pad: 0 }); });
+  },
+  shroomhall(K) {
+    const { W, H, way, disc, ring, cx } = K, cy = H * .46; K.fill(K.base); K.blockAll(); K.exits({ W: .8, S: .7 }); disc(cx, cy, 27, 22, K.alt, 0, .25); ring(cx, cy, 25, 20, 1.6, K.base, 0, .2); disc(cx, cy, 15.5, 12, K.liq, 0, .25); disc(cx, cy, 11, 8.6, K.base, 0, .2); way([K.E.W, [W * .24, H * .82], [W * .5, H * .88], K.E.S], 1.5, K.road, { wob: 1 }); disc(W * .24, H * .82, 6, 4, K.base); way([[W * .24, H * .82], [cx - 18, cy + 9]], 1.4); way([[W * .56, H * .88], [cx + 3, cy + 18]], 1.4); ring(cx, cy, 19.4, 15.6, 1, K.road, 1, 0); for (const [a, b] of hex6(cx, cy, 19, 15, 3, Math.PI / 2)) way([[a, b], [cx, cy]], 1.3); K.boss(cx, cy, 8, 6.2); K.land('shroom_throne', cx, cy - 6, { pad: 0 }); for (const [i, q] of hex6(cx, cy, 23.4, 19, 14, .2).entries()) K.land(['shroom_giant_b', 'shroom_giant_p', 'shroom_giant_t'][i % 3], ...q, { pad: 0 });
+  },
+  canals(K) {
+    const { W, H, box, way, prop, R } = K; K.fill(K.base); K.exits({ N: .24, E: .74 }); K.each((x, y) => { if (Math.min(x, y, W - 1 - x, H - 1 - y) < 3) K.put(x, y, tid('void')); }); const vx = [.16, .36, .58, .8].map(v => Math.round(W * v)), hy = [.24, .5, .76].map(v => Math.round(H * v)); for (const x of vx) box(x - 1, 4, x + 2, H - 5, K.liq); for (const y of hy) box(4, y - 1, W - 5, y + 1, K.liq); K.patch(K.alt, .58, 5);
+    const X = [4, ...vx, W - 5], Y = [4, ...hy, H - 5], C = []; for (let j = 0; j < 4; j++) for (let i = 0; i < 5; i++) C.push([(X[i] + X[i + 1]) / 2 + .5, (Y[j] + Y[j + 1]) / 2]); for (let j = 0; j < 4; j++) for (let i = 0; i < 5; i++) { const a = j * 5 + i; if (i < 4 && (R() < .72 || j === 3)) way([C[a], C[a + 1]], 1, K.road, { br: tid('sewerstone'), sq: 1 }); if (j < 3 && (R() < .72 || i === 1)) way([C[a], C[a + 5]], 1, K.road, { br: tid('planks'), sq: 1 }); if (a % 7 === 3) { box(C[a][0] - 3, C[a][1] - 2, C[a][0] + 3, C[a][1] + 2, K.road, 1); K.land('sewer_outfall', C[a][0], C[a][1] - 3, { pad: 0 }); } }
+    way([K.E.N, C[1]], 1.4); way([K.E.E, C[14]], 1.4); K.row('sewer_lamp', C.filter((_, i) => i % 3 === 1).map(([x, y]) => [x + 3, y - 3])); K.row('sewer_valve', C.filter((_, i) => i % 5 === 2).map(([x, y]) => [x - 3, y + 3]));
+  },
+  cistern(K) {
+    const { W, H, way, disc, ring, cx, cy } = K, vd = tid('void'); K.fill(vd); K.exits({ W: .5 }); const L = hex6(cx + 2, cy, 23, 20, 6, 0); L.forEach(([a, b], i) => { disc(a, b, 8, 6.6, K.base, 0, 0); disc(a, b, 4.4, 3.4, K.liq, 0, 0); way([[a, b], [cx + 2, cy]], 2.7, K.base, { over: 1, k: 0 }); way([[a + (cx + 2 - a) * .3, b + (cy - b) * .3], [cx + 2, cy]], .8, K.liq, { over: 1, k: 0 }); }); L.forEach(([a, b], i) => { if (i !== 2 && i !== 5) way([[a, b], L[(i + 1) % 6]], 1.7, K.base, { over: 1, k: 0, wob: 1 }); K.land(['trash_pile', 'pipe_up', 'toxic_barrel'][i % 3], a, b - 5, { pad: 0 }); K.land('sewer_lamp', a + 5, b - 3, { pad: 0 }); });
+    disc(cx + 2, cy, 13, 11, K.base, 0, 0); ring(cx + 2, cy, 10.6, 8.8, 1, K.liq, 0, 0); disc(cx + 2, cy, 8.4, 6.8, K.alt, 0, 0); K.ring(cx + 2, cy, 12.4, 10.4, .6, K.road, 1, 0); way([K.E.W, [cx - 12, cy], [cx, cy]], 1.4, K.road, { br: tid('sewerstone') }); way([[cx + 14, cy], [cx + 4, cy]], 1.3, K.road, { br: tid('sewerstone') }); K.boss(cx + 2, cy, 6.4, 5, { jag: 0 }); K.land('rat_throne', cx + 2, cy - 5, { pad: 0 });
+  },
+  // ---- ruins / castle ----
+  temple(K) {
+    const { W, H, box, way, prop, cx, cy, R } = K; K.fill(tid('ruingrass')); K.patch(tid('ruingrass'), .1); K.exits({ S: .5, N: .5, E: .5 }); box(cx - 22, cy - 19, cx + 22, cy + 19, K.base); const wl = (r, q, gap) => { for (let x = -r; x <= r; x++) for (const s of [-1, 1]) if (Math.abs(x) > gap && R() < .82) prop('ruin_wall', cx + x, cy + s * q); for (let y = -q + 1; y < q; y++) for (const s of [-1, 1]) if (Math.abs(y) > gap && R() < .82) prop('ruin_wall', cx + s * r, cy + y); }; wl(23, 20, 3); box(cx - 14, cy - 12, cx + 14, cy + 12, tid('ruingrass')); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { box(cx + a * 9 - 3, cy + b * 7 - 2, cx + a * 9 + 3, cy + b * 7 + 2, K.liq); K.land('ruin_tree', cx + a * 18, cy + b * 15, { pad: 0 }); K.land('serpent_statue', cx + a * 4, cy + b * 16, { pad: 0 }); }
+    way([K.E.S, K.E.N], 1.5); way([[7, cy], K.E.E], 1.5); K.disc(cx, cy, 5, 4.4, K.road, 1, 0); K.land('colossus_head', cx, cy - 1, { hw: 1, up: 1 }); for (const q of hex6(cx, cy, 13, 11, 12, .26)) K.land(K.pk(['ruin_pillar', 'ruin_pillar_b']), ...q, { pad: 0 }); K.land('ruin_arch', cx, cy + 20, { pad: 0 }); K.land('ruin_arch', cx, cy - 20, { pad: 0 });
+  },
+  avenue(K) {
+    const { W, H, box, way, disc, ring, prop } = K, x = W * .3 | 0, bx = W * .72, by = H * .42; K.fill(tid('ruingrass')); K.exits({ S: x / W, N: x / W }); for (const [a, b] of [[.62, .8], [.9, .72], [.62, .08]]) disc(W * a, H * b, 6, 4, K.liq); box(x - 7, 4, x + 7, H - 5, K.base); way([K.E.S, K.E.N], 1.8); for (let y = 9; y < H - 8; y += 6) for (const s of [-1, 1]) K.land(y % 4 === 1 ? 'serpent_statue' : 'ruin_pillar', x + s * 4, y, { pad: 0 });
+    disc(bx, by, 15, 14, K.base, 0, .15); ring(bx, by, 13, 12, 1, K.road, 0, 0); for (const [i, q] of hex6(bx, by, 14.6, 13.6, 16, .2).entries()) if (Math.abs(q[1] - by) > 3) K.land(i % 2 ? 'ruin_pillar' : 'ruin_pillar_b', ...q, { pad: 0 }); way([[x, by], [bx, by]], 1.6); K.boss(bx, by, 8, 6.6, { jag: 0 }); K.land('colossus_head', bx, by - 9, { hw: 1, up: 1 }); K.land('colossus_hand', bx - 9, by + 7, { pad: 0 }); K.land('colossus_hand', bx + 9, by + 7, { pad: 0 }); way([[x, H * .84], [W * .76, H * .84], [bx, by + 14]], 1.2, K.road, { wob: 2 }); K.land('ruin_arch', x + 9, by, { pad: 0 });
+  },
+  keep(K) {
+    const { W, H, box, way, prop, R } = K; K.fill(K.liq); K.exits({ S: .5, N: .5 }); const nx = 3, ny = 3, rw = (W - 8) / nx, rh = (H - 12) / ny, C = []; for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const x = 4 + rw * (i + .5), y = 6 + rh * (j + .5), a = rw / 2 - 2, b = rh / 2 - 2; C.push([x, y]); const f = (i + j) % 2 ? K.alt : K.base; box(x - a, y - b, x + a, y + b, K.base); box(x - a + 1, y - b + 1, x + a - 1, y + b - 1, f); }
+    const c = (i, j) => C[j * 3 + i]; for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) { if (i < 2) way([c(i, j), c(i + 1, j)], 1.6, K.base, { over: 1, sq: 1, k: 0 }); if (j < 2) way([c(i, j), c(i, j + 1)], 1.6, K.base, { over: 1, sq: 1, k: 0 }); } way([K.E.S, c(1, 2), c(1, 1), c(1, 0), K.E.N], 1.3, K.road, { over: 1, sq: 1 }); way([c(0, 1), c(2, 1)], 1.2, K.road, { over: 1, sq: 1 }); C.forEach(([x, y], n) => { const i = n % 3, j = n / 3 | 0; for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) prop('castle_pillar', x + a * (rw / 2 - 4), y + b * (rh / 2 - 4)); if (n === 4) { box(x - 4, y - 3, x + 4, y + 3, K.road, 1); K.land('candelabra', x - 5, y - 4, { pad: 0 }); K.land('candelabra', x + 5, y - 4, { pad: 0 }); K.land('gargoyle_statue', x - 5, y + 4, { pad: 0 }); K.land('gargoyle_statue', x + 5, y + 4, { pad: 0 }); } else if (i !== 1) { box(x - 3, y - 2, x + 3, y + 2, j === 1 ? K.road : K.base); K.land(['long_table', 'castle_coffin', 'long_table', 'long_table', 0, 'castle_coffin', 'castle_coffin', 'long_table', 'long_table'][n] || 'long_table', x, y - 2, { pad: 0 }); for (const s of [-1, 1]) K.land(j ? 'armor_stand' : 'bookshelf', x + s * 6, y - rh / 2 + 4, { pad: 0 }); K.land('rose_vase', x, y + 5, { pad: 0 }); } else for (const s of [-1, 1]) K.land('armor_stand', x + s * 4, y - 3, { pad: 0 }); });
+  },
+  library(K) {
+    const { W, H, box, way, prop, cy } = K; K.fill(K.liq); K.exits({ S: .16, E: .5 }); box(5, 5, W - 7, H - 7, K.base); box(7, 7, W - 9, H - 9, K.alt); for (const [x0, x1] of [[9, 25], [29, 44], [48, 62]]) for (const [y0, y1] of [[9, cy - 6], [cy + 5, H - 11]]) for (let y = y0; y <= y1; y += 4) for (let x = x0; x <= x1; x++) if (x !== x0 + 7) prop('bookshelf', x, y); way([[K.E.S[0], H - 8], [K.E.S[0], cy], K.E.E], 1.4); way([K.E.S, [K.E.S[0], cy]], 1.4); for (const x of [27, 46]) way([[x, 8], [x, H - 10]], 1); K.disc(36, cy, 6, 4, K.road, 1, 0); K.land('long_table', 36, cy - 2, { pad: 0 }); for (const x of [20, 52]) { K.land('long_table', x, cy - 3, { pad: 0 }); K.land('candelabra', x + 4, cy - 3, { pad: 0 }); K.land('book_pile', x - 4, cy + 2, { pad: 0 }); } for (const x of [10, 30, 42, 62]) K.land('candelabra', x, cy + 3, { pad: 0 });
+  },
+  throne(K) {
+    const { W, H, box, way, prop, cy } = K, bl = tid('blood'); K.fill(K.liq); K.exits({ W: .5 }); box(4, cy - 12, W - 6, cy + 12, K.base); for (const s of [-1, 1]) { box(12, cy + s * 9 - 1, W - 28, cy + s * 9 + 1, bl); box(W * .3, cy + s * 19 - 4, W * .7, cy + s * 19 + 4, K.alt); for (const x of [W * .36, W * .64]) way([[x, cy + s * 11], [x, cy + s * 18]], 1.4, K.base, { over: 1 }); for (const x of [W * .36, W * .64]) way([[x, cy], [x, cy + s * 12]], 1.2, K.base, { br: K.base }); for (let x = 10; x < W - 24; x += 7) { K.land('castle_pillar', x, cy + s * 5, { pad: 0 }); prop('candelabra', x + 3, cy + s * 6); } for (let x = W * .34; x < W * .68; x += 5) K.land('castle_coffin', x, cy + s * 19, { pad: 0 }); K.land('gargoyle_statue', W - 24, cy + s * 9, { pad: 0 }); prop('castle_banner', W - 8, cy + s * 5); prop('rose_vase', W - 9, cy + s * 9); }
+    way([K.E.W, [W - 14, cy]], 1.6, K.road, { over: 1 }); K.boss(W - 17, cy, 8, 6.4, { jag: 0 }); K.land('throne', W - 9, cy, { pad: 0 });
+  },
+  // ---- snow ----
+  frozenlake(K) {
+    const { W, H, way, disc } = K, x = W * .56, y = H * .56; K.fill(K.base); K.patch(tid('frostrock'), .7, 6, 12); K.exits({ W: .34, N: .5 }); disc(x, y, 23, 15, K.alt, 0, .5); disc(x - 6, y + 2, 8, 5.6, K.liq, 0, .6); disc(x + 11, y - 4, 6, 4, K.liq, 0, .6); disc(x + 7, y + 8, 5, 3, K.liq); way([K.E.W, [W * .28, H * .28], [W * .48, H * .24], K.E.N], 1.5, K.road, { wob: 3 }); way([[W * .28, H * .3], [W * .16, H * .62], [W * .26, H * .88], [W * .7, H * .9]], 1.2, K.road, { wob: 3 }); way([[W * .5, H * .26], [W * .86, H * .28], [W * .9, H * .7]], 1.2, K.road, { wob: 3 }); for (const [a, b] of [[.13, .56], [.2, .62], [.12, .7]]) K.land('igloo', W * a, H * b, { pad: 0 }); K.fx('campfire', W * .17, H * .67, 90, '#ffa850', 1); K.land('ice_arch', x + 2, y - 5, { pad: 0 }); K.land('sled', W * .24, H * .56, { pad: 0 }); for (const [a, b] of [[.1, .14], [.8, .12], [.92, .9]]) K.blockDisc(W * a, H * b, 6, 4, .8);
+  },
+  switchback(K) {
+    const { W, H, way, disc } = K, n = 6, y = i => H - 10 - i * (H - 20) / (n - 1), P = []; K.fill(K.base); K.blockAll(); K.exits({ S: .3, N: .3 }); for (let i = 0; i < n; i++) P.push(...(i % 2 ? [[W - 11, y(i)], [11, y(i)]] : [[11, y(i)], [W - 11, y(i)]])); K.each((x, yy) => { for (let i = 0; i < n; i++) if (Math.abs(yy - y(i) - Math.sin(x * .2 + i) * 1.2) < 3.3 && x > 5 && x < W - 6) K.put(x, yy, i > 3 ? K.alt : K.base); }); way(P, 3, K.base, { k: 0, soft: 1 }); way(P, 1.1, K.road, { wob: 1.6 }); way([K.E.S, [K.E.S[0], y(0)]], 1.5); way([K.E.N, [K.E.N[0], y(n - 1)]], 1.5); for (let i = 1; i < n; i++) { const x = W * (.3 + .4 * ((i * .37) % 1)); if (i % 2 === 0) { way([[x, y(i)], [x + 3, y(i - 1)]], 1.1, tid('frostrock')); } else disc(x, (y(i) + y(i - 1)) / 2, 5, 2, K.liq); } K.land('ice_arch', W * .5, y(3), { pad: 0 }); K.land('igloo', W - 9, y(2) - 2, { pad: 0 }); K.land('ice_arch', W * .5, y(5), { pad: 0 });
+  },
+  icetunnels(K) {
+    const { W, H, way, disc } = K, vd = tid('void'); K.fill(vd); K.exits({ S: .3, N: .7 }); const L = [K.E.S, K.E.N, ...K.spread(12, 13, 9)]; for (const [i, j] of K.mst(L, 5)) way([L[i], L[j]], 2.4, K.base, { over: 1, wob: 5, k: 0 }); L.forEach(([a, b], i) => { if (i < 2) return; const r = K.rr(5.4, 8.4); disc(a, b, r, r * .78, K.base, 0, .4); if (i % 3 === 0) disc(a, b, r * .55, r * .38, K.liq, 0, .3); else if (i % 3 === 1) { disc(a, b, r * .6, r * .5, K.alt, 0, .5); K.land(i % 2 ? 'frozen_knight' : 'ice_crystal', a, b - 1, { pad: 0 }); } else { K.disc(a, b, 3, 2.4, K.road, 1, 0); K.land('ice_arch', a, b, { pad: 0 }); } });
+  },
+  snowflake(K) {
+    const { W, H, way, disc, cx, cy } = K; K.fill(K.liq); K.exits({ S: .5 }); const A = hex6(cx, cy, 26, 25, 6, Math.PI / 2); A.forEach(([a, b], i) => { const at = u => [cx + (a - cx) * u, cy + (b - cy) * u]; way([[cx, cy], at(1)], 2.3, K.base, { over: 1, k: 0 }); for (const u of [.6, .82]) { const [px, py] = at(u), t = Math.atan2(b - cy, a - cx); for (const s of [-1, 1]) { const l = u < .7 ? 9 : 5; way([[px, py], [px + Math.cos(t + s * .95) * l, py + Math.sin(t + s * .95) * l]], 1.6, K.base, { over: 1, k: 0 }); } } disc(...at(1), 4.4, 3.8, K.base, 0, .1); if (i) K.land(i % 2 ? 'ice_crystal' : 'frozen_knight', ...at(1), { pad: 0 }); way([[cx, cy], at(.96)], .9, K.road, { over: 1 }); }); K.ring(cx, cy, 15, 14, 1.4, K.base, 0, 0); way([K.E.S, [cx, cy]], 1.4); disc(cx, cy, 10.6, 9, K.base, 0, .1); K.boss(cx, cy, 8, 6.4, { jag: 0 }); K.land('ice_throne', cx, cy - 7, { pad: 0 });
+  },
+  // ---- toy / clock ----
+  blocktown(K) {
+    const { W, H, box, way, prop } = K, bw = (W - 12) / 4, bh = (H - 12) / 3; K.fill(K.alt); K.exits({ W: .5, E: .5 }); for (let j = 0; j < 3; j++) for (let i = 0; i < 4; i++) { const x = 6 + bw * (i + .5), y = 6 + bh * (j + .5), k = (i + j * 3) % 6; box(x - bw / 2 + 2, y - bh / 2 + 2, x + bw / 2 - 2, y + bh / 2 - 2, (i + j) % 2 ? K.base : K.alt); if (k === 2) K.disc(x, y, 4, 3, K.liq); else K.land(['gingerbread', 'toy_blocks_t', 0, 'toy_castle', 'gingerbread', 'toy_train'][k], x, y - 1, { pad: 0 }); for (const s of [-1, 1]) { prop(K.pk(['lollipop', 'candy_cane']), x + s * (bw / 2 - 2), y - bh / 2 + 2); prop(K.pk(['toy_blocks', 'gumdrop', 'gift_box']), x + s * (bw / 2 - 3), y + bh / 2 - 3); } }
+    for (let j = 0; j <= 3; j++) way([[6, 6 + j * bh], [W - 7, 6 + j * bh]], 1.2, K.road, { sq: 1 }); for (let i = 0; i <= 4; i++) way([[6 + i * bw, 6], [6 + i * bw, H - 7]], 1.2, K.road, { sq: 1 }); way([K.E.W, [6, K.E.W[1]]], 1.4); way([K.E.E, [W - 7, K.E.E[1]]], 1.4);
+  },
+  railway(K) {
+    const { W, H, way, disc, ring, cx } = K, cy = H * .52; K.fill(K.base); K.patch(K.alt, .5, 8); K.exits({ W: .8, N: .2 }); K.each((x, y) => { const d = Math.hypot((x - cx) / 1.35, y - cy); if (d < 13.5 + K.noise(x, y, 5) * 2 && d > 8.4) K.put(x, y, K.liq); }); disc(cx, cy, 11, 8, K.alt, 0, .15); ring(cx, cy, 25, 20, 1.2, K.road, 1, 0); way([K.E.W, [W * .24, H * .82]], 1.4); way([K.E.N, [W * .24, H * .24]], 1.4); way([[cx + 25, cy], [cx, cy]], 1.4); way([[cx, cy + 20], [cx, cy]], 1.4); K.boss(cx, cy, 7.4, 5.6, { jag: 0 }); K.land('toy_castle', cx, cy - 7, { pad: 0, hw: 2 }); for (const [a, b] of [[-19, -13.6], [19, 13.6]]) K.land('toy_train', cx + a, cy + b - 2, { pad: 0 }); for (const [a, b] of [[.1, .3], [.9, .28], [.9, .8], [.52, .06]]) K.land(K.pk(['gingerbread', 'toy_blocks_t']), W * a, H * b, { pad: 0 }); for (const q of hex6(cx, cy, 28.4, 23, 18, .1)) K.row(['candy_cane', 'lollipop', 'gumdrop'], [q]);
+  },
+  gears(K) {
+    const { W, H, way, disc, cx } = K; K.fill(K.liq); K.exits({ S: .26, N: .74 }); const L = [[W * .27, H * .78, 11], [W * .7, H * .72, 9], [W * .47, H * .46, 11], [W * .16, H * .42, 7], [W * .82, H * .42, 8], [W * .72, H * .18, 10], [W * .28, H * .17, 9]]; const B = [[0, 1], [0, 2], [1, 2], [2, 3], [0, 3], [2, 4], [1, 4], [4, 5], [2, 6], [6, 5], [3, 6]]; for (const [a, b] of B) way([L[a], L[b]], 1.6, K.base, { over: 1 }); L.forEach(([x, y, r], n) => { const teeth = Math.round(r * 1.5); K.each((X, Y) => { const d = Math.hypot(X - x, Y - y), a = Math.atan2(Y - y, X - x) + n * .3; if (d < r - 1.4 || d < r + .7 && Math.cos(a * teeth) > 0) K.put(X, Y, K.base); if (d < r - 2.6 && d > r - 5) K.put(X, Y, K.alt); if (d < 2.6) K.put(X, Y, K.road, 1); }); K.land(['clock_tower', 'gear_big', 'pendulum', 'boiler', 'gear_big', 'clock_tower', 'boiler'][n], x, y - 1, { pad: 0 }); }); for (const [a, b] of B) { const [x0, y0, r0] = L[a], [x1, y1, r1] = L[b], l = Math.hypot(x1 - x0, y1 - y0), p = u => [x0 + (x1 - x0) * u, y0 + (y1 - y0) * u]; way([p((r0 - 2) / l), p(1 - (r1 - 2) / l)], .8); } way([K.E.S, [L[0][0], L[0][1] + 5]], 1.4, K.road, { over: 1 }); way([K.E.N, [L[5][0], L[5][1] - 5]], 1.4, K.road, { over: 1 });
+  },
+  clockface(K) {
+    const { W, H, way, disc, ring, cx, cy } = K; K.fill(K.liq); K.exits({ S: .5, E: .5 }); ring(cx, cy, 27, 26, 3.4, K.base, 0, 0); ring(cx, cy, 27, 26, 1, K.road, 1, 0); ring(cx, cy, 17, 16, 1.8, K.alt, 0, 0); for (const [i, q] of hex6(cx, cy, 27, 26, 12).entries()) { disc(...q, i % 3 ? 2 : 3.4, i % 3 ? 2 : 3, K.alt, 0, 0); const o = [cx + (q[0] - cx) * 1.12, cy + (q[1] - cy) * 1.1]; if (i % 3) K.land(i % 2 ? 'gear_big' : 'tesla_coil', ...[cx + (q[0] - cx) * .93, cy + (q[1] - cy) * .93], { pad: 0 }); if (i % 3 === 1) way([q, [cx + (q[0] - cx) * .62, cy + (q[1] - cy) * .62]], 1.2, K.base, { over: 1 }); } disc(cx, cy, 11, 9.4, K.base, 0, 0); way([[cx, cy], [cx - 20, cy - 13]], 1.8, K.base, { over: 1 }); way([[cx, cy], [cx + 7, cy - 16]], 1.6, K.base, { over: 1 }); way([[cx - 18, cy - 12], [cx, cy]], .8); way([[cx + 6, cy - 15], [cx, cy]], .8); way([K.E.S, [cx, cy + 25]], 1.4, K.road, { over: 1 }); way([K.E.E, [cx + 26, cy]], 1.4, K.road, { over: 1 }); K.boss(cx, cy, 7.4, 6, { jag: 0 }); K.land('clock_tower', cx, cy - 7, { pad: 0 });
+  },
+  // ---- sky ----
+  skyisles(K) {
+    const { W, H, way, disc } = K; K.fill(K.liq); K.exits({ W: .3, E: .42, S: .7 }); const L = [K.E.W, K.E.E, K.E.S, ...K.spread(13, 12.5, 9)]; L.forEach(([a, b], i) => { const r = i < 3 ? 4.6 : K.rr(4.6, 8.2); disc(a, b, r, r * .72, K.base, 0, .6); disc(a, b - .4, r * .66, r * .46, i < 3 ? K.base : K.alt, 0, .5); }); for (const [i, j] of K.mst(L, 5)) { way([L[i], L[j]], 1.6, K.base, { k: 0, wob: 2.4, soft: 1 }); } L.slice(3).forEach(([a, b], i) => { if (i % 4 === 0) K.land('angel_broken', a, b - 1, { pad: 0 }); if (i % 4 === 2) K.land('sky_crystal', a, b - 1, { pad: 0 }); if (i % 5 === 1) disc(a, b, 2.2, 1.4, tid('water'), 0, .3); });
+  },
+  skygarden(K) {
+    const { W, H, way, disc, ring, cx, cy } = K, wt = tid('water'); K.fill(K.liq); K.exits({ W: .5, N: .5 }); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const x = cx + a * 17, y = cy + b * 14; disc(x, y, 13, 10.6, K.base, 0, .15); disc(x, y, 10, 8, K.alt, 0, .1); ring(x, y, 7, 5.4, .8, K.road, 1, 0); disc(x, y, 4, 3, wt, 0, .1); for (const q of hex6(x, y, 9, 7, 8, .4)) K.row(['sky_flower', 'sky_flower', 'sky_tree'], [q]); way([[x + a * -7, y], [cx, y]], 1, K.road); way([[x, y + b * -5], [x, cy]], 1, K.road); } disc(cx, cy, 11, 9, K.base, 0, .1); way([K.E.W, [W - 8, cy]], 1.5); way([K.E.N, [cx, H - 9]], 1.5); disc(cx, cy, 6, 5, K.road, 1, 0); K.land('angel_statue', cx, cy - 1); for (const [a, b] of [[-5, -4], [5, -4], [-5, 5], [5, 5]]) K.land('sky_lamp', cx + a, cy + b, { pad: 0 }); K.land('heaven_gate', cx, 9, { pad: 0 });
+  },
+  stairway(K) {
+    const { W, H, way, disc, cx } = K; K.fill(K.liq); K.exits({ S: .5 }); const S = [[cx, H - 9, 8], [cx - 9, H - 22, 9], [cx + 8, H - 33, 10], [cx - 7, H - 45, 10], [cx, 15, 19]]; for (let i = 1; i < S.length; i++) way([S[i - 1], S[i]], 1.8, K.base, { over: 1, k: 0 }); S.forEach(([x, y, r], i) => { disc(x, y, r, i > 3 ? 11 : r * .66, K.base, 0, .3); disc(x, y, r * .66, i > 3 ? 8 : r * .4, K.alt, 0, .4); for (const s of [-1, 1]) K.land('sky_pillar', x + s * (r * .7), y - 2, { pad: 0 }); }); for (const [x, y] of [[10, H - 38], [W - 10, H - 20], [W - 9, H - 48], [9, H - 58]]) { disc(x, y, 6, 4.4, K.base); disc(x, y, 3, 2, K.alt); K.land('sky_crystal', x, y - 1, { pad: 0 }); } way([S[1], [10, H - 38], S[3]], 1.3, K.base); way([S[0], [W - 10, H - 20], S[2], [W - 9, H - 48], S[3]], 1.3, K.base); way([[9, H - 58], S[3]], 1.3, K.base); way([K.E.S, ...S.map(q => q.slice(0, 2))], 1); K.boss(cx, 16, 8.4, 6, { jag: 0 }); K.land('heaven_gate', cx, 7, { pad: 0 }); for (const s of [-1, 1]) K.land('angel_statue', cx + s * 8, 9, { pad: 0 });
+  },
+  // ---- volcano / hell ----
+  lavarivers(K) {
+    const { W, H, way, disc } = K; K.fill(K.base); K.patch(K.alt, .6, 7); K.exits({ N: .2, E: .7 }); for (const o of [.18, .5, .82]) K.each((x, y) => { const c = W * o + (H / 2 - y) * .55 + Math.sin(y * .24 + o * 9) * 3; if (Math.abs(x - c) < 1.6 + K.noise(x, y, 5) * 1.8) K.put(x, y, K.liq); }); disc(W * .88, H * .18, 7, 5, K.liq); disc(W * .1, H * .85, 6, 4, K.liq); const Y = [.24, .54, .8]; way([K.E.N, [W * .2, H * .24], [W * .5, H * .26], [W * .74, H * .24]], 1.4, K.road, { wob: 2 }); way([[W * .1, H * .54], [W * .36, H * .52], [W * .62, H * .54], [W * .86, H * .62], K.E.E], 1.4, K.road, { wob: 2 }); way([[W * .2, H * .84], [W * .5, H * .8], [W * .84, H * .84], [W * .88, H * .66]], 1.2, K.road, { wob: 2 }); way([[W * .2, H * .24], [W * .12, H * .54], [W * .22, H * .84]], 1.2, K.road, { wob: 1 }); way([[W * .52, H * .27], [W * .4, H * .52], [W * .5, H * .8]], 1.2, K.road, { wob: 1 }); K.land('dragon_skull', W * .62, H * .4, { hw: 1 }); K.land('basalt_columns', W * .3, H * .38, { pad: 0 }); K.land('basalt_columns', W * .7, H * .68, { pad: 0 });
+  },
+  nest(K) {
+    const { W, H, way, disc } = K, c = K.caves(.55, 4); K.fill(K.liq); K.each((x, y, i) => { if (c[i]) K.put(x, y, K.base); }); K.exits({ W: .3, E: .66 }); const L = [K.E.W, K.E.E, [W * .3, H * .28], [W * .24, H * .74], [W * .52, H * .5], [W * .78, H * .26], [W * .68, H * .78]]; L.slice(2).forEach(([a, b], i) => { disc(a, b, 9, 7, K.base); disc(a, b, 6, 4.4, K.alt); K.ring(a, b, 7.4, 5.6, .6, K.road, 0, .1); for (const q of hex6(a, b, 2.4, 1.8, 3, i)) K.land('dragon_egg', ...q, { pad: 0 }); }); for (const [i, j] of [[0, 2], [2, 4], [4, 1], [2, 3], [3, 4], [4, 5], [5, 1], [4, 6], [6, 1], [3, 6], [2, 5]]) way([L[i], L[j]], 1.3, K.road, { wob: 3 }); K.land('dragon_skull', W * .52, H * .4, { hw: 1 });
+  },
+  crater(K) {
+    const { W, H, way, disc, ring, cx } = K, cy = H * .47; K.fill(K.base); K.patch(K.alt, .58, 7); K.exits({ W: .8, S: .7 }); K.each((x, y) => { const d = Math.hypot((x - cx) / 1.2, y - cy); if (d > 27 + K.noise(x, y, 4) * 4 && y < H * .72) K.put(x, y, K.liq); if (d < 17 + K.noise(x, y, 5) * 2) K.put(x, y, K.liq); }); disc(cx, cy, 11.5, 9.4, K.base, 0, .3); ring(cx, cy, 26, 21.4, 1.1, K.road, 1, 0); way([K.E.W, [W * .3, H * .84], [W * .6, H * .88], K.E.S], 1.4, K.road, { wob: 1 }); way([[cx - 4, H * .86], [cx, cy + 20]], 1.4); way([[cx, cy - 21], [cx, cy]], 1.5); way([[cx - 25, cy], [cx, cy]], 1.3); way([[cx + 25, cy], [cx, cy]], 1.3); K.boss(cx, cy, 8.6, 6.8); K.land('dragon_skull', cx, cy - 25, { hw: 1 }); for (const q of [[-18, -14], [18, -14], [-19, 13], [19, 13]]) K.land('obsidian_shard', cx + q[0], cy + q[1], { pad: 0 });
+  },
+  hellgate(K) {
+    const { W, H, way, disc } = K, x = W * .36 | 0, y = H * .6 | 0; K.fill(K.base); K.patch(K.alt, .56, 7); K.exits({ N: x / W, E: y / H }); K.each((a, b) => { const n = K.noise(a, b, 7, 5), r = Math.min(Math.abs(a - x), Math.abs(b - y)); if (n > .56 && r > 3 + K.noise(a, b, 3)) K.put(a, b, K.liq); if (Math.min(a, b, W - 1 - a, H - 1 - b) < 2 + K.noise(a, b, 4) * 2) K.put(a, b, K.liq); }); way([K.E.N, [x, y], K.E.E], 1.8, K.road, {}); way([[6, y], [x, y]], 1.4); way([[x, y], [x, H - 7]], 1.4); disc(x, y, 7, 5.6, K.road, 1, .1); K.land('skull_gate', x, 11, { pad: 0 }); K.land('demon_statue', x, y - 1); for (let a = x + 11; a < W - 8; a += 7) for (const s of [-3, 3]) K.land(s < 0 ? 'hell_brazier' : 'chain_post', a, y + s, { pad: 0 }); for (let b = 17; b < y - 6; b += 6) for (const s of [-3, 3]) K.land('hell_brazier', x + s, b, { pad: 0 }); way([[x + 18, y], [x + 18, H * .2], [x, H * .28]], 1.2, K.road, { wob: 2 }); disc(W * .82, H * .24, 6, 4.4, K.base); way([[W * .82, H * .24], [x + 18, H * .3]], 1.2); K.land('soul_cage', W * .82, H * .23, { pad: 0 });
+  },
+  souls(K) {
+    const { W, H, way, disc } = K, bl = tid('blood'); K.fill(bl); K.exits({ W: .3, E: .7 }); const L = [K.E.W, K.E.E, ...K.spread(14, 12, 9)]; L.forEach(([a, b], i) => { const r = K.rr(4.8, 7.6); disc(a, b, r, r * .74, K.base, 0, .6); disc(a, b, r * .5, r * .38, i % 2 ? K.alt : K.base, 0, .6); }); for (const [i, j] of K.mst(L, 6)) way([L[i], L[j]], 1.1, K.road, { br: tid('bonetile'), wob: 1.6 }); L.slice(2).forEach(([a, b], i) => K.land(['soul_cage', 'blood_obelisk', 'skull_pile', 'demon_statue', 'hell_brazier'][i % 5], a, b - 1, { pad: 0 }));
+  },
+  pentagram(K) {
+    const { W, H, way, disc, ring, cx, cy } = K, bl = tid('blood'); K.fill(K.liq); K.exits({ W: .5 }); const A = hex6(cx + 2, cy, 27, 25, 5); ring(cx + 2, cy, 27, 25, 2.6, K.base, 0, 0); for (let i = 0; i < 5; i++) way([A[i], A[(i + 2) % 5]], 2, K.base, { over: 1, k: 0 }); for (let i = 0; i < 5; i++) way([A[i], A[(i + 2) % 5]], .8, bl, { over: 1, k: 0 }); for (let i = 0; i < 5; i++) for (const u of [.17, .32, .5, .68, .83]) { const a = A[i], b = A[(i + 2) % 5], p = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u], t = Math.atan2(b[1] - a[1], b[0] - a[0]) + Math.PI / 2; way([[p[0] - Math.cos(t) * 2, p[1] - Math.sin(t) * 2], [p[0] + Math.cos(t) * 2, p[1] + Math.sin(t) * 2]], 1, K.road, { over: 1 }); } A.forEach(q => { disc(...q, 4.6, 3.8, K.base, 0, 0); K.land('hell_brazier', ...q, { pad: 0 }); }); ring(cx + 2, cy, 27, 25, .9, K.road, 1, 0); way([K.E.W, [cx - 24, cy]], 1.5, K.road, { over: 1 }); way([[cx - 24, cy], [cx, cy]], 1.4, K.road, { over: 1 }); disc(cx + 2, cy, 11, 9.4, K.base, 0, 0); K.boss(cx + 2, cy, 8.6, 6.8, { jag: 0 }); K.land('hell_throne', cx + 2, cy - 8, { pad: 0 }); for (const s of [-1, 1]) K.land('demon_statue', cx + 2 + s * 7, cy - 7, { pad: 0 });
+  },
+  // ---- generated dungeons, any theme ----
+  maze(K) {
+    const { W, H, way } = K, c = 8, nx = Math.floor((W - 6) / c), ny = Math.floor((H - 6) / c), ox = (W - (nx - 1) * c) / 2, oy = (H - (ny - 1) * c) / 2, p = (x, y) => [ox + x * c, oy + y * c], O = Array.from({ length: nx * ny }, () => []); K.fill(K.base); K.patch(K.alt, .6, 5); const g = K.ter.slice(); K.blockAll(); if (!K.dungeon) K.ter.set(g);
+    K.maze(nx, ny, (x, y, a, b) => { way([p(x, y), p(x + a, y + b)], 2, K.base, { over: 1, sq: 1, k: 0 }); way([p(x, y), p(x + a, y + b)], .6, K.road, { over: 1, sq: 1 }); O[y * nx + x].push((y + b) * nx + x + a); O[(y + b) * nx + x + a].push(y * nx + x); }, .1);
+    const d = Array(nx * ny).fill(-1), s = (ny >> 1) * nx, q = [s]; d[s] = 0; for (let k = 0; k < q.length; k++) for (const n of O[q[k]]) if (d[n] < 0) { d[n] = d[q[k]] + 1; q.push(n); } const e = q[q.length - 1], C = i => p(i % nx, i / nx | 0), dead = q.filter(i => new Set(O[i]).size === 1 && i !== s && i !== e); K.disc(...C(s), 3.4, 3.4, K.road, 1, 0); K.disc(...C(e), 4, 3.6, K.base, 0, 0); K.dyn(C(s), C(e), dead.concat(q.filter((_, i) => i > 3 && i % 6 === 0)).map(C)); K.boss(...C(e), 3.4, 3, { mark: 0 });
+  },
+  rooms(K) {
+    const { W, H, way, box, prop, disc } = K, nx = 4, ny = 3, rw = (W - 6) / nx, rh = (H - 6) / ny, L = []; K.fill(K.base); K.blockAll(); for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) L.push([3 + rw * (i + .5) + K.rr(-1.4, 1.4), 3 + rh * (j + .5) + K.rr(-1.2, 1.2), K.rr(rw * .29, rw * .4), K.rr(rh * .28, rh * .38)]); const s = K.ri(0, 2) * nx, t = K.ri(0, 2) * nx + nx - 1; const E = K.mst(L, 3); for (const [i, j] of E) { const a = L[i], b = L[j]; way([[a[0], a[1]], [b[0], a[1]], [b[0], b[1]]], 1.7, K.base, { over: 1, sq: 1, k: 0 }); }
+    L.forEach(([x, y, a, b], i) => { if (i % 4 === 1 && i !== s && i !== t) disc(x, y, a + 1, b + 1, K.base, 0, 0); else box(x - a, y - b, x + a, y + b, K.base); if (i !== s && i !== t) { const k = K.ri(0, 4); if (k === 0) disc(x, y, a * .5, b * .45, K.liq, 0, .2); else if (k === 1) box(x - a + 2, y - b + 2, x + a - 2, y + b - 2, K.alt); else if (k === 2) for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) prop(K.pillar(), x + u * a * .55, y + v * b * .5); else if (k === 3 && K.P.land.length) K.land(K.pk(K.P.land), x, y - 1, { pad: 0 }); } }); for (const [i, j] of E) { const a = L[i], b = L[j]; way([[a[0], a[1]], [b[0], a[1]], [b[0], b[1]]], .8, K.road, { br: K.base, sq: 1, soft: 1 }); }
+    K.dyn(L[s], L[t], L.filter((_, i) => i !== s && i !== t).map(([x, y, a, b]) => [x + a * .7, y - b * .6])); K.boss(L[t][0], L[t][1], Math.min(6, L[t][2]), Math.min(5, L[t][3]), { jag: 0, mark: 0 });
+  },
+  arena(K) {
+    const { W, H, disc, ring, way } = K, cx = (W - 1) / 2, cy = (H - 1) / 2; K.fill(K.base); K.dungeon ? K.fill(K.liq) : K.each((x, y) => { if (((x - cx) / (W / 2 - 1.5)) ** 2 + ((y - cy) / (H / 2 - 1.5)) ** 2 > 1) K.block(x, y); }); disc(cx, cy, W / 2 - 2.6, H / 2 - 2.6, K.base, 1, 0); ring(cx, cy, W / 2 - 4.4, H / 2 - 4.4, .7, K.alt, 1, 0); disc(cx, cy, W * .23, H * .23, K.road, 1, 0); ring(cx, cy, W * .16, H * .16, .4, K.alt, 1, 0); const sty = (K.D.seed || 0) % 3; if (sty) for (const [a, b] of sty === 1 ? [[-1, -1], [1, -1], [-1, 1], [1, 1]] : [[0, -1], [0, 1]]) { const X = Math.round(cx + a * W * .2), Y = Math.round(cy + b * H * .22); K.prop(K.pillar(), X, Y); } for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) K.fx('brazier', a < 0 ? Math.round(W * .2) : W - 1 - Math.round(W * .2), b < 0 ? Math.round(H * .2) : H - 1 - Math.round(H * .2), 110, '#ffa040', 1);
+    K.dyn([Math.round(W * .18), Math.round(cy)], [Math.round(W * .82), Math.round(cy)], []); K.Z.boss = { x: Math.round(W * .5) * T, y: Math.round(H * .5) * T }; K.noScatter = 1;
+  },
+  cave(K) {
+    const { W, H, way, disc } = K, c = K.caves(.58, 5); K.fill(K.base); K.patch(K.alt, .6, 6); K.each((x, y, i) => { if (!c[i]) K.block(x, y); }); const a = [7, K.ri(10, H - 11)], b = [W - 9, K.ri(10, H - 11)], M = [a, [W * .3, K.rr(10, H - 11)], [W * .55, K.rr(10, H - 11)], [W * .76, K.rr(10, H - 11)], b]; way(M, 2, K.base, { over: 1, k: 0, wob: 3 }); way(M, .8, K.road, { wob: 0, br: K.base }); disc(...a, 5, 4, K.base); disc(...b, 7, 6, K.base); for (let k = 0; k < 3; k++) { const [x, y] = [K.rr(16, W - 18), K.rr(10, H - 11)]; if (M.every(m => Math.hypot(m[0] - x, m[1] - y) > 6)) { disc(x, y, 6, 4.6, K.base); disc(x, y, 3, 2, K.dungeon ? tid('glowwater') : K.liq); } } K.dyn(a, b, K.spread(9, 11, 6, (x, y) => c[K.ix(x, y)])); K.boss(...b, 5, 4, { mark: 0 });
+  },
+  /** one small open floor: the walls are only the rim, every pattern inside is flat */
+  tower(K) {
+    const { W, H, disc, box, ring, way } = K, cx = (W - 1) / 2, cy = (H - 1) / 2, rx = W / 2 - 3, ry = H / 2 - 3, a = [Math.round(cx), Math.round(cy + ry) - 2], b = [Math.round(cx), Math.round(cy - ry) + 2]; K.fill(K.base); K.blockAll();
+    if ((K.D.seed || 0) % 2) disc(cx, cy, rx + .5, ry + .5, K.base, 0, 0); else box(Math.round(cx - rx), Math.round(cy - ry), Math.round(cx + rx), Math.round(cy + ry), K.base);
+    ring(cx, cy, rx * .74, ry * .74, .6, K.alt, 0, 0); way([a, b], 1); disc(cx, cy, 4, 3.4, K.road, 1, 0); disc(...a, 2.6, 2, K.road, 1, 0); disc(...b, 2.6, 2, K.road, 1, 0);
+    K.dyn(a, b, []); K.Z.boss = { x: mid(Math.round(cx)), y: mid(Math.round(cy - ry * .3)) }; K.noScatter = 1;
+  },
+};
+
+/** fills the wide stretches of a big field map: glades and side rooms off the beaten track, ponds, stone rings, camps, thickets with a chest inside */
+function enrich(K) {
+  const { Z, P, D, W, H, ter, wall, keep = Z.keep, inb, base, alt, liq, road, R, rr, ri, pk, disc, way, place } = K, dg = K.dungeon, ix = (x, y) => y * W + x, has = L => (L || []).filter(n => META.props[n]), mids = has(P.mid), lands = has(P.land).filter(n => META.props[n].w < 130 && !/throne|castle$|^windmill|ship$|lighthouse/.test(n)), trees = has(P.tree), small = has(P.small), flowers = small.filter(n => /flower|berry|shroom|coral|fern|shell|bush/.test(n));
+  const N_ = [], open = i => ter[i] >= LIQ && !wall[i], L = [], want = Math.round(W * H / 620), fire = /beach|coral|sky|toy|orchard|meadow|jungle/.test(D.theme) ? null : 'campfire';
+  const free = (x, y) => inb(x, y) && x > 3 && y > 3 && x < W - 4 && y < H - 4 && !Z.solid[ix(x, y)] && !keep[ix(x, y)] && ter[ix(x, y)] >= LIQ && !wall[ix(x, y)];
+  const put = (n, x, y, o) => { x = Math.round(x); y = Math.round(y); const m = META.props[n]; if (!m) return; const r = m.solid ? m.hw || 0 : 0; for (let i = x - r; i <= x + r; i++) for (let j = y - (m.solid ? m.up || 0 : 0); j <= y; j++) if (!free(i, j)) return; if (place(n, x, y, o)) for (let j = y - 1; j <= y + 1; j++) for (let i = x - r - 1; i <= x + r + 1; i++) if (free(i, j)) keep[ix(i, j)] = 1; };
+  /** nearest cell that passes f, searched in growing rings */
+  const seek = (x, y, f, r0 = 1, r1 = 26) => { for (let r = r0; r <= r1; r++) { let b = null, bd = 1e9; for (let k = 0; k < r * 6; k++) { const a = k / (r * 6) * TAU, u = Math.round(x + Math.cos(a) * r), v = Math.round(y + Math.sin(a) * r); if (inb(u, v) && u > 4 && v > 4 && u < W - 5 && v < H - 5 && f(ix(u, v))) { const d = Math.hypot(u - x, v - y); if (d < bd) { bd = d; b = [u, v]; } } } if (b) return b; } return null; };
+  const chest = (x, y) => { if (META.props.chest && place('chest', x, y)) { keep[ix(x, y)] = 1; Z.treasure.push({ x: mid(x), y: mid(y) + 14 }); } };
+  const dress = (x, y, r, n) => { for (let k = 0; k < n; k++) { const a = R() * TAU, q = r * rr(.55, .95); put(pk(mids.length ? mids : small), x + Math.cos(a) * q, y + Math.sin(a) * q * .8); } };
+  for (let t = 0; t < 1400 && L.length < want; t++) {
+    const x = ri(9, W - 10), y = ri(8, H - 9); if (L.some(p => Math.hypot(p[0] - x, (p[1] - y) * 1.15) < 13.5)) continue; if (K.arena && Math.hypot(x - K.arena[0], y - K.arena[1]) < Math.max(12, K.arena[2] + 7)) continue; if (K.pads.some(p => Math.hypot(p[0] - x, p[1] - y) < 11)) continue;
+    let q = 0, w = 0, l = 0, k = 0, s = 0, p = 0; for (let j = -3; j <= 3; j++) for (let i = -4; i <= 4; i++) { const c = ix(x + i, y + j); q++; if (keep[c]) k++; if (ter[c] === road) p++; if (Z.solid[c]) s++; if (wall[c]) w++; else if (ter[c] < LIQ) l++; } if (k > q * .12 || s > 4 || p > q * .3) continue; w /= q; l /= q;
+    const n = L.length, close = w > .55 || dg && l > .55; if (l > .3 && !close || w > .15 && !close) { if (l > .8 && !dg && R() < .3) { const e = seek(x, y, open, 4, 14); if (!e) continue; L.push([x, y]); disc(x, y, 3.6, 2.8, base); way([[x, y], e], .7, road); put(pk(trees), x - 1, y - 1); if (R() < .4) chest(x + 1, y); else dress(x, y, 2, 1); } continue; }
+    if (close) { // a pocket in the woods or a side room
+      const e = seek(x, y, open, 6, 24); if (!e) continue; L.push([x, y]); N_.push([x, y]); const r = rr(4, 6.4), g = n % 3 === 1 ? alt : base; if (dg && n % 2) K.box(x - r, y - r * .75, x + r, y + r * .75, g); else disc(x, y, r, r * .8, g, 0, dg ? .3 : .6); way([[x, y], [(x + e[0]) / 2 + rr(-3, 3), (y + e[1]) / 2 + rr(-3, 3)], e], dg ? 1.2 : 1, n % 2 ? road : base, { over: dg, k: 1, wob: dg ? 0 : 2 });
+      if (n % 3 === 0) { chest(x, y - 1); dress(x, y, r, 2); } else if (n % 3 === 1 && lands.length) { put(pk(lands), x, y - 1, { pad: 0 }); dress(x, y, r, 1); } else { if (!dg && R() < .5) disc(x, y, r * .5, r * .36, liq); dress(x, y, r, 3); } continue;
+    }
+    L.push([x, y]); const e = seek(x, y, i => ter[i] === road && open(i), 3, 20), trail = (r = .8) => { if (e) way([[x, y], e], r, road, { wob: 2 }); }, v = (n * 5 + ri(0, 1)) % 9;
+    if (v === 0 && !dg || v === 5 && !dg) { const r = rr(3.4, 5.4); disc(x, y, r, r * .7, liq, 0, .9); if (r > 4.4) disc(x + r * .3, y, 1.2, .9, base); for (let k = 0; k < 5; k++) { const a = R() * TAU; put(pk(small), x + Math.cos(a) * (r + 1.4), y + Math.sin(a) * (r * .7 + 1.4)); } }
+    else if (v === 1 || v === 6) { trail(); disc(x, y, 2.6, 2, road, 1); const c = pk(lands.length ? lands : trees); put(c, x, y - 3); const m = K.marker(), N = 6; for (let k = 0; k < N; k++) { const a = (k + .5) / N * TAU; put(m === 'brazier' ? pk(trees) : m, x + Math.cos(a) * 5, y + Math.sin(a) * 3.8); } }
+    else if (v === 2 && fire && META.vfx?.campfire) { trail(); disc(x, y, 3.4, 2.6, alt === base ? road : alt, 1); K.fx('campfire', x, y, 95, '#ffa850', 1); dress(x, y, 4.6, 4); }
+    else if (v === 3 || v === 7) { const r = rr(4, 5.4); if (dg) { for (let k = 0; k < 7; k++) { const a = k / 7 * TAU; put(pk(trees), x + Math.cos(a) * r, y + Math.sin(a) * r * .8); } } else { K.blockDisc(x, y, r, r * .8, .5); disc(x, y, 2, 1.6, base); way([[x, y], [x + r * (R() < .5 ? -1.3 : 1.3), y + 1]], .7, base); } chest(x, y); }
+    else if (v === 4) { const r = 4.5; disc(x, y, r, r * .78, alt); for (let q = 1; q < r; q += 1.2) for (let k = 0, c = Math.round(q * 5); k < c; k++) if (R() < .7) { const X = Math.round(x + Math.cos(k / c * TAU) * q), Y = Math.round(y + Math.sin(k / c * TAU) * q * .78); if (free(X, Y)) place(flowers.length ? flowers[Math.round(q) % flowers.length] : pk(small), X, Y, { dx: rr(-6, 6), dy: rr(-5, 5) }); } }
+    else { trail(); disc(x, y, 4, 3, alt, 0, .8); dress(x, y, 4, 5); for (let k = 0; k < 4; k++) put(pk(trees), x + rr(-5, 5), y + rr(-4, -2)); }
+  }
+  // side paths between neighbouring glades make loops, so nobody has to walk back the same way
+  N_.forEach(([x, y], n) => { if (n % 4 === 3) return; let b = null, bd = 32; for (const q of N_) { const d = Math.hypot(q[0] - x, q[1] - y); if (d > 1 && d < bd) { bd = d; b = q; } } if (b && (b[0] > x || n % 2)) way([[x, y], [(x + b[0]) / 2 + rr(-4, 4), (y + b[1]) / 2 + rr(-4, 4)], b], dg ? 1.1 : .9, n % 2 ? base : road, { over: dg, wob: dg ? 0 : 2 }); });
+}
+const FLOAT = { swamp: ['lilypads', 'lilypads', 'cattail'], meadow: ['lilypads', 'reed'], forest: ['lilypads', 'reed'], bamboo: ['lilypads'], jungle: ['lilypads', 'cattail'], beach: ['beach_rock', 'buoy'], orchard: ['lilypads', 'reed'], town: ['lilypads', 'reed'], ruins: ['lilypads'] };
+const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+/** turns a layout into a playable zone: borders, guaranteed roads, scatter, lights, reachability, spawn bands, minimap */
+function finishZone(K) {
+  K.real(); if (K.D.lw) enrich(K); const { Z, D, P, R, W, H, ter, wall, ix, inb, noise, base, alt, liq, road, pk, prop } = K, th = D.theme, N = W * H, keep = Z.keep, solid = Z.solid, planks = tid('planks'), dark = P.light || 0;
+  for (const [x, y, r] of K.pads) K.disc(x, y, r, r * .8, road, 1, .1);
+  // what the player must be able to reach
+  const goals = [...Z.portals, ...(Z.start ? [Z.start] : []), ...(Z.exitSpot ? [Z.exitSpot] : []), ...(Z.boss ? [Z.boss] : [])].map(p => [cell(p.x), cell(p.y)]);
+  const dropAt = (x, y) => { Z.props = Z.props.filter(p => { const m = p.m, hw = Math.max(m.hw || 0, m.gate || 0); return !(m.solid && Math.abs(p.cx - x) <= hw && y <= p.cy && y >= p.cy - (m.up || 0)); }); solid[ix(x, y)] = 0; };
+  for (const [x, y] of goals) { const i = ix(x, y); if (solid[i]) dropAt(x, y); if (ter[i] < LIQ) ter[i] = base; wall[i] = 0; keep[i] = 1; }
+  // border
+  K.each((x, y, i) => { const e = Math.min(x, y, W - 1 - x, H - 1 - y); if (K.dungeon) { if (e < 2 && !keep[i]) ter[i] = th === 'sewer' ? tid('void') : liq; } else if (e < 2 && !keep[i] && ter[i] >= LIQ) wall[i] = 1; });
+  // every sizeable piece of land is joined to the first exit by a straight bridge or trail
+  const open = i => ter[i] >= LIQ && !wall[i] && !solid[i], edge = i => { const x = i % W, y = i / W | 0; return x < 2 || y < 2 || x > W - 3 || y > H - 3; };
+  const flood = (s, seen) => { const q = [s]; seen[s] = 1; for (let k = 0; k < q.length; k++) { const x = q[k] % W, y = q[k] / W | 0; for (const [a, b] of N4) { if (!inb(x + a, y + b)) continue; const n = ix(x + a, y + b); if (!seen[n] && open(n) && !edge(n)) { seen[n] = 1; q.push(n); } } } return q; };
+  const s0 = ix(...goals[0]);
+  // closed yards and the banks under a town wall stay closed
+  if (K.seal) { const seen = new Uint8Array(N); for (const [x, y] of goals) if (!seen[ix(x, y)]) flood(ix(x, y), seen); for (let i = 0; i < N; i++) if (!seen[i] && open(i) && !edge(i)) solid[i] = 1; }
+  for (let pass = 0; pass < 24; pass++) {
+    const seen = new Uint8Array(N), main = flood(s0, seen); let target = null; for (const [x, y] of goals) if (!seen[ix(x, y)]) { target = flood(ix(x, y), seen); break; }
+    if (!target) for (let i = 0; i < N; i++) if (!seen[i] && open(i) && !edge(i)) { const c = flood(i, seen); if (c.length >= 16) { target = c; break; } }
+    if (!target) break;
+    const from = new Int32Array(N).fill(-2), tg = new Uint8Array(N), q = main.slice(); for (const i of target) tg[i] = 1; for (const i of main) from[i] = -1; let hit = -1;
+    for (let k = 0; k < q.length && hit < 0; k++) { const x = q[k] % W, y = q[k] / W | 0; for (const [a, b] of N4) { const X = x + a, Y = y + b; if (X < 2 || Y < 2 || X > W - 3 || Y > H - 3) continue; const n = ix(X, Y); if (from[n] !== -2) continue; from[n] = q[k]; if (tg[n]) { hit = n; break; } q.push(n); } }
+    if (hit < 0) { if (target.length) for (const i of target) wall[i] = 2; continue; }
+    let r = hit; while (from[r] >= 0) r = from[r]; const a = [r % W, r / W | 0], b = [hit % W, hit / W | 0], n = Math.ceil(Math.hypot(a[0] - b[0], a[1] - b[1]) * 2); for (let k = 0; k <= n; k++) for (const [u, v] of [[0, 0], [1, 0], [0, 1]]) { const x = Math.round(lerp(a[0], b[0], k / n)) + u, y = Math.round(lerp(a[1], b[1], k / n)) + v; if (inb(x, y) && solid[ix(x, y)]) dropAt(x, y); } K.way([a, b], 1, base);
+  }
+  // the main roads stay clear of scatter
+  const from = new Int32Array(N).fill(-2), q0 = [s0]; from[s0] = -1; for (let k = 0; k < q0.length; k++) { const x = q0[k] % W, y = q0[k] / W | 0; for (const [a, b] of N4) { const n = ix(x + a, y + b); if (inb(x + a, y + b) && from[n] === -2 && open(n) && !edge(n)) { from[n] = q0[k]; q0.push(n); } } }
+  for (const [x, y] of goals) for (let i = ix(x, y); i >= 0; i = from[i]) { keep[i] = 1; if (inb(i % W + 1, 0)) keep[i + 1] = 1; if (i + W < N) keep[i + W] = 1; }
+  // dressing of the ground: stone rims around pits, sandy shores around water
+  const c = ter.slice(), near = (x, y, f, r = 1) => { for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) if (inb(x + a, y + b) && f(c[ix(x + a, y + b)])) return true; return false; };
+  if (P.rim) K.each((x, y, i) => { if ((c[i] === alt || c[i] === road) && c[i] !== planks && near(x, y, t => t < LIQ)) ter[i] = base; });
+  else if (P.shore) { const sh = tid(P.shore); K.each((x, y, i) => { if ((c[i] === base || c[i] === alt) && c[i] !== sh && near(x, y, t => t < LIQ)) ter[i] = sh; }); }
+  // tree and rock walls
+  const has = L => L.filter(n => META.props[n]), E = [has(P.edge), has(P.tree), ['rock']].find(L => L.length);
+  const near2 = (x, y) => { for (const [a, b] of [[2, 0], [-2, 0], [0, 2], [0, -2], [0, 3], [0, -3]]) if (!inb(x + a, y + b) || !wall[ix(x + a, y + b)]) return true; return false; };
+  K.each((x, y, i) => { if (!wall[i]) return; const e = Math.min(x, y, W - 1 - x, H - 1 - y); if (solid[i] && e > 1) return; const rim = N4.some(([a, b]) => inb(x + a, y + b) && !wall[ix(x + a, y + b)]); if (ter[i] >= LIQ && wall[i] !== 2 && ((x + y) % 2 === 0 && (rim || e < 4 || !D.lw || near2(x, y) || (x * 7 ^ y * 13 ^ x * y) % 4) || rim && R() < .35)) prop(pk(E), x, y, { dx: (R() - .5) * 10, dy: (R() - .5) * 8, hw: 0, up: 0 }); solid[i] = 1; });
+  K.each((x, y, i) => { const e = Math.min(x, y, W - 1 - x, H - 1 - y); if (ter[i] < LIQ || e < 1 || e < 2 && !K.dungeon) solid[i] = 1; });
+  // scatter: groves and flower patches instead of even noise
+  const free = (x, y, r = 0) => { for (let j = y - r; j <= y + r; j++) for (let i = x - r; i <= x + r; i++) if (!inb(i, j) || solid[ix(i, j)] || r && ter[ix(i, j)] < LIQ) return false; return true; }, small = P.small.filter(n => n !== 'lilypads'), nt = K.nt || (() => false);
+  if (!K.noScatter) K.each((x, y, i) => {
+    if (solid[i] || keep[i] || ter[i] === planks || Math.min(x, y, W - 1 - x, H - 1 - y) < 2) return; const o = { dx: (R() - .5) * 10, dy: (R() - .5) * 8 }, on = ter[i] === road, g = noise(x, y, 5, 2), f = noise(x, y, 4, 13);
+    if (!on && !nt(x, y) && R() < P.dt * (g > .58 ? 2.6 : g > .45 ? .8 : .25) && free(x, y, 1)) prop(pk(P.tree), x, y, o);
+    else if (R() < P.ds * (on ? .15 : f > .58 ? 2.4 : f > .42 ? .7 : .25)) { const n = small[Math.floor(noise(x, y, 6, 17) * small.length * 1.6 + R() * 1.4) % small.length]; if (!META.props[n]?.solid || free(x, y, 1)) prop(n, x, y, o); }
+  });
+  // dressing beside the roads
+  const M = []; if (!K.noScatter && !D.safe && P.mid.length) for (let k = 0, want = Math.round(N / 210); k < 2600 && M.length < want; k++) { const x = K.ri(3, W - 4), y = K.ri(3, H - 4), i = ix(x, y); if (keep[i] || ter[i] === road || ter[i] === planks || !free(x, y, 1) || M.some(p => Math.hypot(p[0] - x, p[1] - y) < 7)) continue; let r = false; for (let b = -2; b <= 2 && !r; b++) for (let a = -2; a <= 2; a++) if (inb(x + a, y + b) && ter[ix(x + a, y + b)] === road) { r = true; break; } if (r && prop(pk(P.mid), x, y)) M.push([x, y]); }
+  if (FLOAT[th] && !K.noScatter) K.each((x, y, i) => { if (ter[i] < LIQ && R() < .05 && near(x, y, t => t >= LIQ, 2)) prop(pk(FLOAT[th]), x, y, { dx: (R() - .5) * 12 }); });
+  // light: braziers in dark halls, glow over lava and pools, fireflies
+  if (/crypt|pyramid|castle|sewer|cave|hell|volcano|clockwork/.test(th) && dark && !K.noScatter) for (let k = 0, n = 0; k < 2200 && n < W * H / 330; k++) { const x = K.ri(3, W - 4), y = K.ri(3, H - 4); if (keep[ix(x, y)] || ter[ix(x, y)] === planks || !free(x, y, 1) || Z.lights.some(l => Math.hypot(l.x - mid(x), l.y - mid(y)) < 210)) continue; n++; if (th === 'cave' && prop('lantern_post', x, y)) continue; if (/icecave|mushroom/.test(th)) continue; K.fx('brazier', x, y, 105, '#ffa040', 1); }
+  const glow = { riftsea: '#a060ff', oilsea: 0, starvoid: '#6080ff', lava: '#ff7030', abysslava: '#ff4060', glowwater: '#40e0f0', blood: '#ff3048', choco: 0 }; if (dark) for (let y = 2; y < H; y += 5) for (let x = 2; x < W; x += 5) { const g = glow[TER[ter[ix(x, y)]]]; if (g) Z.lights.push({ x: mid(x), y: mid(y), r: 116, c: g }); }
+  if (P.amb) for (let k = 0; k < Math.max(10, W * H / 700); k++) Z.fx.push({ n: P.amb, x: (4 + R() * (W - 8)) * T, y: (4 + R() * (H - 8)) * T, air: 1, o: R() * 4 });
+  // cells reachable from the first exit, nearest first
+  for (const [x, y] of goals) solid[ix(x, y)] = 0; if (Z.boss) for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const x = cell(Z.boss.x) + a, y = cell(Z.boss.y) + b; if (solid[ix(x, y)] && ter[ix(x, y)] >= LIQ) dropAt(x, y); }
+  const seen = new Uint8Array(N), q = [s0], ds = new Float32Array(N); seen[s0] = 1; for (let k = 0; k < q.length; k++) { const x = q[k] % W, y = q[k] / W | 0; for (const [a, b] of N4) { const n = ix(x + a, y + b); if (inb(x + a, y + b) && !seen[n] && !solid[n]) { seen[n] = 1; ds[n] = ds[q[k]] + 1; q.push(n); } } }
+  Z.reach = seen; const nearest = (x, y) => { let b = s0, bd = 1e9; for (const i of q) { const d = Math.hypot(i % W - x, (i / W | 0) - y); if (d < bd) { bd = d; b = i; } } return b; }, pos = i => ({ x: mid(i % W), y: mid(i / W | 0) });
+  const IN = { N: [0, 1], S: [0, -1], W: [1, 0], E: [-1, 0] }; for (const p of Z.portals) { const [a, b] = IN[p.dir], i = nearest(cell(p.x) + a * 3, cell(p.y) + b * 3), s = pos(i); p.ax = s.x; p.ay = s.y; Z.fx.push({ n: 'portal', x: p.x, y: p.y, to: p.to, dir: p.dir }); Z.lights.push({ x: p.x, y: p.y - 30, r: 80, c: gateHex(p.to) }); }
+  if (!Z.start) Z.start = { x: Z.portals[0].ax, y: Z.portals[0].ay }; for (const n of Z.npcs) { const i = nearest(cell(n.x), cell(n.y)); Object.assign(n, pos(i)); } if (Z.poi) Z.poi = Z.poi.map(p => pos(nearest(cell(p.x), cell(p.y))));
+  if (Z.chests.length) { const S = new Set(); Z.chests = Z.chests.map(p => nearest(...p.map(Math.round))).filter(i => !S.has(i) && S.add(i) && [Z.start, Z.exitSpot].every(p => Math.hypot(pos(i).x - p.x, pos(i).y - p.y) > 90)).map(pos); }
+  const from0 = Z.portals.length ? Z.portals : [Z.start], small2 = W * H < 1600, all = q.filter(i => ter[i] !== planks || R() < .4), road2 = new Uint8Array(N); if (D.lw) { for (let i = 0; i < N; i++) if (ter[i] === road || keep[i]) for (let b = -4; b <= 4; b += 2) for (let a = -4; a <= 4; a += 2) { const n = i + b * W + a; if (n >= 0 && n < N) road2[n] = 1; } for (let k = all.length - 1; k >= 0; k--) if (!road2[all[k]] && R() < .55) { all[k] = all[all.length - 1]; all.pop(); } all.sort((a, b) => a - b); }
+  const gap = small2 ? 120 : 230; Z.spots = all.filter(i => { const s = pos(i); return from0.every(p => dist(s, p) > gap) && (!Z.boss || !D.boss || dist(s, Z.boss) > (small2 ? 90 : 250)); }).map(i => ({ ...pos(i), d: ds[i] }));
+  if (!Z.spots.length) Z.spots = q.map(i => ({ ...pos(i), d: ds[i] })); if (!Z.poi) { const n = D.lw ? 48 : 12, A = []; for (let k = 0; k < 400 && A.length < n; k++) { const s = pk(Z.spots); if (k > 300 || A.every(p => dist(p, s) > 250)) A.push(s); } Z.poi = A; }
+  // mobs live in bands: the longer the walk from the entrance, the higher the level
+  if (D.mobs?.length) { const far = Z.spots.reduce((m, s) => Math.max(m, s.d), 1) + 1, n = D.mobs.length; Z.bands = D.mobs.map((m, i) => { const b = Z.spots.filter(s => { const f = s.d / far * n; return f >= i - .15 && f < i + 1.15; }); return b.length ? b : Z.spots; }); }
+  if (Z.treasure.length) Z.treasure = Z.treasure.filter(p => seen[cell(p.y) * W + cell(p.x)] || [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => seen[(cell(p.y) + b) * W + cell(p.x) + a]));
+  // warp gates to nearby maps: stand on open ground, off toward where that map lies on the world picture, away from each other
+  for (const g of D.gates || []) {
+    const a = WMP[Z.id], b = WMP[g], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / l, uy = (b[1] - a[1]) / l, ok = i => { const x = i % W, y = i / W | 0; if (x < 7 || y < 7 || x > W - 8 || y > H - 9) return false; for (let v = -2; v <= 5; v++) for (let u = -2; u <= 2; u++) if (!seen[i + v * W + u] || solid[i + v * W + u]) return false; return true; };
+    let best = -1, bs = -1e9; const C = []; for (let k = 0; k < 900; k++) C.push(q[Math.floor(R() * q.length)]); for (const near of [330, 200, 90]) { for (const i of C) { const s = pos(i), x = (i % W) / W - .5, y = (i / W | 0) / H - .5; if (Z.portals.some(p => dist(p, s) < near) || Z.npcs.some(p => dist(p, s) < 110) || Z.boss && D.boss && dist(s, Z.boss) < 330 || dist(s, Z.start) < 150 || Z.fx.some(f => f.n !== 'portal' && dist(f, s) < 120) || !ok(i)) continue; const v = x * ux + y * uy - Math.abs(x * uy - y * ux) * .5; if (v > bs) { bs = v; best = i; } } if (best >= 0) break; }
+    if (best < 0) continue; const s = pos(best); Z.portals.push({ x: s.x, y: s.y, to: g, dir: 'N', gate: 1, ax: s.x, ay: s.y + 64 }); Z.fx.push({ n: 'portal', x: s.x, y: s.y, to: g }); Z.lights.push({ x: s.x, y: s.y - 30, r: 90, c: gateHex(g) }); Z.spots = Z.spots.filter(p => dist(p, s) > 200); Z.props = Z.props.filter(p => p.m?.solid || dist(p, s) > 26);
+  }
+  if (D.rift && Z.rift) { const [x, y] = Z.rift, s = { x: mid(x), y: mid(y) + 6 }, a = pos(nearest(x, y + 3)); Z.portals.push({ ...s, to: D.rift, dir: 'N', gate: 1, rift: 1, ax: a.x, ay: a.y }); Z.fx.push({ n: 'portal', ...s, to: D.rift }); }
+  // props by 8x8-cell bucket for the renderer; the minimap is drawn when it is first looked at
+  Z.wall = wall; Object.defineProperty(Z, 'mini', { configurable: true, enumerable: true, get() { Object.defineProperty(Z, 'mini', { value: null, writable: true, configurable: true }); return drawMini(Z); } }); Z.miniScale = 4; return Z;
+}
+function makeZone(id) {
+  const K = mapKit(id), D = K.D, Z = K.Z; K.pillar = () => K.pk(K.P.tree.filter(n => /pillar|column/.test(n)).concat(K.P.tree).slice(0, 1));
+  K.dyn = (a, b, C) => { const c = p => ({ x: mid(Math.round(p[0])), y: mid(Math.round(p[1])) }); Z.start = c(a); Z.exitSpot = c(b); Z.chests = C.slice(0, 9); };
+  K.E = {}; (LAYOUTS[D.lay] || LAYOUTS.glades)(K); return finishZone(K);
+}
+/** zones are built on first use; the ones not visited for longest are forgotten (they are rebuilt identically) */
+const ZC = new Map(), dropZone = id => { ZC.delete(id); };
+function getZone(id) { let Z = ZC.get(id); if (Z) { ZC.delete(id); ZC.set(id, Z); return Z; } Z = makeZone(id); ZC.set(id, Z); if (ZC.size > 12) for (const [k, z] of ZC) { if (ZC.size <= 12) break; if (z !== Z && z !== globalThis.G?.Z) ZC.delete(k); } return Z; }
+/** scenery that can be seen in the view (vx, vy, vw, vh), from a bucket grid that is refreshed when props are added or removed */
+function propsIn(Z, vx, vy, vw, vh) {
+  const S = 256, n = Z.props.length; let B = Z.bkt; if (!B || B.n !== n) { B = Z.bkt = { n, w: Math.ceil(Z.W * T / S) + 1, m: 0, a: [] }; B.h = Math.ceil(Z.H * T / S) + 1; for (const p of Z.props) { const k = clamp(Math.floor(p.y / S), 0, B.h - 1) * B.w + clamp(Math.floor(p.x / S), 0, B.w - 1); (B.a[k] ||= []).push(p); } }
+  const out = [], x0 = Math.max(0, Math.floor((vx - 240) / S)), x1 = Math.min(B.w - 1, Math.floor((vx + vw + 240) / S)), y0 = Math.max(0, Math.floor((vy - 30) / S)), y1 = Math.min(B.h - 1, Math.floor((vy + vh + 380) / S));
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const L = B.a[y * B.w + x]; if (L) for (const p of L) { const m = p.m, X = p.x - m.ax, Y = p.y - m.ay; if (X < vx + vw + 8 && X + m.w > vx - 8 && Y < vy + vh + 8 && Y + m.h > vy - 8) out.push(p); } } return out;
+}
+
+// ---- minimap: 4 px per cell, organic coast lines, shaded edges, little glyphs for trees, rocks and houses ----
+const MINI = { water: '#3f8ed6', bog: '#4d6a48', sludge: '#7fae2c', deepsea: '#1f4c96', icewater: '#7cc6ea', glowwater: '#2cc8d8', choco: '#6a3a22', skyvoid: '#8cc8f4', blood: '#9c1c34', abysslava: '#c02a5c', lava: '#f07020', void: '#171128', wetsand: '#cfae74', shellsand: '#f6e6bc', sand: '#ebcd8e', beachgrass: '#a8c066', coralsand: '#d8d0b0', seabed: '#5a94a8', reef: '#4aa890', sunktile: '#7ea6b4', sandstone: '#c89c5c', packsand: '#d0a468', crackedearth: '#b98a58', dune: '#ecc87c', pyramidtile: '#dcb670', redrock: '#b8583c', redsand: '#dc8a58', scrub: '#a88a4a', soil: '#8a5a3c', dirt: '#c89a6a', basalt: '#5a5264', scorched: '#5c3a34', ash: '#48404e', orchard: '#86c04e', gravel: '#c8c0b4', bamboo: '#74b058', maple: '#cc6a3c', jungledirt: '#9c7448', jungle: '#2f8a4c', fern: '#4ca854', drymud: '#9a7c58', mud: '#6c5644', swampgrass: '#6a8244', grass: '#6db552', forest: '#38784a', loam: '#8a6a7c', mycelium: '#6a4a86', sporemoss: '#4a8a86', caverock: '#5c5674', cavegravel: '#78708c', minefloor: '#9a7c60', snowpath: '#c4cce0', packice: '#c2e2f4', snow: '#eef4fc', snowcobble: '#a8b4cc', icefloor: '#92c8ec', frostrock: '#7c94bc', frosttile: '#b8dcf4', ruinstone: '#9ca08c', ruingrass: '#7ca45c', mosaic: '#ccb888', quay: '#b0a898', cobble: '#b4acba', sewerbrick: '#5c6660', slimebrick: '#66803c', sewerstone: '#84908a', marble: '#8c849c', castlewood: '#7a4c3c', carpet: '#b02c44', brass: '#c09040', darkiron: '#5a5468', cogfloor: '#e0b868', cookie: '#d89c5c', toyblocks: '#f08c8c', frosting: '#f8d0e4', cloud: '#f2f6ff', skygrass: '#94d88c', skymarble: '#e8dcc0', obsidian: '#3c3048', hellsoil: '#6c2838', bonetile: '#c4b498', stone: '#585278', cryptmoss: '#4c6a60', crypttile: '#7a74a0', planks: '#b07c48' };
+const rgbOf = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+/** palette for map drawings: the tile sheet's own average colours when present */
+const miniCol = n => META.tiles.mini?.[n] || MINI[n] || '#888888';
+const GLYPH = {
+  tree: ['.OOO.', 'OLMMO', 'OMMDO', 'OMDDO', '.OTO.', '..O..'], pine: ['..O..', '.OLO.', '.OMO.', 'OLMDO', 'OMDDO', '..O..'], rock: ['.OOO.', 'OLMDO', 'OMDDO', 'OOOOO'], house: ['...OO...', '..OLMO..', '.OLMMDO.', 'OLMMMDDO', 'OWWWWWWO', 'OWWKKWWO', 'OOOOOOOO'],
+  crystal: ['.O..', 'OLO.', 'OLMO', 'OMDO', '.OO.'], pillar: ['OOO', 'OLO', 'OMO', 'OMO', 'OOO'], statue: ['.OO.', 'OLMO', '.OO.', 'OMDO', 'OOOO'], plant: ['L.', 'ML'], decor: ['OO', 'LM'], water: ['LM.', '.DM'],
+};
+const GKIND = [[/house|inn|shop|guild|smith|potion|chapel|warehouse|hut|tent|igloo|castle|gingerbread|shrine|mausoleum|windmill|lighthouse|mini|ruin$/, 'house', '#c05040'], [/pine/, 'pine', '#3c7a58'], [/crystal|ice_|obsidian/, 'crystal', '#70d0f0'], [/shroom_g|shroom_m/, 'tree', '#b070d0'], [/coral|kelp/, 'tree', '#e07080'], [/tree|oak|cherry|palm|kapok|willow|mangrove|maple|autumn|clump|thin|lolli|cane|trellis/, 'tree', '#4c9048'], [/rock|mesa|spire|stalag|columns|puff|block/, 'rock', '#94889c'], [/pillar|obelisk|lamp|lantern|torii|arch|gate|tomb|grave|coffin|gear|coil|piston|boiler|pipe|post|shelf|wall/, 'pillar', '#b0a8b8'], [/statue|throne|idol|head|totem|menhir|skull|tower|angel/, 'statue', '#d0c0a0'], [/bush|flower|cactus|fern|plant/, 'plant', '#58a850']];
+const GK = {};
+function glyphOf(n, m) { return GK[n + (m.mk || '')] ||= (() => { const g = GKIND.find(g => g[0].test(n)), k = m.mk && GLYPH[m.mk] ? m.mk : g ? g[1] : m.solid ? 'rock' : 0; return k ? { k: k === 'tree' && /pine/.test(n) ? 'pine' : k, c: rgbOf(m.map || (g ? g[2] : '#988ca0')) } : { k: 0 }; })(); }
+function shade(c, f) { return f < 1 ? [c[0] * f, c[1] * f, c[2] * f + (1 - f) * 14] : [c[0] + (255 - c[0]) * (f - 1), c[1] + (255 - c[1]) * (f - 1), c[2] + (240 - c[2]) * (f - 1)]; }
+function drawMini(Z) {
+  // flat picture: ground in one tone, roads, water, and everything that blocks as one darker tone
+  const s = Z.miniScale = 4, { W, H, ter } = Z, w = W * s, h = H * s, C = Z.mini = mkCanvas(w, h), g = C.getContext('2d'), im = g.createImageData(w, h), d = im.data, th = THEMES[Z.D.theme] || {}, mix = (a, b, f) => a.map((v, i) => v * (1 - f) + b[i] * f), soft = c => mix(c, [120, 120, 130], .18);
+  const base = soft(rgbOf(miniCol(th.base || TER[ter[(H >> 1) * W + (W >> 1)]]))), pal = TER.map((n, i) => i < LIQ ? soft(rgbOf(miniCol(n))) : n === th.road || /cobble|dirt|path|planks|gravel|carpet/.test(n) ? mix(base, rgbOf(miniCol(n)), .75) : mix(base, rgbOf(miniCol(n)), .3)), wood = shade(base, .66), rim = shade(base, .5);
+  const K = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) { const x = i % W, y = i / W | 0, b = Z.solid?.[i] && ter[i] >= LIQ; if (b) { let n = 0; for (const [a, c] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + a, Y = y + c; if (X < 0 || Y < 0 || X >= W || Y >= H || Z.solid[Y * W + X]) n++; } K[i] = n > 1 ? 1 : 0; } }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const wx = Math.sin(y * .5 + Math.sin(x * .2) * 2) * 1.1, wy = Math.sin(x * .45 + Math.sin(y * .22) * 2) * 1.1, i = clamp((y + wy) / s | 0, 0, H - 1) * W + clamp((x + wx) / s | 0, 0, W - 1), c = Math.min(x, y, w - 1 - x, h - 1 - y) < 2 ? rim : K[i] ? wood : pal[ter[i]], o = (y * w + x) * 4; d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255; }
+  g.putImageData(im, 0, 0); return C;
+}
+
+// ---- collision and paths ----
+const solidAt = (Z, x, y) => { const i = cell(x), j = cell(y); return i < 0 || j < 0 || i >= Z.W || j >= Z.H || Z.solid[j * Z.W + i] === 1; };
+function clearLine(Z, a, b) { const n = Math.ceil(dist(a, b) / 8) || 1, dx = (b.x - a.x) / n, dy = (b.y - a.y) / n, l = Math.hypot(dx, dy) || 1, ox = -dy / l * 9, oy = dx / l * 9; for (let i = 0; i <= n; i++) { const x = a.x + dx * i, y = a.y + dy * i; if (solidAt(Z, x + ox, y + oy) || solidAt(Z, x - ox, y - oy)) return false; } return true; }
+/**
+ * Paths. Near targets use A* with shared buffers (nothing is allocated or cleared per call); far ones follow a flow field:
+ * one flood from the target gives every cell its next step, and it is kept, so the way to a gate, a shop or a hunting
+ * ground is searched once and then shared by everybody who goes there.
+ */
+const PF = { n: 0, st: null, g: null, fr: null, hk: new Float32Array(4096), hv: new Int32Array(4096), id: 0 }, NB = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+function pfHeap(n) { if (PF.hk.length < n) { const a = new Float32Array(n * 2), b = new Int32Array(n * 2); a.set(PF.hk); b.set(PF.hv); PF.hk = a; PF.hv = b; } }
+function flowField(Z, e) {
+  const C = Z.flow ||= new Map(); let F = C.get(e); if (F) { C.delete(e); C.set(e, F); return F; }
+  // breadth-first in rings of equal cost: straight steps cost 5, diagonal ones 7
+  const W = Z.W, N = W * Z.H, d = PF.fd?.length === N ? PF.fd.fill(65535) : PF.fd = new Uint16Array(N).fill(65535), S = Z.solid, Q = Array.from({ length: 8 }, () => []); F = new Uint8Array(N); d[e] = 0; Q[0].push(e); F[e] = 9;
+  for (let c = 0, idle = 0; idle < 8; c++) { const q = Q[c & 7]; if (!q.length) { idle++; continue; } idle = 0; for (let k = 0; k < q.length; k++) { const n = q[k]; if (d[n] !== c) continue; const x = n % W; for (let i = 0; i < 8; i++) { const a = NB[i][0], b = NB[i][1], X = x + a, m = n + b * W + a; if (X < 0 || X >= W || m < 0 || m >= N || S[m] || i > 3 && (S[n + a] || S[n + b * W])) continue; const v = c + (i > 3 ? 7 : 5); if (v < d[m]) { d[m] = v; F[m] = (i ^ (i < 4 ? 1 : 3)) + 1; Q[v & 7].push(m); } } } q.length = 0; }
+  C.set(e, F); if (C.size > 90) C.delete(C.keys().next().value); return F;
+}
+/** the way from a to b as string-pulled points, or null. Long ways are returned in stretches: the walker asks again on arrival */
+function findPath(Z, a, b) {
+  const near = Math.abs(a.x - b.x) + Math.abs(a.y - b.y) < 900; if (near && clearLine(Z, a, b)) return [{ x: b.x, y: b.y }];
+  const W = Z.W, H = Z.H, N = W * H, S = Z.solid, fix = i => { if (Z.reach[i] && !S[i]) return i; let o = -1, bd = 1e9; const ex = i % W, ey = i / W | 0; for (let y = ey - 3; y <= ey + 3; y++) for (let x = ex - 3; x <= ex + 3; x++) { if (x < 0 || y < 0 || x >= W || y >= H || !Z.reach[y * W + x] || S[y * W + x]) continue; const d = Math.hypot(x - ex, y - ey); if (d < bd) { bd = d; o = y * W + x; } } return o; };
+  const s = clamp(cell(a.y), 0, H - 1) * W + clamp(cell(a.x), 0, W - 1), e = fix(clamp(cell(b.y), 0, H - 1) * W + clamp(cell(b.x), 0, W - 1)); if (e < 0) return null;
+  const pull = p => { const out = []; let c = a, i = 0; while (i < p.length) { let j = Math.min(p.length - 1, i + 14); while (j > i && !clearLine(Z, c, p[j])) j--; out.push(p[j]); c = p[j]; i = j + 1; } return out; }, at = n => ({ x: mid(n % W), y: mid(n / W | 0) });
+  const flow = () => { const F = flowField(Z, e); let n = s; if (!F[n]) { n = fix(n); if (n < 0 || !F[n]) return null; } const p = n === s ? [] : [at(n)]; for (let k = 0; k < 64 && n !== e; k++) { const q = NB[F[n] - 1]; n += q[1] * W + q[0]; p.push(at(n)); } return pull(p); };
+  const ex = e % W, ey = e / W | 0; if (Math.max(Math.abs(s % W - ex), Math.abs((s / W | 0) - ey)) > 13) return flow();
+  if (PF.n < N) { PF.n = N; PF.st = new Uint32Array(N); PF.g = new Float32Array(N); PF.fr = new Int32Array(N); } const st = PF.st, g = PF.g, fr = PF.fr, id = ++PF.id; let hn = 0, done = 0;
+  const push = (f, n) => { pfHeap(hn + 2); const K = PF.hk, V = PF.hv; let i = hn++; while (i) { const p = i - 1 >> 1; if (K[p] <= f) break; K[i] = K[p]; V[i] = V[p]; i = p; } K[i] = f; V[i] = n; }, pop = () => { const K = PF.hk, V = PF.hv, r = V[0], f = K[--hn], v = V[hn]; let i = 0; for (;;) { let c = i * 2 + 1; if (c >= hn) break; if (c + 1 < hn && K[c + 1] < K[c]) c++; if (f <= K[c]) break; K[i] = K[c]; V[i] = V[c]; i = c; } K[i] = f; V[i] = v; return r; };
+  st[s] = id; g[s] = 0; fr[s] = -1; push(0, s); let ok = false;
+  while (hn) {
+    const n = pop(); if (n === e) { ok = true; break; } if (++done > 700) return flow(); const x = n % W, y = n / W | 0, c0 = g[n];
+    for (let i = 0; i < 8; i++) { const dx = NB[i][0], dy = NB[i][1], X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= W || Y >= H) continue; const m = Y * W + X; if (S[m] || i > 3 && (S[y * W + X] || S[Y * W + x])) continue; const c = c0 + (i > 3 ? 1.414 : 1); if (st[m] !== id || c < g[m] - 1e-4) { st[m] = id; g[m] = c; fr[m] = n; push(c + Math.hypot(X - ex, Y - ey), m); } }
+  }
+  if (!ok) return null; const p = []; for (let n = e; n !== s && n >= 0; n = fr[n]) p.push(at(n)); return pull(p.reverse());
+}
+const CH = 8;
+// ---- ground: 8x8-cell chunks of dual-grid tiles (least recently used ones are dropped) over animated liquids ----
+let ROWS = null; const rowOf = t => { ROWS ||= TER.map(n => { const i = META.tiles.rows.indexOf(n); return i < 0 ? META.tiles.rows.indexOf('dirt') : i; }); return ROWS[t]; };
+function groundChunk(Z, cx, cy) {
+  const k = cy * 1000 + cx; let c = Z.chunks.get(k); if (c) { Z.chunks.delete(k); Z.chunks.set(k, c); return c; }
+  if (!IMG.tiles.ok) return null;
+  c = mkCanvas(CH * T, CH * T); const g = c.getContext('2d'), at = (x, y) => Z.ter[clamp(y, 0, Z.H - 1) * Z.W + clamp(x, 0, Z.W - 1)];
+  for (let j = 0; j < CH; j++) for (let i = 0; i < CH; i++) {
+    const x = cx * CH + i, y = cy * CH + j, q = [at(x, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1)], hs = (x * 73856093 ^ y * 19349663) >>> 3;
+    for (const t of [...new Set(q)].sort((a, b) => a - b)) {
+      if (t < LIQ) continue; let m = 0; for (let b = 0; b < 4; b++) if (q[b] >= t) m |= 1 << b; const h = hs % 10, col = m === 15 ? (h < 5 ? 0 : h < 8 ? 1 : 2 + hs % 2) : 4 + m; g.drawImage(IMG.tiles, col * T, rowOf(t) * T, T, T, i * T, j * T, T, T);
+    }
+  }
+  Z.chunks.set(k, c); return c;
+}
+function drawGround(g, Z, vx, vy, vw, vh, time) {
+  // dual tiles are offset half a cell from the terrain cells
+  const o = T / 2, f = Math.floor(time * 4) % 4, x0 = Math.floor((vx - o) / T), y0 = Math.floor((vy - o) / T), W = Z.W, H = Z.H, S = CH * T; if (!IMG.tiles.ok) return;
+  for (let y = y0; y * T + o < vy + vh; y++) for (let x = x0; x * T + o < vx + vw; x++) { let l = 99; for (let k = 0; k < 4; k++) { const t = Z.ter[clamp(y + (k >> 1), 0, H - 1) * W + clamp(x + (k & 1), 0, W - 1)]; if (t < l) l = t; } if (l < LIQ) g.drawImage(IMG.tiles, f * T, rowOf(l) * T, T, T, x * T + o - vx, y * T + o - vy, T, T); }
+  let n = 0; for (let cy = Math.floor((vy - o) / S); cy * S + o < vy + vh; cy++) for (let cx = Math.floor((vx - o) / S); cx * S + o < vx + vw; cx++) { const c = groundChunk(Z, cx, cy); n++; if (c) g.drawImage(c, cx * S + o - vx, cy * S + o - vy); }
+  for (const k of Z.chunks.keys()) { if (Z.chunks.size <= Math.max(40, n * 2)) break; Z.chunks.delete(k); }
+}
+
+// ---- world map: an illustrated continent drawn at half resolution, then icons, fog and labels ----
+Object.assign(GLYPH, {
+  mount: ['....O....', '...OLO...', '..OLLMO..', '..OLMDO..', '.OLMMDDO.', 'OLMMDMDDO', 'OOOOOOOOO'], volc: ['...KKO...', '..OKLMO..', '..OLKDO..', '.OLMKDDO.', 'OLMMKMDDO', 'OOOOOOOOO'],
+  skull: ['.OOOOO.', 'OLLLLMO', 'OLOLOMO', 'OLLOLMO', '.OLMDO.', '..OOO..'], town: ['..O...O..', '.OLO.OLO.', 'OLMDOLMDO', 'OWWWWWWWO', 'OWKWWWKWO', 'OWKWKWKWO', 'OOOOOOOOO'], keep: ['O.O.O.O', 'OLOLODO', 'OLMMMDO', 'OLMKMDO', 'OLMKMDO', 'OOOOOOO'], cave: ['..OOOO..', '.OLLMMO.', 'OLMKKMDO', 'OMKKKKDO', 'OMKKKKDO', 'OOOOOOOO'],
+  isle: ['..OOOOO..', '.OLLLLLO.', 'OLMMMMMDO', '.OMMDDDO.', '..ODDDO..', '...OOO...'], gear: ['..OO.OO..', '.OLOOLMO.', 'OLMMMMMDO', '.OMKKKDO.', 'OLMMMMDDO', '.OMOODDO.', '..OO.OO..'], tomb: ['.OOO.', 'OLMMO', 'OMKDO', 'OMMDO', 'OOOOO'], pyr: ['....O....', '...OLO...', '..OLMDO..', '.OLLMDDO.', 'OLLMMDDDO', 'OOOOOOOOO'],
+});
+/** scenery glyphs and their colours, icon per theme */
+const WM = { town: [['tree'], '#4c9a48', 'town', '#d05848'], port: [['plant'], '#58a850', 'town', '#4880c8'], snowtown: [['pine'], '#a8c8e0', 'town', '#7098d8'], meadow: [['tree', 'plant'], '#58a848', 'tree', '#70c050'], orchard: [['tree'], '#d88038', 'tree', '#e09040'], forest: [['tree', 'pine', 'pine'], '#2c7048', 'pine', '#3c9058'], bamboo: [['tree', 'plant'], '#d06038', 'pillar', '#e05838'], jungle: [['tree'], '#207848', 'tree', '#2c9850'], swamp: [['tree', 'plant'], '#58683c', 'tree', '#788840'], beach: [['plant'], '#48a058', 'isle', '#f0d090'], coral: [['plant'], '#e86878', 'crystal', '#f08090'], desert: [['rock', 'plant'], '#c89850', 'pillar', '#e8b860'], pyramid: [['rock'], '#c89850', 'pyr', '#e8c060'], canyon: [['mount', 'rock'], '#c06840', 'mount', '#d07048'], crypt: [['tomb', 'plant'], '#686088', 'tomb', '#a098c0'], cave: [['mount', 'rock'], '#706888', 'cave', '#9088a8'], mushroomcave: [['tree'], '#a860c8', 'cave', '#b070d8'], sewer: [['rock'], '#607058', 'cave', '#88a048'], ruins: [['pillar', 'plant'], '#90a078', 'pillar', '#c8c8a8'], castle: [['tomb', 'pine'], '#604060', 'keep', '#a04868'], snow: [['pine', 'mount'], '#b0c8dc', 'pine', '#c8e0f0'], icecave: [['mount', 'crystal'], '#90b8e0', 'crystal', '#80c8f8'], clockwork: [['rock'], '#a07838', 'gear', '#e0b050'], toyworld: [['tree'], '#e880b0', 'gear', '#f090b8'], sky: [['plant'], '#88c890', 'isle', '#f8f8ff'], volcano: [['volc', 'rock'], '#70504c', 'volc', '#985848'], hell: [['volc', 'pillar'], '#702840', 'skull', '#d04858'] };
+const wmPos = (id, w, h) => { const D = ZONES[id]; return [30 + D.wx * (w - 60), 26 + D.wy * (h - 56)]; };
+let WBASE = null, WFOG = null;
+function wmGlyph(put, k, c, cx, by) { const G = GLYPH[k], gw = G[0].length, x0 = Math.round(cx - gw / 2), y0 = Math.round(by) - G.length + 1, q = { O: shade(c, .3), L: shade(c, 1.4), M: c, D: shade(c, .7), T: [110, 72, 50], W: [240, 226, 196], K: k === 'volc' ? [255, 140, 50] : [58, 34, 48] }; G.forEach((r, j) => { for (let i = 0; i < gw; i++) if (r[i] !== '.') put(x0 + i, y0 + j, q[r[i]]); }); }
+function worldBase(W, H) {
+  if (WBASE?.w === W && WBASE.h === H) return WBASE;
+  const w = W >> 1, h = H >> 1, C = mkCanvas(w, h), g = C.getContext('2d'), im = g.createImageData(w, h), d = im.data, rg = RNG(77), Q = Array.from({ length: 1024 }, rg), own = new Uint8Array(w * h), land = new Uint8Array(w * h), el = new Float32Array(w * h);
+  const ns = (x, y, s) => { x /= s; y /= s; const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, q = (a, b) => Q[(b & 31) * 32 + (a & 31)], U = u * u * (3 - 2 * u), V = v * v * (3 - 2 * v); return lerp(lerp(q(i, j), q(i + 1, j), U), lerp(q(i, j + 1), q(i + 1, j + 1), U), V); };
+  const Pt = ZORDER.map(id => { const p = wmPos(id, W, H); return { id, x: p[0] / 2, y: p[1] / 2, sea: ZONES[id].theme === 'coral' }; }), at = Object.fromEntries(Pt.map(p => [p.id, p])), E = [];
+  for (const p of Pt) for (const z of Object.values(ZONES[p.id].exits)) if (at[z] && p.id < z) E.push([p, at[z]]);
+  const seg = (x, y, [a, b]) => { const dx = b.x - a.x, dy = b.y - a.y, t = clamp(((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1); return Math.hypot(x - a.x - dx * t, y - a.y - dy * t); }, LE = E.filter(e => !e[0].sea && !e[1].sea);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, n = ns(x, y, 13) * .65 + ns(x + 90, y + 40, 5) * .35, X = x + (ns(x, y + 200, 9) - .5) * 12, Y = y + (ns(x + 300, y, 9) - .5) * 12; let b = 0, bd = 1e9, ld = 1e9;
+    Pt.forEach((p, k) => { const q = Math.hypot(X - p.x, (Y - p.y) * 1.15); if (q < bd) { bd = q; b = k; } if (!p.sea && q < ld) ld = q; }); for (const e of LE) { const q = seg(X, Y, e) + 5; if (q < ld) ld = q; }
+    own[i] = b; land[i] = ld < 13 + n * 12 && Math.min(x, y, w - 1 - x, h - 1 - y) > 5 && !Pt[b].sea ? 1 : 0; el[i] = ns(x, y, 6) + ns(x, y, 17) * 1.6;
+  }
+  const px = Array.from({ length: w * h }), put = (x, y, c) => { if (x >= 0 && y >= 0 && x < w && y < h) px[y * w + x] = c; }, L = (x, y) => x >= 0 && y >= 0 && x < w && y < h && land[y * w + x], near = (x, y, r) => { for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) if (a * a + b * b <= r * r + 1 && L(x + a, y + b)) return true; return false; };
+  const PAL = Pt.map(p => { const T_ = THEMES[ZONES[p.id].theme]; return [rgbOf(miniCol(T_.base)), rgbOf(miniCol(T_.alt === T_.base ? T_.road : T_.alt))]; }), sea = [rgbOf('#2f6ea8'), rgbOf('#3a80b8'), rgbOf('#5aa6d0'), rgbOf('#275c94')];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x; let c;
+    if (L(x, y)) { const p = PAL[own[i]], n = ns(x + 50, y + 500, 7), s = el[i] - (el[(y + 2 < h ? y + 2 : y) * w + Math.min(w - 1, x + 2)]); c = p[n + ((x + y) % 2) * .06 > .62 ? 1 : 0]; c = shade(c, s > .34 ? 1.14 : s < -.34 ? .86 : 1); if (!L(x, y + 1)) c = shade(c, .5); else if (!L(x - 1, y) || !L(x, y - 1)) c = shade(c, 1.3); else if (!L(x + 1, y)) c = shade(c, .66); }
+    else if (L(x, y - 1)) c = [26, 34, 70]; else if (L(x, y - 2)) c = [40, 72, 120]; else { c = near(x, y, 3) ? sea[2] : near(x, y, 7) ? sea[1] : sea[0]; if (Pt[own[i]].sea && ns(x, y, 5) > .55) c = [62, 150, 160]; if (y % 8 === 3 && (x + (y >> 3) * 7) % 19 < 4 && !near(x, y, 3)) c = sea[2]; else if (ns(x, y, 26) < .34 && !near(x, y, 7)) c = sea[3]; }
+    px[i] = c;
+  }
+  // roads: dotted trails, dashed sea lanes
+  for (const [a, b] of E) { const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y)), k = (rg() - .5) * 5, wet = a.sea || b.sea; for (let i = 0; i <= n; i++) { const u = i / n, s = Math.sin(u * Math.PI) * k, x = Math.round(lerp(a.x, b.x, u) + s * .4), y = Math.round(lerp(a.y, b.y, u) + s); if (wet) { if (i % 5 < 3) put(x, y, [214, 238, 250]); continue; } put(x, y + 1, [84, 54, 48]); put(x + 1, y + 1, [84, 54, 48]); if (i % 4 < 3) { put(x, y, [240, 214, 156]); put(x + 1, y, [240, 214, 156]); } } }
+  // scenery
+  const S = []; for (let k = 0; k < 5000 && S.length < 420; k++) { const x = 6 + rg() * (w - 12), y = 9 + rg() * (h - 14), i = (y | 0) * w + (x | 0), p = Pt[own[i]]; if (p.sea ? !(Math.hypot(p.x - x, p.y - y) < 14) : !L(x | 0, y | 0) || !L((x | 0) + 4, y | 0) || !L((x | 0) - 4, y | 0) || !L(x | 0, (y | 0) + 2)) continue; if (Pt.some(q => Math.abs(q.x - x) < 10 && q.y - y < 9 && y - q.y < 11) || E.some(e => seg(x, y - 2, e) < 6) || S.some(q => Math.abs(q[0] - x) < 6 && Math.abs(q[1] - y) < 4)) continue; S.push([x, y, p]); }
+  S.sort((a, b) => a[1] - b[1]); for (const [x, y, p] of S) { const m = WM[ZONES[p.id].theme] || WM.meadow; wmGlyph(put, m[0][Math.floor(rg() * m[0].length)], rgbOf(m[1]), x, y); }
+  // compass, frame
+  const cx = w - 24, cy = h - 24; for (let r = 0; r < 11; r++) for (const [a, b] of [[0, -1], [0, 1], [1, 0], [-1, 0]]) for (let q = -Math.floor((10 - r) / 4); q <= (10 - r) / 4; q++) put(cx + a * r + (a ? 0 : q), cy + b * r + (b ? 0 : q), b < 0 ? [224, 80, 72] : q < 0 ? [250, 236, 200] : [206, 170, 116]);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const e = Math.min(x, y, w - 1 - x, h - 1 - y); if (e < 1) put(x, y, [46, 28, 36]); else if (e < 3) put(x, y, (x + y >> 3) % 2 ? [226, 196, 142] : [150, 100, 72]); else if (e < 4) put(x, y, [46, 28, 36]); }
+  px.forEach((c, i) => { d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255; }); g.putImageData(im, 0, 0); return WBASE = { w: W, h: H, C, own, land, Pt, lw: w, lh: h };
+}
+/** open = list of discovered maps; the rest lies under drifting fog and shows as a question mark */
+function drawWorldMap(g, W, H, o = {}) {
+  const B = worldBase(W, H), { lw, lh, own, Pt } = B, open = new Set(o.open || ZORDER), key = W + ':' + [...open].sort().join(); g.save(); g.imageSmoothingEnabled = false;
+  if (WFOG?.key !== key) {
+    const C = mkCanvas(lw, lh), c = C.getContext('2d'); c.drawImage(B.C, 0, 0); const im = c.getImageData(0, 0, lw, lh), d = im.data, put = (x, y, q) => { if (x < 0 || y < 0 || x >= lw || y >= lh) return; const i = (y * lw + x) * 4; d[i] = q[0]; d[i + 1] = q[1]; d[i + 2] = q[2]; };
+    const Op = Pt.filter(p => open.has(p.id)); for (let y = 4; y < lh - 4; y++) for (let x = 4; x < lw - 4; x++) { const i = y * lw + x; if (open.has(Pt[own[i]].id)) continue; let bd = 99; for (const p of Op) { const q = Math.hypot(p.x - x, p.y - y); if (q < bd) bd = q; } const s = Math.sin(x * .21 + Math.sin(y * .17) * 2) + Math.sin(y * .33 + x * .07), k = bd < 15 ? .35 : B.land[i] ? .74 : .5, f = s > 1.1 ? [196, 178, 160] : s > .2 ? [172, 152, 142] : [148, 128, 130], j = i * 4; for (let q = 0; q < 3; q++) d[j + q] = d[j + q] * (1 - k) + f[q] * k; }
+    for (const p of [...Pt].sort((a, b) => a.y - b.y)) {
+      const D = ZONES[p.id], m = WM[D.theme] || WM.meadow, on = open.has(p.id), x = Math.round(p.x), y = Math.round(p.y), r = D.safe ? 8 : 6, rim = !on ? [120, 104, 116] : D.safe ? [255, 214, 90] : D.boss ? [232, 84, 84] : [244, 226, 184], bg = !on ? [84, 72, 90] : D.safe ? [120, 74, 60] : [74, 52, 66];
+      for (let b = -r - 1; b <= r + 2; b++) for (let a = -r - 1; a <= r + 1; a++) { const q = Math.hypot(a, b), z = Math.hypot(a, b - 1); if (q < r - .6) put(x + a, y + b, b > r * .4 ? shade(bg, .8) : bg); else if (q < r + .5) put(x + a, y + b, b > 2 ? shade(rim, .74) : rim); else if (z < r + 1.4) put(x + a, y + b, [36, 22, 36]); }
+      if (on) wmGlyph(put, m[2], rgbOf(m[3]), x + .5, y + (GLYPH[m[2]].length >> 1)); else for (const [a, b] of [[-1, -3], [0, -3], [1, -2], [1, -1], [0, 0], [0, 2]]) put(x + a, y + b, [214, 200, 206]);
+      if (D.boss && on) wmGlyph(put, 'skull', [244, 236, 224], x + 6, y - 2);
+    }
+    c.putImageData(im, 0, 0); WFOG = { key, C };
+  }
+  g.drawImage(WFOG.C, 0, 0, lw * 2, lh * 2);
+  const ringAt = (id, c, r) => { if (!ZONES[id] || ZONES[id].wx == null) return; const [x, y] = wmPos(id, W, H).map(v => Math.round(v / 2) * 2); g.fillStyle = c; for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { g.fillRect(x + (a < 0 ? -r : r - 8), y + b * r - (b > 0 ? 2 : 0), 10, 3); g.fillRect(x + a * r - (a > 0 ? 1 : 0), y + (b < 0 ? -r : r - 8), 3, 9); } };
+  const label = (id, c, big) => { if (!ZONES[id] || ZONES[id].wx == null) return; const [x, y] = wmPos(id, W, H), s = open.has(id) ? ZONES[id].n : '???'; g.font = `700 ${big ? 15 : 13}px Chakra, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; const tw = g.measureText(s).width / 2 + 6, X = clamp(x, tw + 10, W - tw - 10), busy = d => ZORDER.some(z => { const p = wmPos(z, W, H); return z !== id && Math.abs(p[0] - x) < tw && Math.abs(p[1] - y - d) < 16; }), Y = y + (y > H - 60 || y > 60 && busy(30) && !busy(-30) ? -25 : 34); if (big) { g.fillStyle = '#1b1226'; g.fillRect(Math.round(X - tw), Y - 16, Math.round(tw * 2), 22); g.fillStyle = c; g.fillRect(Math.round(X - tw), Y + 5, Math.round(tw * 2), 2); } g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = '#1b1226'; g.strokeText(s, X, Y); g.fillStyle = c; g.fillText(s, X, Y); };
+  for (const id of ZORDER) if (ZONES[id].safe && open.has(id) && id !== o.hover && id !== o.current) label(id, '#ffe8a8');
+  if (o.hover && o.hover !== o.current) { ringAt(o.hover, '#ffffff', 21); label(o.hover, '#ffffff', 1); }
+  if (o.current && ZONES[o.current]) { ringAt(o.current, '#58f0a0', 21); label(o.current, '#7cffb8', 1); }
+  g.restore();
+}
+/** the map under a point of a w x h world map, or null */
+function worldMapHit(x, y, w, h) { let b = null, bd = 26; for (const id of ZORDER) { const p = wmPos(id, w, h), d = Math.hypot(p[0] - x, p[1] - y); if (d < bd) { bd = d; b = id; } } return b; }
