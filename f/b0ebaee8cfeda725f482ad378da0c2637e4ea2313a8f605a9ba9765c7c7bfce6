@@ -1,0 +1,51 @@
+// Warp gates: a tilted whirl of flat colour bands that sink to a dark core, drawn by code once per theme.
+// The colour is the theme of the map on the other side, so a gate tells where it leads before the name is read.
+'use strict';
+/** theme: [hue, saturation, lightness of the brightest band] */
+const GATEH = {
+  town: [44, 92, 56], port: [204, 90, 58], snowtown: [196, 66, 74], dusk: [282, 62, 62], meadow: [104, 70, 50], orchard: [84, 74, 48], forest: [146, 74, 42], bamboo: [160, 62, 46], beach: [188, 86, 55], jungle: [128, 84, 38], swamp: [72, 60, 42], coral: [340, 84, 66],
+  canyon: [18, 80, 54], desert: [36, 88, 56], pyramid: [48, 86, 50], cave: [226, 76, 64], crypt: [262, 34, 60], mushroomcave: [312, 74, 62], sewer: [90, 50, 40], ruins: [168, 34, 56], castle: [350, 78, 48], snow: [202, 74, 74], icecave: [190, 88, 66], toyworld: [326, 88, 66], clockwork: [32, 66, 48], sky: [210, 88, 72], volcano: [12, 94, 52], hell: [0, 92, 42],
+  duskmoor: [270, 48, 58], glassdune: [178, 58, 62], starreef: [234, 84, 68], bloodmoon: [354, 88, 48], rustcity: [22, 72, 46], voidrift: [288, 78, 52], lantern: [28, 94, 58], aurora: [158, 78, 56], godfall: [50, 74, 68],
+  inkvale: [222, 30, 62], thornrose: [338, 82, 56], suncity: [46, 96, 60], dawnplain: [40, 92, 64], silkwood: [70, 24, 80], mirrorlake: [186, 62, 70], thunderhigh: [256, 72, 66], emberwaste: [14, 92, 50], saltpink: [344, 66, 76], titanbone: [32, 38, 60], glowjungle: [166, 88, 54], skybreak: [206, 80, 72], origin: [276, 80, 66],
+};
+const gateHue = th => GATEH[th] || GATEH[Object.keys(GATEH).find(k => th?.startsWith(k))] || [268, 70, 60];
+/** bright tick, rim, outer band, then five bands down to the core */
+const gateRamp = th => { const [h, s, l] = gateHue(th), w = h > 20 && h < 75 ? -1 : h <= 20 || h > 320 ? 0 : 1, c = (dh, ds, k) => `hsl(${h + dh * w} ${clamp(s + ds, 0, 100)}% ${Math.round(l * k)}%)`; return [`hsl(${h - 10 * w} ${Math.min(100, s + 14)}% ${Math.min(88, l + 20)}%)`, c(-4, 0, 1), c(2, -4, .78), c(10, -6, .62), c(12, -6, .49), c(14, -8, .38), c(16, -8, .28), c(18, -8, .17)]; };
+/** makes the sheet of a theme; flip = the core leans the other way, for the west edge */
+function gateArt(th, flip) { const f = gateSteps(th, flip); while (f()); return 'gate_' + (GATEH[th] ? th : 'x') + (flip ? '_f' : ''); }
+/** the same work one frame of the sheet at a time: call until it returns false */
+function gateSteps(th, flip) {
+  let f = 0, P_, c, g; const n = 'gate_' + (GATEH[th] ? th : 'x') + (flip ? '_f' : '');
+  const w = 48, h = 76, N = 32, C = 8, rx = 15.5, ry = 30, tl = .1, ct = Math.cos(tl), st = Math.sin(tl), cx = w / 2, cy = 37, mod = a => ((a % TAU) + TAU) % TAU;
+  // arms of the whirl: where they start, how long, how far they reach out of the rim, how deep the bright tick cuts in
+  const A = [[0, 1.25, .2, .34], [1.7, .95, .11, .3], [3.05, 1.35, .22, .36], [4.75, 1.05, .13, .28]], bits = [[.7, 1.24, 2], [2.35, 1.3, 1], [3.9, 1.22, 2], [5.6, 1.28, 1]];
+  return () => {
+    if (META.vfx[n]) return false; if (!c) { c = mkCanvas(w * C, h * N / C); g = c.getContext('2d'); P_ = gateRamp(th); }
+    const ph = f / N * TAU, X0 = f % C * w, Y0 = (f / C | 0) * h, br = 1 + Math.sin(ph) * .012;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const dx = (flip ? w - 1 - x : x) + .5 - cx, dy = y + .5 - cy, u = (dx * ct + dy * st) / rx / br, v = (-dx * st + dy * ct) / ry / br, e = Math.hypot(u, v), a = Math.atan2(v, u); let k = -1;
+      if (e < 1) { k = e > .86 ? 2 : 3; if (k === 3) for (let i = 1; i < 5; i++) { const q = 1 - i * .175, ox = i * .105 + Math.sin(ph + i) * .012; if (Math.hypot((u - ox) / q, v / (q * .97)) < .86) k = 3 + i; } }
+      for (const [a0, len, out, cut] of A) { const t = mod(a - a0 - ph) / len; if (t > 1) continue;
+        // the rim: thick in the middle of the arm, its tail lifts off the ring
+        const mid_ = 1 + out * .5 * t * t, th_ = .045 + .085 * Math.sin(Math.min(1, t * 1.15) * Math.PI) ** .8; if (Math.abs(e - mid_) < th_) k = 1;
+        // the tick: starts on the rim and slides toward the core
+        const s = t * 1.5; if (s < 1 && Math.abs(e - (.93 - cut * (1 - s))) < .035 + .03 * s && e < .97) k = 0; }
+      if (k >= 0) { g.fillStyle = P_[k]; g.fillRect(X0 + x, Y0 + y, 1, 1); }
+    }
+    for (const [a0, r, z] of bits) { const a = a0 + ph, u = Math.cos(a) * r * rx, v = Math.sin(a) * r * ry * .93, x = Math.round((u * ct - v * st) * (flip ? -1 : 1) + cx), y = Math.round(u * st + v * ct + cy); g.fillStyle = P_[1]; g.fillRect(X0 + x, Y0 + y, z, z); }
+    if (++f < N) return true; c.ok = 1; IMGS['v_' + n] = c; META.vfx[n] = { w, h, n: N, cols: C, fps: 16, loop: true, ax: w / 2, ay: 70 }; return false;
+  };
+}
+const gateTo = (to, dir) => gateArt(ZONES[to]?.theme || G.Z?.D.theme, dir === 'W'), gateCol = to => gateRamp(ZONES[to]?.theme)[1];
+/** the light a gate throws, as #rrggbb: lights are parsed as hex */
+const gateHex = to => { const [h, s, l] = gateHue(ZONES[to]?.theme || G?.Z?.D.theme), a = s / 100 * Math.min(l, 100 - l) / 100, f = n => { const k = (n + h / 30) % 12; return Math.round(255 * (l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }; return '#' + f(0) + f(8) + f(4); };
+// ---- fewer gates: roads at the map edges already lead to every neighbour. A warp gate stays only where no road leads,
+// or as one short way out of a dead end to a map right next door of about the same level.
+{
+  const up = {}, find = z => up[z] === undefined || up[z] === z ? z : up[z] = find(up[z]), join = (a, b) => { a = find(a); b = find(b); if (a === b) return false; up[a] = b; return true; }, far = ([a, b]) => Math.hypot(WMP[a][0] - WMP[b][0], WMP[a][1] - WMP[b][1]), ex = z => Object.keys(ZONES[z].exits || {}).length, n = {}, keep = [], add = g => { keep.push(g); for (const z of [g[0], g[1]]) n[z] = (n[z] || 0) + 1; };
+  for (const z in ZONES) for (const t of Object.values(ZONES[z].exits || {}).concat(ZONES[z].rift || [])) join(z, t);
+  const L = [...WMG].sort((a, b) => far(a) - far(b)), gap = ([a, b]) => ZONES[a].safe || ZONES[b].safe ? 0 : Math.max(0, ZONES[b].lvl[0] - ZONES[a].lvl[1], ZONES[a].lvl[0] - ZONES[b].lvl[1]);
+  for (const g of L) if (join(g[0], g[1])) add(g);
+  for (const g of L) if (!keep.includes(g) && far(g) <= 45 && gap(g) <= 4 && (ex(g[0]) === 1 || ex(g[1]) === 1) && g.slice(0, 2).every(z => !n[z] && ex(z) + 1 <= 3)) add(g);
+  WMG.splice(0, WMG.length, ...keep); for (const z in ZONES) delete ZONES[z].gates; for (const [a, b] of WMG) { (ZONES[a].gates ||= []).push(b); (ZONES[b].gates ||= []).push(a); }
+}

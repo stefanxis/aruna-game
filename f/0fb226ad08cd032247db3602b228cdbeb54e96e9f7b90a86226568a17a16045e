@@ -31,7 +31,7 @@ const UI = {
       if (this.win && this.live[this.win]) this.redraw = 1; }
     // a window is never rebuilt under a finger: the tap would be lost with the old button
     if (this.redraw && !this.press && !(getSelection()?.toString() && document.getElementById('wbody').contains(getSelection().anchorNode)) && performance.now() - (this.drawnAt || 0) > 250) { this.redraw = 0; this.drawnAt = performance.now(); if (this.win && this.live[this.win]) this.open(this.win, true); }
-    document.querySelectorAll('.skb[data-s]').forEach(b => { const id = S.bar[+b.dataset.s], c = b.querySelector('u'); if (!c || !id) return; const cd = Math.max(P.cds[id] || 0, 0), mx = b._cd = cd > 0 ? Math.max(b._cd || 0, cd) : 0, v = cd > .05 ? cd < 1 ? cd.toFixed(1) : '' + Math.ceil(cd) : ''; c.style.setProperty('--c', (mx ? cd / mx * 100 : 0) + '%'); set(c, v); if (b._on && !cd) { b.classList.remove('rdy'); void b.offsetWidth; b.classList.add('rdy'); } b._on = cd > 0; b.classList.toggle('nomp', !canUse(P, id) && !cd); });
+    document.querySelectorAll('.skb[data-s]').forEach(b => { const id = S.bar[+b.dataset.s], c = b.querySelector('u'); if (!c || !id) return; const cd = Math.max(P.cds[id] || 0, 0), mx = b._cd = cd > 0 ? Math.max(b._cd || 0, cd) : 0, v = cd > .05 ? cd < 1 ? cd.toFixed(1) : '' + Math.ceil(cd) : ''; c.style.setProperty('--c', (mx ? cd / mx * 100 : 0) + '%'); set(c, v); if (b._on && !cd) { b.classList.remove('rdy'); requestAnimationFrame(() => b.classList.add('rdy')); } b._on = cd > 0; b.classList.toggle('nomp', !canUse(P, id) && !cd); });
     const bs = P.buffs.filter(b => b.ic || SKILLS[b.id]).slice(0, 9).map(b => `<span>${skIc(b.ic || b.id, 24)}<small>${b.t > 999 ? '' : Math.ceil(b.t)}</small></span>`).join(''); if (bs !== this._b) $('#buffs').innerHTML = this._b = bs;
     const pt = G.ents.filter(e => e.party).map(e => `<button data-a="bot:${e.id}"><b>${esc(e.name)}</b><small>${jobName(e)} ${e.lv}</small><i style="width:${Math.max(0, e.hp / e.mhp * 100) | 0}%"></i></button>`).join(''); if (pt !== this._p) $('#party').innerHTML = this._p = pt;
     const B = this.boss && !this.boss.dead && !this.boss.gone && (this.boss.tgt || dist(this.boss, P) < 260) ? this.boss : null; $('#boss').hidden = !B; if (B) { set($('#bname'), `${B.name} Lv.${B.lv}`); w($('#bb'), B.hp / B.mhp * 100 + '%'); set($('#bt'), fmt(B.hp) + ' / ' + fmt(B.mhp)); }
@@ -90,7 +90,7 @@ const UI = {
     if (t === 'hero') for (const c in CLASSES) for (let j = 0; j < (HSHEET[c + '_m'] ? 1 : 5); j++) for (const x of ['m', 'f']) cell_((x === 'f' && CLASSES[c].jobs[j].nf || CLASSES[c].jobs[j].n) + (x === 'm' ? ' ชาย' : ' หญิง'), 64, 64, 2, (g, s) => { const r = [1, 4, 7, 10, 3, 6, 9][Math.floor(s / 1.2) % 7], n = r < 3 ? 4 : 6; heroPart(g.canvas, `h_${c}_${x}_${j}`, r, Math.floor(s * 9) % n, 0, 0, 64, 64); }, HSHEET[c + '_m'] ? 'ทุกสายใช้ร่างนี้ · 5 ท่า 4 ทิศ' : '64x64 · 13 แถว');
     if (t === 'mon') for (const m in META.monsters) { const d = META.monsters[m], n = Object.values(MOBS).find(b => b.sheet === m)?.n || m; cell_(n, d.w, d.h, d.w > 90 ? 1.5 : 2, (g, s) => { const r = Math.floor(s / 1.2) % 4, k = r ? 6 : 4; g.drawImage(IMG['m_' + m], Math.floor(s * 9) % k * d.w * (d.k || 1), r * d.h * (d.k || 1), d.w * (d.k || 1), d.h * (d.k || 1), 0, 0, d.w, d.h); }, `${d.w}x${d.h} · 4 ท่า`); }
     if (t === 'vfx') { for (const v in META.vfx) { const m = META.vfx[v]; if (!m.th) continue; cell_(m.th, m.w, m.h, m.w > 90 ? 1 : 2, (g, s) => { const im = IMG[vkey(v, m)]; if (!im.ok) return; const f = Math.floor(s * m.fps) % (m.n + (m.loop ? 0 : 6)); if (f < m.n) g.drawImage(im, f % m.cols * m.w, Math.floor(f / m.cols) * m.h, m.w, m.h, 0, 0, m.w, m.h); }, `${m.w}x${m.h} · ${m.n} เฟรม`); } }
-    const whole = (k, z) => { const im = IMG[k].cloneNode(); im.style.width = im.naturalWidth * z + 'px'; im.className = 'whole'; box.append(im); }; if (t === 'tile') whole('tiles', 1.5); if (t === 'prop') for (let i = 0; i < META.propSheets; i++) whole('props' + i, 1); if (t === 'icon') { whole('items', .5); whole('icons', 2); whole('skillicons', 2); whole('digits', 3); }
+    const whole = (k, z) => { const im = (IMG[k].img || IMG[k]).cloneNode(); im.style.width = im.naturalWidth * z + 'px'; im.className = 'whole'; box.append(im); }; if (t === 'tile') whole('tiles', 1.5); if (t === 'prop') for (let i = 0; i < META.propSheets; i++) whole('props' + i, 1); if (t === 'icon') { whole('items', .5); whole('icons', 2); whole('skillicons', 2); whole('digits', 3); }
     const t0 = performance.now(), go = () => { if (!box.isConnected) return; const s = (performance.now() - t0) / 1000; for (const c of A) c._d(s); requestAnimationFrame(go); }; go();
   },
 };
@@ -187,11 +187,11 @@ function tap(cx, cy, drag) { const mx = innerWidth / 2, my = innerHeight / 2, x 
   let last = performance.now(), hd = 0, id = 0;
   const bad = e => { ALV.fail(e); const now = performance.now(); if (!G.errT || now - G.errT > 5000) { G.errT = now; console.error(e); setTimeout(() => { throw e; }); } };
   const tick = now => {
-    let dt = Math.min(.1, Math.max(0, (now - last) / 1000)) * (typeof GMS === 'undefined' ? 1 : GMS.spd) * (G.slowT > now ? G.slowK : 1); last = now; if (G.halt) return; const r = dt; let ok = 1;
+    let dt = PACE.dt(Math.max(0, now - last)) * (typeof GMS === 'undefined' ? 1 : GMS.spd) * (G.slowT > now ? G.slowK : 1); last = now; if (G.halt) return; const r = dt; let ok = 1;
     // a fault in the world must not stop the picture as well
-    try { while (dt > 1e-4) { const s = Math.min(.034, dt); update(s); dt -= s; } } catch (e) { ok = 0; bad(e); }
-    if (G.title) { R.snap = 1; title.anim(); render(r); } else { render(r); hd -= r; if (hd < 0) { hd = .1; UI.hud(); } } Snd.tick(); if (ok) ALV.n = 0;
+    try { if (dt > 1e-4) for (let n = Math.ceil(dt / .045), s = dt / n; n > 0; n--) update(s); } catch (e) { ok = 0; bad(e); }
+    if (G.title) { R.snap = 1; title.anim(); render(r); } else { render(r); hd -= r; if (hd < 0) { hd = .1; UI.hud(); } else if (UI.mq) UI.mini(); } Snd.tick(); if (ok) ALV.n = 0;
   };
   /** starts drawing; called again it takes over from a loop that has stopped */
-  R.start = () => { const me = ++id, loop = now => { if (me !== id) return; requestAnimationFrame(loop); R.beat = performance.now(); try { tick(now); } catch (e) { bad(e); } }; last = R.beat = performance.now(); requestAnimationFrame(loop); }; R.start(); ALV.boot();
+  R.start = () => { const me = ++id, loop = now => { if (me !== id) return; requestAnimationFrame(loop); R.beat = performance.now(); if (!PACE.due(now)) return; try { tick(now); } catch (e) { bad(e); } }; last = R.beat = performance.now(); requestAnimationFrame(loop); }; R.start(); ALV.boot();
 })();

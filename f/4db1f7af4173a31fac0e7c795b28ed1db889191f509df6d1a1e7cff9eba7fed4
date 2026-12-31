@@ -281,5 +281,5 @@ function update(dt) {
   G.ents = G.ents.filter(e => !e.gone || e === P); respawner(dt); mode?.onUpdate?.(dt); if (G.Z !== Z0) return;
   P.noport -= dt; if (!P.dead && P.noport < 0 && (!S.auto.on || P.cmd || P.trv > G.t || G.t - (G.manual || -9) < 1.5) /* auto battle never wanders into a gate by accident */) for (const p of G.Z.portals) if (p.to && dist(P, p) < 22) { if (!canEnter(p.to, 1)) { P.noport = 3; P.path = P.cmd = null; break; } Snd.play('portal'); const f = G.zone; P.noport = 3; UI.fade(() => enterZone(p.to, f)); break; }
   G.chat = (G.chat || 6) - dt; if (G.chat < 0) { G.chat = rnd(7, 18); const r = rnd(); if (r < .72) UI.chat(pick(BOT_NAMES), pick(CHAT.world), 'world'); else UI.sys(pick([() => `★ ${pick(BOT_NAMES)} ตีบวก [${pick(Object.values(WNAME))}${pick(TIER_N)}] สำเร็จเป็น +${ri(6, 10)}!`, () => `★ ${pick(BOT_NAMES)} เลเวลถึง ${ri(10, MAXLV)} แล้ว!`, () => `★ ${pick(BOT_NAMES)} ได้รับการ์ด${MOBS[pick(Object.keys(MOBS))].n}!`])()); }
-  G.sv = (G.sv || 5) - dt; if (G.sv < 0) { G.sv = 6; if (!G.fast) save(); }
+  G.sv = (G.sv || 5) - dt; if (G.sv < 0) { G.sv = 8; if (!G.fast) document.hidden ? save() : PACE.save(); }
 }
