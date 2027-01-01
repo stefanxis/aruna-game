@@ -1,0 +1,86 @@
+// Fishing at any water, a book of 36 fish, and a kitchen that turns them into food with a bonus.
+'use strict';
+/** kinds of water: name, liquids, colour, [fish name, usual length in cm] from common to legendary. The legend of even ones bites by day, of odd ones by night */
+const FWAT = {
+  river: ['แม่น้ำ', 'water jadewater rosewater milkwater', [['ปลาตะเพียนเขียว', 28], ['ปลาซิวเงิน', 14], ['ปลาดุกหนวดยาว', 62], ['ปลาคาร์ปอรุณ', 80]]],
+  sea: ['ทะเล', 'deepsea brine', [['ปลาทูคราม', 32], ['ปลาผีเสื้อทอง', 22], ['ปลาปักเป้าหนาม', 36], ['ฉลามสายฟ้า', 240]]],
+  bog: ['บึง', 'bog sludge acid tar inkwater', [['ปลาไหลโคลน', 55], ['ปลาช่อนมอส', 68], ['ปลาปักเป้าพิษ', 30], ['ปลาคาร์ปแม่มด', 90]]],
+  ice: ['น้ำแข็ง', 'icewater aurorasea', [['ปลาหิมะ', 26], ['ปลาแผ่นน้ำแข็ง', 34], ['ปลาหลังผลึก', 58], ['ปลาคาร์ปแสงเหนือ', 95]]],
+  glow: ['น้ำเรืองแสง', 'glowwater glasswater mirrorwater', [['ปลากลมมรกต', 20], ['ปลาไหลหิ่งห้อย', 60], ['ปลาโคมถ้ำ', 48], ['ปลากระจกชมพู', 42]]],
+  lava: ['ลาวา', 'lava abysslava blood', [['ปลาถ่านแดง', 30], ['ปลาเปลวเพลิง', 38], ['ปลาปักเป้าภูเขาไฟ', 44], ['ฉลามแมกมา', 260]]],
+  sky: ['ทะเลเมฆ', 'skyvoid skysea stormwater', [['ปลาสายลม', 24], ['ปลาปีกชมพู', 36], ['ปลาเทวดาทอง', 52], ['ฉลามท้องฟ้า', 220]]],
+  star: ['ทะเลดาว', 'starvoid riftsea riftsky starmilk duskwater oilsea', [['ปลาละอองดาว', 28], ['ปลาไหลรอยแยก', 75], ['ปลาโคมหลุมดำ', 56], ['ปลาคาร์ปจักรวาล', 110]]],
+  sweet: ['แม่น้ำช็อกโกแลต', 'choco', [['ปลาโกโก้', 22], ['ปลาลูกกวาด', 26], ['ปลาคุกกี้', 34], ['ปลาคาร์ปสตรอว์เบอร์รี', 70]]],
+};
+const FRAR = [['ทั่วไป', '#d8d4e4', 60, 40], ['พบน้อย', '#7ad87a', 28, 120], ['หายาก', '#6ab8ff', 10, 450], ['ตำนาน', '#ffc030', 2.5, 2400]];
+/** w: water of the three fish it takes (none = any two, all = one of a legend), b: bonus */
+const FDISH = [
+  { n: 'ปลาย่างเกลือ', any: 2, b: { hpp: 6 } }, { n: 'ซุปปลาใส', w: 'river', b: { hpp: 10, hpreg: 30 } }, { n: 'ข้าวปั้นหน้าปลา', w: 'sea', b: { atkp: 7 } }, { n: 'ต้มยำหม้อไฟ', w: 'bog', b: { crit: 12 } }, { n: 'ซุปหิมะ', w: 'ice', b: { spp: 15, mdef: 12 } }, { n: 'สตูว์เรืองแสง', w: 'glow', b: { matkp: 7 } },
+  { n: 'ปลาเผาภูเขาไฟ', w: 'lava', b: { atkp: 4, matkp: 4 } }, { n: 'ซุปปุยเมฆ', w: 'sky', b: { spdp: 8, flee: 20 } }, { n: 'ข้าวปั้นดวงดาว', w: 'star', b: { aspdp: 6, castp: 8 } }, { n: 'เค้กปลาช็อกโกแลต', w: 'sweet', b: { xpp: 12 } }, { n: 'หม้อไฟตำนาน', leg: 1, b: { atkp: 8, matkp: 8, hpp: 10, xpp: 12 } },
+];
+const FISH = {}; META.fish ||= {};
+Object.entries(FWAT).forEach(([w, q], i) => q[2].forEach(([n, cm], r) => { const k = `fs_${w}${r}`; FISH[k] = { k, n, w, r, cm, night: i % 2 }; META.fish[k] = i * 4 + r; MATS[k] = { n, s: Math.round(FRAR[r][3] * (1 + i * .15)), d: `ปลาจาก${q[0]} ใช้ทำอาหาร ให้สัตว์เลี้ยงกิน หรือขายให้พ่อค้าได้` }; }));
+FDISH.forEach((d, i) => { META.fish['dish' + i] = 36 + i; });
+const ANG = {
+  LONG: 1200, on: null, wt: 0, el: null, near: null,
+  get o() { return S.fsh ||= { b: {}, n: 0, ck: 0, auto: 0 }; },
+  kind(x, y) { const Z = G.Z, i = cell(y) * Z.W + cell(x); if (cell(x) < 0 || cell(y) < 0 || cell(x) >= Z.W || cell(y) >= Z.H) return null; const t = Z.ter[i]; if (t === undefined || t >= LIQ || Z.wall?.[i]) return null; const n = TER[t], w = Object.keys(FWAT).find(k => FWAT[k][1].split(' ').includes(n)); return w === 'river' && /beach|port|coral|sunk/.test(Z.D.theme || '') ? 'sea' : w || null; },
+  /** water within reach: [kind, x, y]; it looks ahead of the hero first */
+  spot() { if (!G.Z?.ter || G.Z.D.mode || P.dead || P.rdK && P.anim === 'walk' && 0) return null; let b = null, bd = 1e9; for (let r = 34; r < 82; r += 16) for (let a = 0; a < 16; a++) { const x = P.x + Math.cos(a / 16 * TAU) * r, y = P.y + Math.sin(a / 16 * TAU) * r * .9, w = this.kind(x, y); if (!w || !this.kind(x + 10, y) || !this.kind(x - 10, y)) continue; const d = r + (Math.sign(x - P.x) === (P.flip ? -1 : 1) ? 0 : 12) - (r > 40 ? 14 : 0); if (d < bd) { bd = d; b = [w, x, y]; } } return b; },
+  start() { const s = this.spot(); if (!s) return UI.toast('ยืนใกล้น้ำก่อน'); if (P.combat > 0) return UI.toast('กำลังต่อสู้อยู่'); P.cmd = P.path = P.tgt = null; P.rdK = null; P.flip = s[1] < P.x; P.dir = Math.abs(s[1] - P.x) > 20 ? 's' : s[2] < P.y ? 'u' : 'd'; setAnim(P, 'attack', .4); this.on = { w: s[0], x: s[1], y: s[2], hp: P.hp, t: 0, z: G.zone, x0: P.x, y0: P.y }; this.cast(); Snd.play('drop'); },
+  cast() { Snd.play('splash'); const o = this.on; o.st = 'wait'; o.t = 0; o.at = rnd(2.4, 6.5); o.hit = 0; },
+  stop(t) { if (!this.on) return; this.on = null; if (t) UI.toast(t, '#ffb0a0'); this.paint(); },
+  pick(w) { const f = isNight() ? 1 : 0, L = [0, 1, 2, 3].map(r => FISH[`fs_${w}${r}`]).filter(x => x.r < 3 || x.night === f); let t = rnd(L.reduce((a, x) => a + FRAR[x.r][2], 0)); for (const x of L) if ((t -= FRAR[x.r][2]) < 0) return x; return L[0]; },
+  bite() { const o = this.on; o.st = 'bite'; o.t = 0; o.f = this.pick(o.w); o.need = [1, 1, 2, 3][o.f.r]; o.v = [1.05, 1.25, 1.45, 1.7][o.f.r]; this.zone(); Snd.play('bite'); if (this.o.auto) o.at = rnd(.8, 1.6); },
+  zone() { const o = this.on, w = [.34, .28, .22, .17][o.f.r]; o.zw = w; o.z0 = rnd(.08, .92 - w); },
+  /** where the marker is now, 0..1 */
+  mark: o => Math.abs((o.t * o.v + .02) % 2 - 1),
+  tap() {
+    const o = this.on; if (!o) return this.start(); if (o.st !== 'bite') return this.stop(); if (this.o.auto) return; const m = 1 - this.mark(o); if (m < o.z0 - .02 || m > o.z0 + o.zw + .02) return this.lose();
+    if (++o.hit >= o.need) return this.got(); Snd.play('reel'); this.zone(); this.paint();
+  },
+  lose() { UI.toast(`${this.on.f.r > 1 ? 'ปลาตัวใหญ่' : 'ปลา'}หลุดไปแล้ว`, '#ffb0a0'); this.cast(); this.paint(); },
+  got() {
+    const o = this.on, f = o.f, q = this.o, cm = Math.round(f.cm * (.7 + rnd(.35) + rnd(.35)) * 10) / 10, b = q.b[f.k], nw = !b; q.b[f.k] = { n: (b?.n || 0) + 1, cm: Math.max(b?.cm || 0, cm) }; q.n++; S.it[f.k] = (S.it[f.k] || 0) + 1; this.fly = { k: f.k, t: 0, x: o.x, y: o.y }; Snd.play(f.r > 2 ? 'level' : 'item'); UI.loot(f.k, `${f.n} ${cm} ซม.`, FRAR[f.r][1]);
+    if (nw) { UI.toast(`ปลาใหม่ในสมุด: ${f.n}`, FRAR[f.r][1]); refresh(); } else if (cm > b.cm) UI.toast(`สถิติใหม่ ${f.n} ${cm} ซม.`, FRAR[f.r][1]); if (f.r > 2) { UI.sys(`★ ${S.name} ตกได้ปลาในตำนาน [${f.n}] ยาว ${cm} ซม.!`); fx('levelup', 0, 0, { follow: P }); }
+    gainXp(xpU(S.lv) * .06 * (1 + f.r), xpU(S.lv) * .06 * (1 + f.r)); if (rnd() < .06) { const [k, n] = pick([['ore', 2], ['ore', 3], ['runedust', 2], ['chest', 1], ['mapbit', 1], ['dia', 3], ['optstone', 1]]); S.it[k] = (S.it[k] || 0) + n; UI.toast(`เบ็ดเกี่ยวของติดมาด้วย: ${goodOf(k).n} x${n}`, 'gold'); } UI.dirty = 1; save(); this.cast(); this.paint();
+  },
+  tick(dt) {
+    if (this.fly && (this.fly.t += dt) > .9) this.fly = null; const o = this.on; if ((this.wt -= dt) < 0) { this.wt = .35; this.near = o ? null : P.combat > 0 || P.anim === 'walk' && S.auto.on ? null : this.spot(); this.paint(); if (S.fd && S.fd.t <= S.time) { S.fd = null; refresh(); UI.toast('อาหารหมดฤทธิ์แล้ว'); } } if (!o) return;
+    if (P.dead || G.zone !== o.z || dist(P, { x: o.x0, y: o.y0 }) > 12) return this.stop(); if (P.hp < o.hp - 1 || P.combat > 0) return this.stop('โดนโจมตี เก็บเบ็ดแล้ว'); o.hp = P.hp; if (P.anim !== 'idle' && !(P.lock > 0)) setAnim(P, 'idle'); o.t += dt; if (o.st === 'wait') { if (o.t > o.at) { this.bite(); this.paint(); } return; }
+    if (this.o.auto) { if (o.t > o.at) rnd() < [.85, .7, .45, .25][o.f.r] ? this.got() : this.lose(); return; } if (o.t > 7) return this.lose(); const b = this.bar; if (b && !G.fast) b.lastChild.style.left = (1 - this.mark(o)) * 100 + '%';
+  },
+  paint() {
+    if (G.fast) return; if (!this.el) { const e = this.el = document.createElement('button'); e.id = 'fshb'; e.hidden = true; e.addEventListener('pointerdown', v => { v.preventDefault(); v.stopPropagation(); this.tap(); }); const b = this.bar = document.createElement('div'); b.id = 'fshp'; b.hidden = true; b.innerHTML = '<i></i><b></b>'; document.getElementById('hud').append(e, b); }
+    const o = this.on, e = this.el, bt = o?.st === 'bite', a = this.o.auto, t = !o ? this.near ? 'ตกปลา' : '' : bt ? a ? 'กำลังดึง' : `ดึง! ${o.need > 1 ? `${o.hit}/${o.need}` : ''}` : 'เก็บเบ็ด', land = innerWidth > innerHeight; if (this.tx !== t) { this.tx = t; e.innerHTML = t ? ic('mn_fish', 28) + `<span>${t}</span>` : ''; } e.hidden = !t || G.title; e.classList.toggle('bite', bt && !a); e.classList.toggle('ls', land); const b = this.bar; b.hidden = !(bt && !a); if (!b.hidden) { b.firstChild.style.left = o.z0 * 100 + '%'; b.firstChild.style.width = o.zw * 100 + '%'; b.firstChild.style.background = FRAR[o.f.r][1]; }
+  },
+  /** rod, line, float and the fish that comes flying */
+  draw(g) {
+    const o = this.on, f = this.fly; if (o) { const x = sx(P.x), y = sy(P.y), s = o.x < P.x ? -1 : 1, bt = o.st === 'bite', hx = x + s * 7, hy = y - 17, tx = x + s * 25, ty = y - 36 + (bt ? 5 : 0), fx_ = sx(o.x), fy = sy(o.y) + (bt ? 2 + Math.sin(G.t * 22) * 1.5 : Math.sin(G.t * 2.4)); g.lineCap = 'butt'; g.strokeStyle = '#1b1226'; g.lineWidth = 3; g.beginPath(); g.moveTo(hx, hy); g.lineTo(tx, ty); g.stroke(); g.strokeStyle = '#a06a3c'; g.lineWidth = 1.4; g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = .7; g.beginPath(); g.moveTo(tx, ty); g.quadraticCurveTo((tx + fx_) / 2, bt ? (ty + fy) / 2 : Math.max(ty, fy) - 6, fx_, fy - 3); g.stroke(); const u = G.t * (bt ? 2.4 : .7) % 1; g.strokeStyle = `rgba(255,255,255,${(.6 * (1 - u)).toFixed(2)})`; g.lineWidth = 1; g.beginPath(); g.ellipse(fx_, fy + 1, 3 + u * 9, 1.5 + u * 4, 0, 0, TAU); g.stroke(); const X = Math.round(fx_), Y = Math.round(fy); g.fillStyle = '#1b1226'; g.fillRect(X - 3, Y - 5, 6, 7); g.fillStyle = '#e84848'; g.fillRect(X - 2, Y - 4, 4, 3); g.fillStyle = '#fff'; g.fillRect(X - 2, Y - 1, 4, 2); if (bt) { g.fillStyle = '#1b1226'; g.fillRect(X - 3, Y - 23, 6, 15); g.fillStyle = '#ffd860'; g.fillRect(X - 2, Y - 22, 4, 8); g.fillRect(X - 2, Y - 12, 4, 3); } }
+    if (f) { const u = Math.min(1, f.t / .6), x = lerp(f.x, P.x, u), y = lerp(f.y, P.y - 24, u) - Math.sin(u * Math.PI) * 34; drawIc(g, f.k, Math.round(sx(x)) - 14, Math.round(sy(y)) - 14, 28); }
+  },
+  // ---- kitchen
+  /** the fish a dish would use, the least rare first; null when there are too few */
+  uses(d) { const L = Object.values(FISH).filter(f => S.it[f.k] > 0 && (d.leg ? f.r === 3 : (!d.w || f.w === d.w) && f.r < 3)).sort((a, b) => a.r - b.r), n = d.leg ? 1 : d.any || 3, u = {}; let c = n; for (const f of L) { const t = Math.min(c, S.it[f.k]); if (t) u[f.k] = t; if (!(c -= t)) return u; } return null; },
+  fee: () => Math.round(goldU(S.lv) * .15),
+  cook(i) { const d = FDISH[i], u = d && this.uses(d), c = this.fee(); if (!u || S.gold < c) return; S.gold -= c; for (const k in u) if (!(S.it[k] -= u[k])) delete S.it[k]; S.fd = { k: +i, t: S.time + this.LONG }; this.o.ck++; refresh(); heal(P, P.mhp * .3); Snd.play('heal'); fx('heal', 0, 0, { follow: P }); UI.toast(`กิน${d.n}: ${cardText(d.b).join(' · ')} นาน 20 นาที`, '#ffe0a0'); save(); UI.open('fish', true); },
+  bonus(s) { const t = {}, add = b => { for (const k in b) t[k] = (t[k] || 0) + b[k]; }, b = s.fsh?.b; if (s.fd && FDISH[s.fd.k] && s.fd.t > s.time) add(FDISH[s.fd.k].b); if (b) for (const w in FWAT) if ([0, 1, 2, 3].every(r => b[`fs_${w}${r}`])) add({ hpp: 1, atkp: .5, matkp: .5 }); return t; },
+};
+window.XBS.push(s => ANG.bonus(s));
+UI.titles.fish = 'ตกปลาและทำอาหาร';
+UI.w_fish = function () {
+  const o = ANG.o, t = this.tabs.fish || 'book', n = Object.keys(o.b).length, F = S.fd && S.fd.t > S.time ? FDISH[S.fd.k] : null, tab = (k, l) => `<button class="btn${t === k ? ' gold' : ''}" data-a="fst:${k}">${l}</button>`;
+  let h = `<div class="btns">${tab('book', `สมุดปลา ${n}/${Object.keys(FISH).length}`)}${tab('cook', 'ทำอาหาร')}</div>`;
+  if (t === 'cook') { const c = ANG.fee(); h += `<p>${F ? `กำลังได้ผล: <b style="color:#ffe0a0">${F.n}</b> ${cardText(F.b).join(' · ')} เหลือ ${clockS(S.fd.t - S.time)}` : 'กินได้ครั้งละ 1 อย่าง ได้ผล 20 นาที ใช้ปลาที่หาง่ายก่อน'}</p><div class="agc">${FDISH.map((d, i) => { const u = ANG.uses(d), L = Object.values(FISH).filter(f => d.leg ? f.r === 3 : (!d.w || f.w === d.w) && f.r < 3).reduce((a, f) => a + (S.it[f.k] || 0), 0), m = d.leg ? 1 : d.any || 3; return `<article>${ic('dish' + i, 48)}<div><b>${d.n}</b><small>${cardText(d.b).join(' · ')}</small><small>${d.leg ? 'ปลาตำนาน' : d.w ? 'ปลาจาก' + FWAT[d.w][0] : 'ปลาอะไรก็ได้'} ${Math.min(L, m)}/${m}</small></div><button class="btn gold" data-a="fsk:${i}" ${u && S.gold >= c ? '' : 'disabled'}>ทำ ${ic('gold', 16)}${fmt(c)}</button></article>`; }).join('')}</div>`; return h; }
+  h += `<div class="mth">${TICK('fsa', o.auto, 'ตกปลาอัตโนมัติ')}<span>ดึงเบ็ดเองอัตโนมัติ (หลุดบ่อยกว่ากดเอง)</span></div><p class="dim">ยืนใกล้น้ำแล้วกดปุ่มตกปลา พอปลากินเบ็ดให้กดตอนขีดอยู่ในแถบสี ครบ 4 ชนิดของแต่ละน้ำได้ HP +1% โจมตี +0.5% ถาวร</p>`;
+  for (const w in FWAT) { const L = [0, 1, 2, 3].map(r => FISH[`fs_${w}${r}`]), full = L.every(f => o.b[f.k]); h += `<h4>${FWAT[w][0]}${full ? ' ✓' : ''}</h4><div class="agl">${L.map(f => { const b = o.b[f.k]; return `<article class="${b ? '' : 'no'}" style="--c:${FRAR[f.r][1]}">${ic(f.k, 64)}<b>${b ? f.n : '???'}</b><small>${FRAR[f.r][0]}${f.r > 2 ? f.night ? ' · กลางคืน' : ' · กลางวัน' : ''}</small><small>${b ? `${b.n} ตัว · ใหญ่สุด ${b.cm} ซม.` : 'ยังไม่เคยตกได้'}</small></article>`; }).join('')}</div>`; } return h;
+};
+Object.assign(ACTS, { fst: k => { UI.tabs.fish = k; UI.open('fish', true); }, fsa: () => { ANG.o.auto = ANG.o.auto ? 0 : 1; save(); UI.open('fish', true); }, fsk: i => ANG.cook(i) });
+{
+  const u0 = update; update = function (dt) { u0(dt); if (!G.title && S && P) ANG.tick(dt); };
+  const c0 = playerCtl; playerCtl = function (dt) { if (ANG.on) { const I = UI.input; if (I.x || I.y || I.atk || P.cmd || P.want || P.tgt) ANG.stop(); else return; } return c0(dt); };
+  const d0 = drawEnt; drawEnt = function (g, o) { d0(g, o); if (o === P && (ANG.on || ANG.fly)) ANG.draw(g); };
+  addEventListener('keydown', e => { if (e.code === 'KeyG' && !e.repeat && !G.title && !e.ctrlKey && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && (ANG.on || ANG.near)) { e.preventDefault(); ANG.tap(); } });
+}
+window.ANG = ANG;

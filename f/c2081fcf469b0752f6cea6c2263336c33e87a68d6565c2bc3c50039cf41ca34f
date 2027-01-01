@@ -4,8 +4,6 @@
 .pc #win.w-news{width:min(820px,calc(100vw - 24px))}
 .nw_gwar{background-image:url(../assets/news/gwar.webp)}
 .nw_inv{background-image:url(../assets/news/inv.webp)}
-.nw_brush{background-image:url(../assets/news/brush.webp)}
-.nw_hunt{background-image:url(../assets/news/hunt.webp)}
 .nw_news{background-image:url(../assets/news/news.webp)}
 .nw_fits{background-image:url(../assets/news/fits.webp)}
 /* nearly there: second line of the quest chip; what stands below it moves down */
@@ -21,3 +19,4 @@
 .nw_hold{background-image:url(../assets/news/hold.webp)}
 .nw_warp{background-image:url(../assets/news/warp.webp)}
 .nw_bvox{background-image:url(../assets/news/bvox.webp)}
+.nw_sfx{background-image:url(../assets/news/sfx.webp)}
