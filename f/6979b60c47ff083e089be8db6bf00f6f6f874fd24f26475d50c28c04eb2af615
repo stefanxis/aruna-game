@@ -114,7 +114,15 @@
 .fcs.mystic_oni_m{background-image:url(../assets/cards/mystic_oni_ms.webp)}.fcs.mystic_oni_f{background-image:url(../assets/cards/mystic_oni_fs.webp)}
 .fcs.sword_slayer_m{background-image:url(../assets/cards/sword_slayer_ms.webp)}.fcs.sword_slayer_f{background-image:url(../assets/cards/sword_slayer_fs.webp)}
 .fcs.monk_shinobi_m{background-image:url(../assets/cards/monk_shinobi_ms.webp)}.fcs.monk_shinobi_f{background-image:url(../assets/cards/monk_shinobi_fs.webp)}
+.fcs.archer_tactical_m{background-image:url(../assets/cards/archer_tactical_ms.webp)}.fcs.archer_tactical_f{background-image:url(../assets/cards/archer_tactical_fs.webp)}
+.fcs.priest_eden_m{background-image:url(../assets/cards/priest_eden_ms.webp)}.fcs.priest_eden_f{background-image:url(../assets/cards/priest_eden_fs.webp)}
+.fcs.necro_abyss_m{background-image:url(../assets/cards/necro_abyss_ms.webp)}.fcs.necro_abyss_f{background-image:url(../assets/cards/necro_abyss_fs.webp)}
+.fcs.paladin_nightblade_m{background-image:url(../assets/cards/paladin_nightblade_ms.webp)}.fcs.paladin_nightblade_f{background-image:url(../assets/cards/paladin_nightblade_fs.webp)}
 .fcb.mage_summer_m{background-image:url(../assets/cards/mage_summer_m.webp),url(../assets/cards/mage_summer_ms.webp)}.fcb.mage_summer_f{background-image:url(../assets/cards/mage_summer_f.webp),url(../assets/cards/mage_summer_fs.webp)}
 .fcb.mystic_oni_m{background-image:url(../assets/cards/mystic_oni_m.webp),url(../assets/cards/mystic_oni_ms.webp)}.fcb.mystic_oni_f{background-image:url(../assets/cards/mystic_oni_f.webp),url(../assets/cards/mystic_oni_fs.webp)}
 .fcb.sword_slayer_m{background-image:url(../assets/cards/sword_slayer_m.webp),url(../assets/cards/sword_slayer_ms.webp)}.fcb.sword_slayer_f{background-image:url(../assets/cards/sword_slayer_f.webp),url(../assets/cards/sword_slayer_fs.webp)}
 .fcb.monk_shinobi_m{background-image:url(../assets/cards/monk_shinobi_m.webp),url(../assets/cards/monk_shinobi_ms.webp)}.fcb.monk_shinobi_f{background-image:url(../assets/cards/monk_shinobi_f.webp),url(../assets/cards/monk_shinobi_fs.webp)}
+.fcb.archer_tactical_m{background-image:url(../assets/cards/archer_tactical_m.webp),url(../assets/cards/archer_tactical_ms.webp)}.fcb.archer_tactical_f{background-image:url(../assets/cards/archer_tactical_f.webp),url(../assets/cards/archer_tactical_fs.webp)}
+.fcb.priest_eden_m{background-image:url(../assets/cards/priest_eden_m.webp),url(../assets/cards/priest_eden_ms.webp)}.fcb.priest_eden_f{background-image:url(../assets/cards/priest_eden_f.webp),url(../assets/cards/priest_eden_fs.webp)}
+.fcb.necro_abyss_m{background-image:url(../assets/cards/necro_abyss_m.webp),url(../assets/cards/necro_abyss_ms.webp)}.fcb.necro_abyss_f{background-image:url(../assets/cards/necro_abyss_f.webp),url(../assets/cards/necro_abyss_fs.webp)}
+.fcb.paladin_nightblade_m{background-image:url(../assets/cards/paladin_nightblade_m.webp),url(../assets/cards/paladin_nightblade_ms.webp)}.fcb.paladin_nightblade_f{background-image:url(../assets/cards/paladin_nightblade_f.webp),url(../assets/cards/paladin_nightblade_fs.webp)}
