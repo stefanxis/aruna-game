@@ -1,0 +1,66 @@
+// AI players own real things: seven worn pieces, a small bag and money. They find gear while hunting, compare it with what they
+// wear, put on the better piece, refine it when they can pay and sell the rest. Kept with the save, five characters a piece.
+'use strict';
+const BG = {
+  S: Object.keys(SLOTS), OK: Object.keys(OPTS).filter(k => !['xpp', 'dropp', 'healp'].includes(k)), cap: 6, C: {},
+  /** a rolled number that is always the same for the same piece */
+  rng: (q, s, x) => RNG(q.i * 131 + s * 17 + x * 7919 + 5),
+  top: lv => { let t = 0; TIER_LV.forEach((v, i) => { if (lv >= v) t = i; }); return t; },
+  maxUp: q => clamp(Math.round(3 + q.lv / 9 + q.gs / 30), 3, 15),
+  /** a piece is [slot, tier, rarity, refine, seed]; worth decides what is better */
+  worth: a => (12 + 22 * a[1] + 2.2 * a[1] * a[1]) * RAR[a[2]].m * (1 + a[3] * .07) * (1 + a[2] * .05),
+  rar(q, r = rnd()) { const k = Math.min(1, q.lv / 120) * .5 + q.gs / 200, t = .02 + k * .22; return r < t * .012 && q.lv >= 70 ? 6 : r < t * .1 && q.lv >= 40 ? 5 : r < t ? 4 : r < .1 + k * .7 ? 3 : r < .35 + k ? 2 : r < .8 ? 1 : 0; },
+  /** what a player of this level has gathered so far */
+  start(q) { const r = this.rng(q, 9, 1), T = this.top(q.lv); q.eq = this.S.map((_, s) => { const t = Math.max(0, T - (r() < .3 ? 1 : 0)), ra = this.rar(q, r()); return [s, t, ra, clamp(Math.round(this.maxUp(q) * (.6 + r() * .4)), 0, 15), Math.floor(r() * 36)]; }); q.inv = []; q.au = Math.round(200 + q.lv ** 2 * (4 + r() * 12)); },
+  own(q) { if (!q.eq) this.start(q); return q.eq; },
+  /** the stat piece the game's own formulas read */
+  item(q, a) {
+    const [s, t, r, up, sd] = a, k = this.S[s], R = this.rng(q, s, sd + t * 40), O = this.OK, job = SIM.job(q), mg = magicUser({ cls: q.cls, job }), good = mg ? ['matkp', 'castp', 'int', 'dex', 'spp', 'hpp', 'magicp', 'sk_all', 'cd_all', 'dmgred'] : ['atkp', 'aspdp', 'str', 'agi', 'crit', 'hpp', 'physp', 'critdp', 'sk_all', 'dmgred'];
+    const o = [], L = good.filter(x => O.includes(x)); for (let i = 0; i < r; i++) { const id = L.splice(Math.floor(R() * L.length), 1)[0], D = OPTS[id]; o.push([id, Math.round(D[2] + (D[3] - D[2]) * R())]); }
+    const slots = s ? (R() < .3 + r * .15 ? 1 : 0) : Math.min(3, 1 + Math.floor(R() * (1 + r * .6))), cards = []; for (let i = 0; i < slots; i++) if (R() < q.lv / 110) { const c = this.card(k, q.lv, R()); if (c) cards.push(c); }
+    return { id: 'b' + q.i + '_' + s, s: k, w: s ? undefined : wtsOf({ cls: q.cls, job })[0], t, r, up, slots, cards, o };
+  },
+  card(k, lv, u) { const L = (this.C[k] ||= Object.keys(CARDS).filter(c => CARDS[c]?.slot === k && MOBS[c] && !MOBS[c].boss && !CARDS[c].b?.atkel && !CARDS[c].b?.defel).sort((a, b) => MOBS[a].lv - MOBS[b].lv)).filter(c => MOBS[c].lv <= lv + 3).slice(-6); return L[Math.floor(u * L.length)]; },
+  wear(e) { const q = e.rec; if (!q) return; const T = this.own(q); e.eq = {}; for (const a of T) if (TIER_LV[a[1]] <= e.lv) e.eq[this.S[a[0]]] = this.item(q, a); },
+  /** strength that comes with experience: grows with level, on top of the gear */
+  pow: lv => ({ hpp: 20 + lv * 1.2, atkp: 10 + lv * .9, matkp: 10 + lv * .9, dmgred: Math.min(30, lv * .25), aspdp: lv * .15, castp: lv * .3, hit: 5 + lv * .3 }),
+  /** arena: rivals start weaker, by the class the player brings, and follow the player's results: a loss eases them, a win hardens them */
+  BASE: { monk: -40, priest: -50, puppet: -50, mystic: -50, sword: -20, archer: -25, mage: -52, assassin: -72, paladin: -36, necro: -36, void: -66 },
+  ease() { const L = Md().arh ||= {}, b = this.BASE[S.cls] ?? -40; return clamp(L[S.cls] ?? Math.round(S.lv < 45 ? b * .75 : b), -90, 40); },
+  learn(win) { const L = Md().arh ||= {}; L[S.cls] = clamp(this.ease() + (win ? 5 : -10), -90, 40); },
+  bonus(e) {
+    if (M?.k === 'pvp') { const h = M.m === '3v3' && e.team === P?.team ? -20 : (M.ez ??= this.ease()); return { atkp: h, matkp: h, hpp: h * .85 }; }
+    const o = this.pow(e.lv); if (M?.k === 'gwar') for (const k in o) o[k] *= .2; return o; },
+  power(q) { return Math.round(this.own(q).reduce((n, a) => n + this.worth(a) * (a[0] ? 3 : 9), q.lv * 25)); },
+  price: a => Math.round((20 + TIER_LV[a[1]] ** 1.5 * 6) * (1 + a[2] * a[2] * .9)),
+  /** min minutes of hunting have passed: finds, then tidying up */
+  hunt(q, min) {
+    this.own(q); q.au += Math.round((4 + q.lv * 1.6) * min * rnd(.7, 1.3)); let n = min * .16; n = Math.floor(n) + (rnd() < n % 1 ? 1 : 0); if (!n && rnd() > min * .3) return;
+    for (let i = 0; i < Math.min(n, 6); i++) { const T = this.top(q.lv + 2), a = [rnd() < .22 ? 0 : ri(1, 6), clamp(T - (rnd() < .35 ? 1 : 0), 0, TIER_LV.length - 1), this.rar(q), 0, ri(0, 35)]; q.inv.push(a); if (a[2] > 4 || a[2] === 4 && rnd() < .12) SIM.tell(`★ ${q.n} ได้ [${itemName(this.item(q, a))}] ระดับ${RAR[a[2]].n}!`); }
+    this.tidy(q);
+  },
+  /** puts on the best the level allows, refines, keeps what fits later, sells the rest */
+  tidy(q) {
+    const T = this.own(q), lv = q.lv; let got = null; for (const a of [...q.inv].sort((x, y) => this.worth(y) - this.worth(x))) { const o = T[a[0]]; if (TIER_LV[a[1]] > lv || this.worth(a) * 1.18 <= this.worth(o)) continue; q.inv.splice(q.inv.indexOf(a), 1); a[3] = Math.max(a[3], o[3] - 2); q.au += this.price(o); T[a[0]] = a; got = a; }
+    q.inv = q.inv.filter(a => TIER_LV[a[1]] > lv || (q.au += this.price(a), 0)).slice(-this.cap);
+    const M_ = this.maxUp(q); for (let i = 0; i < 3; i++) { const a = T.slice().sort((x, y) => x[3] - (x[0] ? 0 : 2) - y[3] + (y[0] ? 0 : 2))[0], c = Math.round((30 + TIER_LV[a[1]] * 9) * (1 + a[3] * .7)); if (a[3] >= M_ || q.au < c * 2) break; q.au -= c; if (rnd() < Math.max(.3, 1 - a[3] * .06)) { a[3]++; got ||= a; if (a[3] >= 12 && rnd() < .15) SIM.tell(`★ ${q.n} ตีบวก [${itemName(this.item(q, a))}] สำเร็จเป็น +${a[3]}!`); } }
+    const e = SIM.body(q); if (got && e && !e.dead && !e.duel && e.team === 1) { const u = e.hp / e.mhp; this.wear(e); heroStats(e); e.hp = Math.max(1, e.mhp * u); if (SIM.seen(e) && !G.fast) { fx('collect', e.x, e.y); num(e.x, e.y - 40, `ใส่ ${itemName(this.item(q, got))} +${got[3]}`, 3); if (rnd() < .3) SIM.talk(e, pick(['ใส่ชิ้นใหม่แล้วแรงขึ้นเลย', 'ของชิ้นนี้ดีกว่าอันเก่า', 'ตีบวกติดแล้ว!'])); } }
+    return got;
+  },
+  pack(L) { const b = n => n.toString(36); return L.map(q => q.eq && (q.i < 8000 || q.pal) ? [...q.eq, ...q.inv].map(a => a.map(b).join('')).join('') + '.' + b(Math.round(q.au)) : '').join(','); },
+  load(L, s) { if (typeof s !== 'string') return; s.split(',').forEach((x, i) => { const q = L[i]; if (!q || !x) return; const [g, au] = x.split('.'), A = []; for (let j = 0; j + 5 <= g.length; j += 5) { const a = [...g.slice(j, j + 5)].map(c => parseInt(c, 36)); if (a.some(isNaN) || a[0] > 6 || a[1] >= TIER_LV.length || a[2] > 6 || a[3] > 15) return; A.push(a); } if (A.length < 7 || A.slice(0, 7).some((a, k) => a[0] !== k)) return; q.eq = A.slice(0, 7); q.inv = A.slice(7, 7 + this.cap); q.au = parseInt(au, 36) || 0; }); },
+  /** what somebody wears and carries, for their page */
+  html(q, lv = q.lv) {
+    const T = this.own(q), cell = a => UI.item(this.item(q, a), `botit:${q.i}.${a.map(n => n.toString(36)).join('')}`), sel = UI.bit && UI.bit[0] === q.i ? this.item(q, UI.bit[1]) : null;
+    return `<h4>อุปกรณ์ที่ใส่อยู่ · พลัง ${fmt(this.power(q))}</h4><div class="grid beq">${T.map(cell).join('')}</div>${sel ? `<div class="bdesc">${UI.desc(sel)}</div>` : '<p class="dim">แตะชิ้นที่อยากดูรายละเอียด ผู้เล่น AI หา ใส่ ตีบวก และขายของเองระหว่างเล่น</p>'}<p>เงิน ${fmt(q.au)} ทอง · กระเป๋า ${q.inv.length ? '' : 'ว่าง'}</p>${q.inv.length ? `<div class="grid beq">${q.inv.map(cell).join('')}</div>` : ''}`;
+  },
+};
+ACTS.botit = v => { const [i, a] = String(v).split('.'); UI.bit = [+i, [...a].map(c => parseInt(c, 36))]; UI.open(UI.win, true); };
+{
+  const s0 = setupBot; setupBot = function (e) { s0(e); if (e.rec?.cls === e.cls && !e.gw) BG.wear(e); else { const u = Math.min(12, Math.round(4 + e.lv / 10)), r = e.lv > 90 ? 3 : e.lv > 45 ? 2 : 1; for (const k in e.eq) { e.eq[k].up = u; e.eq[k].r = r; } } return heroStats(e); };
+  const g0 = SIM.gain; SIM.gain = function (q, v, min) { g0.call(this, q, v); BG.hunt(q, min ?? Math.min(30, v * (6 + q.lv * .6))); }; // min: minutes of farming, for the loot
+  const p0 = SIM.pack; SIM.pack = function () { p0.call(this); const N = this.s?.sim; if (N) N.eq = BG.pack(this.R); };
+  const w0 = UI.w_who; UI.w_who = function () { return w0.call(this) + (this.wq ? BG.html(this.wq) : ''); };
+  const b0 = UI.botMenu; UI.botMenu = function (e) { b0.call(this, e); if (!e.rec) return; const f = this.w_bot; this.w_bot = () => f() + BG.html(e.rec); this.open('bot'); };
+}
+Object.assign(window, { BG });

@@ -5,7 +5,7 @@ const SAVE = 'aruna_save_v2', SAVE1 = 'aruna_save_v1', SLOTN = 6, slotKey = i =>
 const newSave = (name, cls, g) => ({ v: 2, nk: 3, name, cls, g, job: 0, build: 0, lv: 1, xp: 0, jlv: 1, jxp: 0, gold: 200, hp: 99999, mp: 99999, st: { STR: 5, AGI: 5, VIT: 5, INT: 5, DEX: 5, LUK: 5 }, sp: 0, skp: 0, sk: {}, bar: Array(8).fill(null), eq: {}, bag: [], it: { hp1: 20, mp1: 10, scroll: 2, ore: 2 }, cards: {}, book: {}, q: 0, qc: 0, bounty: null, zone: 'town', open: ['town'], party: [], kills: 0, bossK: 0, time: 0, uid: 1, modes: {}, zoom: 0, shake: true,
   auto: { on: false, quest: true, hp: 50, mp: 30, sk: {}, dodge: true, loot: true, sell: 0, equip: true, up: true }, vol: .5, mus: .35 });
 function save() {
-  if (!S || G.title || G.Z?.D.mode?.noSave) return; S.hp = P.dead ? P.mhp : P.hp; S.mp = P.mp; S.party = G.ents.filter(e => e.party).map(e => ({ name: e.name, cls: e.cls, g: e.g, job: e.job, guild: e.guild }));
+  if (!S || G.title || G.Z?.D.mode?.noSave) return; S.hp = P.dead ? P.mhp : P.hp; S.mp = P.mp; S.party = G.ents.filter(e => e.party).map(e => ({ name: e.name, cls: e.cls, g: e.g, job: e.job, guild: e.guild, lv: e.lv, xp: +(e.rec?.xp ?? e.xp_ ?? 0).toFixed(3) }));
   if (!G.Z?.D.dyn) { S.zone = G.zone; S.px = P.x | 0; S.py = P.y | 0; } try { localStorage.setItem(slotKey(G.slot | 0), JSON.stringify(S)); G.noSav = 0; } catch (e) { if (!G.noSav) { G.noSav = 1; UI.toast('บันทึกเกมไม่ได้ พื้นที่เก็บข้อมูลเต็มหรือถูกปิด ให้คัดลอกรหัสเซฟในหน้าตั้งค่าเก็บไว้', '#ff9aa8'); } }
 }
 // ---------------------------------------------------------------- gear
@@ -81,7 +81,7 @@ function kill(m, src) {
   if (m.dead) return; m.dead = true; m.hp = 0; if (m.boss) fx('b_fall', m.x, m.y); m.dt = 0; m.casting = null; setAnim(m, 'die'); G.tele = G.tele.filter(t => t.src !== m); if (m.boss || dist(m, P) < 260) Snd.play('mdie', m.boss ? 2 : 1); onKillSkill(m, src); const mode = G.Z.D.mode; mode?.onKill?.(m, src);
   const mine = m.dmg?.[P.id] || party().some(a => m.dmg?.[a.id]) || src === P || src.owner === P;
   if (m.boss) { if (!G.Z.D.dyn && !m.add) { const qb = curQuest()?.t === m.k && !questDone(curQuest()); const w = qb ? 300 : BC.every(m.k) / 1e3; G.bossAt[m.k] = G.t + w; UI.sys(`⚔ ${m.name} ถูก ${src.name} ปราบแล้ว! จะเกิดใหม่ในอีก ${w / 60} นาที`); } fx('boom', m.x, m.y - 10); after(.3, () => fx('dark', m.x, m.y)); if (UI.boss === m) UI.boss = null; } else after(.35, () => fx('poof', m.x, m.y));
-  if (!mine) return; const near = party().length, over = S.lv - m.lv, k = over > 25 ? .1 : over > 15 ? .35 : over > 9 ? .7 : over < -5 ? 1.25 : 1; gainXp(Math.round((m.xp || 0) * (1 + (near - 1) * .1) * k), Math.round((m.jx || 0) * (1 + (near - 1) * .1) * k));
+  if (!mine) return; const near = party().length, over = S.lv - m.lv, k = xpK(over); gainXp(Math.round((m.xp || 0) * (1 + (near - 1) * .1) * k), Math.round((m.jx || 0) * (1 + (near - 1) * .1) * k));
   S.kills++; if (m.boss) S.bossK++; S.book[m.k] = (S.book[m.k] || 0) + 1; UI.dirty = 1; const q = curQuest(); if (q && q.ty === 'kill' && q.t === m.k && S.qc < q.c && ROYAL.on(q)) { S.qc++; if (S.qc >= q.c) { UI.toast(`ภารกิจ "${q.n}" สำเร็จ! กลับไปส่งเควสที่ผู้มอบเควสในเมือง`, 'gold'); Snd.play('quest'); } }
   if (mode?.noDrop) return; if (typeof lootExtra === 'function') lootExtra(m); const dr = (1 + (P.b?.dropp || 0) / 100) * (S.gmDrop || 1); drop(m, 'gold', Math.round((m.g || m.lv * 3) * rnd(.8, 1.3) * (1 + (P.b?.goldp || 0) / 100)));
   if (m.d.drop && rnd() < .4 * dr) drop(m, m.d.drop, 1); if (rnd() < .1) { const t = 1 + (m.lv >= 22) + (m.lv >= 47) + (m.lv >= 72); drop(m, pick(['hp', 'mp']) + t, ri(1, 2)); } if (rnd() < (m.boss ? 1 : .06 * dr)) drop(m, 'ore', m.boss ? ri(4, 7) : 1);
@@ -110,11 +110,20 @@ function pickup(d) {
 for (const k in MATS) if (k in META.items) delete MATS[k].ic; // it has its own picture now
 const goodOf = k => GOODS[k] || (typeof MATS !== 'undefined' && MATS[k]) || { n: k };
 const curJobMax = () => JOBMAX[S.job];
+/** how much of a monster's experience counts at this level */
+const xpK = d => d > 25 ? .1 : d > 15 ? .35 : d > 9 ? .7 : d < -5 ? 1.25 : 1;
+/** everybody in the party learns from the same fight, at their own level: one below the hero catches up, one above may go on rising */
+function partyXp(x) {
+  if (!(x > 0) || G.trial) return; for (const e of party()) {
+    if (!e.party || e.dead) continue; const q = e.rec; if (q) { let v = x, n = needBase(q.lv); for (let i = 0; i < 4 && q.lv < MAXLV && (q.xp || 0) + v / n >= 1; i++) { v -= (1 - q.xp) * n; q.xp = 1; SIM.gain(q, 0, 0); n = needBase(q.lv); } SIM.gain(q, Math.min(.99 - q.xp, v / n), .1); continue; }
+    if (e.lv < MAXLV && (e.xp_ = (e.xp_ || 0) + x / needBase(e.lv)) >= 1) { e.xp_ = 0; if (e.lv + 1 === 38 || e.lv + 1 === 70) e.job = jobFor(e.lv + 1, e.job || undefined); setBotLv(e, e.lv + 1); fx('levelup', 0, 0, { follow: e }); }
+  }
+}
 function gainXp(x, jx = 0) {
   if (!Number.isFinite(x)) x = 0; if (!Number.isFinite(jx)) jx = 0;
-  const b = (1 + (P.b?.xpp || 0) / 100) * (S.gmExp || 1); if (S.lv < MAXLV) S.xp += Math.round(x * b); let up = 0; while (S.lv < MAXLV && S.xp >= needBase(S.lv)) { S.xp -= needBase(S.lv); S.lv++; S.sp += 3 + Math.floor(S.lv / 5); up = 1; }
+  partyXp(x * (S.gmExp || 1)); const b = (1 + (P.b?.xpp || 0) / 100) * (S.gmExp || 1); if (S.lv < MAXLV) S.xp += Math.round(x * b); let up = 0; while (S.lv < MAXLV && S.xp >= needBase(S.lv)) { S.xp -= needBase(S.lv); S.lv++; S.sp += 3 + Math.floor(S.lv / 5); up = 1; }
   let ju = 0; if (S.jlv < curJobMax()) { S.jxp += Math.round(jx * b); while (S.jlv < curJobMax() && S.jxp >= needJob(S.job, S.jlv)) { S.jxp -= needJob(S.job, S.jlv); S.jlv++; S.skp++; ju = 1; } }
-  if (up) { refresh(); P.hp = P.mhp; P.mp = P.mmp; Snd.play('level'); UI.toast(`เลเวลอัพ! Lv.${S.lv}`, 'gold'); for (const b of party()) if (b.party) setBotLv(b, S.lv); } if (ju) UI.toast(`Job Lv.${S.jlv}  ได้แต้มสกิล 1 แต้ม`, '#8ad8ff');
+  if (up) { refresh(); P.hp = P.mhp; P.mp = P.mmp; Snd.play('level'); UI.toast(`เลเวลอัพ! Lv.${S.lv}`, 'gold'); } if (ju) UI.toast(`Job Lv.${S.jlv}  ได้แต้มสกิล 1 แต้ม`, '#8ad8ff');
   if (up || ju) { fx('levelup', 0, 0, { follow: P }); if (S.auto.on && S.auto.up) autoBuild(); if (canJobUp().length) UI.toast('พร้อมเปลี่ยนอาชีพแล้ว! ไปหาปรมาจารย์อาชีพในเมือง', '#ffb0ff'); } UI.dirty = 1;
 }
 function autoBuild() { if (S.sp) autoStat(); if (S.skp) autoSkill(); fillBar(); refresh(); }
