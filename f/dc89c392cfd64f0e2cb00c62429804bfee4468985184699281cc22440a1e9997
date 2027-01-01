@@ -1,0 +1,64 @@
+// Deathmatch: a room that never closes. Everybody for themselves, a party fights as one side. The fallen rise again inside.
+// AI players come and go all the time, never fewer than MIN of them. Tab shows damage, kills and deaths of everybody in the room.
+'use strict';
+const DTM = {
+  buff: e => addBuff(e, { id: 'md_arena', t: 9999, b: { hpp: 120 } }),
+  MIN: 30, REW: 60, RT: 3,
+  /** strength of the others, kept for each class: every kill by the player raises it, every fall lowers it. It counts from a fighter's next return */
+  ez: () => (DTM.s().ez ||= {})[S.cls] ?? (S.cls === 'mage' ? -25 : -45),
+  tune(v) { (this.s().ez ||= {})[S.cls] = clamp(this.ez() + v, -75, 30); },
+  s: () => { const m = Md(), d = m.dm ||= { n: 0, k: 0, d: 0, best: 0, top: 0 }; if (d.day !== dayKey()) { d.day = dayKey(); d.got = 0; } return d; },
+  max: () => document.body.classList.contains('mob') ? 36 : 44,
+  bots: () => G.ents.filter(e => e.dmb && !e.gone),
+  men: () => G.ents.filter(e => e.hero && !e.gone && !e.pet && (e === P || e.party || e.dmb)),
+  /** in at once: no queue, no countdown. solo leaves the party outside */
+  start(solo) {
+    if (modeBusy()) return; if (S.lv < 5) return UI.toast('เข้าเดธแมตช์ได้เมื่อถึง Lv.5', '#ff9aa8'); const L = ['castle', 'ruins', 'bamboo', 'desert', 'snow', 'sky'].filter(t => THEMES[t]);
+    M = { k: 'dm', m: 'ffa', n: 'เดธแมตช์', ph: 'fight', t: 0, tm: 10, want: ri(this.MIN + 2, this.MIN + 6), rv: 0, st: 0, bs: 0, again: 'arena', buff: e => DTM.buff(e), get men() { return DTM.men(); } };
+    enterRoom({ key: 'dm', n: 'สนามเดธแมตช์', lv: 'ตะลุมบอนไม่จำกัดเวลา', lvl: [S.lv, S.lv], theme: pick(L), lay: 'arena', w: 50, h: 40, noDrop: 1, noPot: 1, ...(solo ? { solo: 1 } : {}) }, DTM);
+  },
+  enter(Z) { for (const e of G.ents) if (e.hero) { e.dmr = 0; this.buff(e); e.hp = e.mhp; e.mp = e.mmp; } this.move(P); for (const e of G.ents) if (e.party) this.near(e, P); while (this.bots().length < M.want) this.join(1); preload(this.men().map(heroKey)); bigText('ลุย!', 'ล้มแล้วเกิดใหม่ในสนามเอง'); },
+  /** a free place, away from the crowd when somebody returns */
+  spot() { const Z = G.Z, A = this.men().filter(e => !e.dead); let b = Z.start, bv = -1; for (let i = 0; i < 10; i++) { const s = pick(Z.spots); if (solidAt(Z, s.x, s.y)) continue; const v = Math.min(260, ...A.map(e => dist(e, s))) + rnd(60); if (v > bv) { bv = v; b = s; } } return b; },
+  move(e) { const s = this.spot(); e.x = s.x; e.y = s.y; e.path = e.cmd = e.tgt = null; e.kx = e.ky = 0; },
+  near(e, o) { for (let i = 0; i < 12; i++) { const x = o.x + rnd(-40, 40), y = o.y + rnd(-30, 30); if (!solidAt(G.Z, x, y)) { e.x = x; e.y = y; return; } } e.x = o.x; e.y = o.y; },
+  /** one AI player, or two or three friends of theirs on the same side */
+  join(quiet) {
+    const used = new Set(this.men().map(e => e.name)), A = typeof SIM !== 'undefined' && SIM.R.length ? SIM.R.filter(q => q.on && !q.mine && !used.has(q.n) && Math.abs(q.lv - S.lv) <= 18) : [], n = Math.min(rnd() < .28 ? ri(2, 3) : 1, this.max() - this.bots().length); M.tm++; let lead = null;
+    for (let i = 0; i < n; i++) { const q = A.length ? A.splice(Math.floor(rnd() * A.length), 1)[0] : null, lv = clamp(q ? clamp(q.lv, S.lv - 5, S.lv + 5) : S.lv + ri(-4, 4), 1, MAXLV), b = mkBot(0, 0, lv, q ? { name: q.n, cls: q.cls, g: q.g, build: q.bd, gs: q.gs, guild: SIM.guild(q.gu)?.n || '', team: M.tm } : { guild: '', team: M.tm }); b.dmb = 1; b.till = M.t + rnd(50, 320); this.buff(b); b.hp = b.mhp; b.mp = b.mmp; if (lead) this.near(b, lead); else { this.move(b); lead = b; } b.inv = 2; G.ents.push(b); if (!quiet) { preload([heroKey(b)]); fx('respawn', b.x, b.y); UI.sys(`${b.name} เข้าสนามเดธแมตช์`); } }
+  },
+  quit(b) { if (this.bots().length <= this.MIN) return false; b.gone = 1; fx('respawn', b.x, b.y); for (const m of G.ents) { if (m.owner === b) m.gone = 1; if (m.tgt === b) m.tgt = null; } UI.sys(`${b.name} ออกจากสนาม`); return true; },
+  kill(a, t) {
+    a.ds = (a.ds || 0) + 1; t.ds = 0; if (!a.dead) { heal(a, a.mhp * .2, 1); a.mp = Math.min(a.mmp, a.mp + a.mmp * .2); }
+    if (a === P) { this.tune(2.5); M.st++; M.bs = Math.max(M.bs, M.st); UI.toast(`ล้ม ${t.name}${M.st > 1 ? ` · ต่อเนื่อง ${M.st}` : ''}`, '#ffd860'); if (M.st % 5 === 0) { bigText(`ล้มต่อเนื่อง ${M.st} คน!`); Snd.play('quest'); } } else if (t === P) { this.tune(-4); M.st = 0; UI.toast(`ถูก ${a.name} ล้ม`, '#ff9aa8'); }
+    else if (a.dmb && a.ds % 5 === 0) UI.sys(`${a.name} ล้มต่อเนื่อง ${a.ds} คน`);
+  },
+  death(e) { e.dmr = this.RT; },
+  step(dt) {
+    M.t += dt; for (const e of this.men()) if (e.dead && (e.dmr -= dt) <= 0) { if (e.dmb && (e.till < M.t || this.bots().length > M.want) && this.quit(e)) continue; if (e.party && !P.dead) this.near(e, P); else this.move(e); rise(e, 1); e.inv = 2.5; }
+    if ((M.ct = (M.ct || 0) - dt) < 0) { M.ct = rnd(2, 5); if (rnd() < .3) M.want = clamp(M.want + ri(-4, 4), this.MIN + 1, this.max()); const B = this.bots(); if (B.length < M.want || rnd() < .12 && B.length < this.max()) this.join(); const o = B.find(b => b.till + 45 < M.t); if (o) this.quit(o); }
+    while (this.bots().length < this.MIN) this.join();
+    const R = this.rank(), a = SB.of(P), i = R.indexOf(P); M.live = { mh_t: `${a.k} / ${a.d}`, mh_o: P.dead ? `เกิดใหม่ใน ${Math.max(1, Math.ceil(P.dmr))}` : `อันดับ ${i + 1} · ${R.length} คน` }; for (let j = 0; j < 5; j++) { const e = R[j]; M.live['mr_n' + j] = e ? e === P ? S.name : e.name : ''; M.live['mr_v' + j] = e ? SB.of(e).k : ''; }
+  },
+  rank() { return this.men().sort((x, y) => SB.of(y).k - SB.of(x).k || SB.of(y).dm - SB.of(x).dm); },
+  hud: () => hudBase(M.ph === 'end' ? '' : `<ol class="mr">${[0, 1, 2, 3, 4].map(i => `<li><i id="mr_n${i}"></i><b id="mr_v${i}"></b></li>`).join('')}</ol>`),
+  /** leaving pays for the kills; the first REW kills of a day count */
+  end() {
+    const R = this.rank(), a = SB.of(P), d = this.s(), i = R.indexOf(P), n = Math.min(a.k, Math.max(0, this.REW - (d.got || 0))); const g0 = d.got || 0, gear = []; d.got = g0 + n; for (let i = 0; i < 3; i++) if (g0 < (i + 1) * 20 && d.got >= (i + 1) * 20) gear.push(...DDF.one(i)); d.n++; d.k += a.k; d.d += a.d; d.best = Math.max(d.best, a.k); d.top = Math.max(d.top, M.bs);
+    const row = (e, j) => ({ me: e === P, a: j + 1, n: e === P ? S.name : e.name, h: heroKey(e), s: `${jobName(e)} · ฆ่า ${SB.of(e).k} ตาย ${SB.of(e).d}`, v: fmt(Math.round(SB.of(e).dm)), tag: j === 0 && SB.of(e).k ? 'MVP' : '' }), T = R.slice(0, 10).map(row); if (i > 9) T.push(row(P, i));
+    const L = n ? grant({ gear, gold: goldU(S.lv) * .4 * n, xp: xpU(S.lv) * .08 * n, jx: xpU(S.lv) * .08 * n, it: { pvp_coin: Math.ceil(n / 2) } }) : []; endMode(`ล้มไป ${a.k} คน`, a.k > 0, T, L, `ดาเมจรวม ${fmt(Math.round(a.dm))} · ต่อเนื่องสูงสุด ${M.bs}${n < a.k ? `<br>ครบ ${this.REW} คนที่ได้รางวัลของวันนี้แล้ว` : ''}`); for (const e of G.ents) if (e.dmb || e.owner?.dmb) e.gone = 1;
+  },
+};
+{
+  const a0 = modeAuto; modeAuto = function (dt) { return M?.k === 'dm' ? !!(M.moving || M.leaving || M.ph !== 'fight') : a0(dt); };
+  const l0 = modeLeave; modeLeave = function () { if (M?.k !== 'dm') return l0(); if (M.ph === 'end') return leaveMode(); if (!(M.ask > performance.now())) { M.ask = performance.now() + 4000; return UI.toast('แตะออกอีกครั้งเพื่อจบและรับรางวัล', '#ffd9a0'); } DTM.end(); };
+  const b0 = BG.bonus; BG.bonus = function (e) { if (M?.k !== 'dm') return b0.call(this, e); const h = e.party ? -20 : DTM.ez(); return { atkp: h, matkp: h, hpp: h * .7 }; };
+  const m0 = SB.match; SB.match = () => typeof M !== 'undefined' && M?.k === 'dm' && !M.moving ? M : m0();
+  const f0 = SB.fall; SB.fall = function (t, src) { f0.call(this, t, src); const a = this.root(src); if (M?.k === 'dm' && M.ph === 'fight' && a?.hero && a !== t && a.team !== t.team) DTM.kill(a, t); };
+  addEventListener('load', () => { const w0 = UI.w_arena; UI.w_arena = function () { /* ui_modes.js attaches its windows on load */
+    const h = w0.call(this); if ((this.tabs.arena || 'play') !== 'play') return h; const d = DTM.s(), n = G.ents.filter(e => e.party).length, i = h.indexOf('<div class="card mpv">');
+    const c = `<div class="card dmc"><h3>เดธแมตช์</h3><p>สนามเปิดตลอด มีผู้เล่น AI เข้าออกเองไม่ต่ำกว่า ${DTM.MIN} คน ล้มแล้วเกิดใหม่ในสนามเอง ไปทั้งปาร์ตี้หรือลุยเดี่ยวก็ได้</p><p class="dim">ล้มสูงสุด ${d.best} คนต่อรอบ · ต่อเนื่องสูงสุด ${d.top} · รางวัลวันนี้ ${Math.min(DTM.REW, d.got || 0)}/${DTM.REW} คน<br>ล้มครบ 20, 40 และ 60 คนในวันเดียวได้อุปกรณ์ครั้งละ 1 ชิ้น ระดับปกติ ยาก และฝันร้าย</p><div class="btns"><button class="btn gold" data-a="dm:go">${n ? `เข้าพร้อมปาร์ตี้ ${n + 1} คน` : 'เข้าสนาม'}</button>${n ? '<button class="btn" data-a="dm:solo">เข้าคนเดียว</button>' : ''}</div></div>`; return i < 0 ? h + c : h.slice(0, i) + c + h.slice(i);
+  }; });
+  ACTS.dm = k => DTM.start(k === 'solo');
+}
+Object.assign(window, { DTM });

@@ -43,7 +43,7 @@ Object.assign(WBOSS, { wb_worldturtle: { t: 'แผ่นดินบนกร�
 for (const k in RULE) if (!WB_LIST.includes(k)) WB_LIST.push(k);
 WB_LIST.sort((a, b) => MOBS[a].lv - MOBS[b].lv);
 /** boss health and attack multipliers by level: later raids last longer because raiders hit much harder */
-const wbHp = lv => WB_HPK * (lv < 40 ? 2 : lv < 70 ? 2 : lv < 90 ? 4.4 : 7), wbAtk = lv => WB_ATKK * (lv < 40 ? 2 : lv < 60 ? 1.6 : lv < 90 ? 1.6 : 1.5) * (1 + Math.min(.25, lv / 400));
+const wbHp = lv => WB_HPK * (lv < 40 ? 2 : lv < 70 ? 2 : lv < 90 ? 4.4 : lv < 150 ? 7 : 5), wbAtk = lv => WB_ATKK * (lv < 40 ? 2 : lv < 60 ? 1.6 : lv < 90 ? 1.6 : 1.5) * (1 + Math.min(.25, lv / 400));
 let WB_HPK = 52, WB_ATKK = 2.3;
 {
   const W0 = { enter: WB.enter, step: WB.step, storm: WB.storm, auto: WB.auto }, near = B => G.ents.filter(e => e.hero && !e.dead && dist(e, B) < 400);

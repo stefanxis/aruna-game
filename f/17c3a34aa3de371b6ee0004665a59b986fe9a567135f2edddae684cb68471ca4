@@ -52,7 +52,7 @@ const LMS = {
   end(place) {
     if (M.ph === 'end') return; const d = this.s(), win = place === 1, L = win ? [P, ...M.out] : [...this.alive().sort((a, b) => b.hp / b.mhp - a.hp / a.mhp), ...M.out], k = SB.of(P).k, full = (d.got || 0) < this.DAY; d.n++; d.k += k; if (win) d.win++; d.best = Math.min(d.best || 99, place); if (full) d.got = (d.got || 0) + 1;
     const q = (win ? 6 : place <= 3 ? 4 : place <= 10 ? 2.5 : place <= 20 ? 1.4 : .7) * (full ? 1 : .2) + Math.min(10, k) * (full ? .25 : .05), it = { pvp_coin: Math.max(1, Math.round(q * 4)) }; if (win && full) { it.dia = 20; it.chest3 = 1; } else if (place <= 3 && full) it.chest2 = 1;
-    const loot = grant({ gear: full ? DDF.one(DDF.place(place)) : [], gold: goldU(S.lv) * q, xp: xpU(S.lv) * q * .7, jx: xpU(S.lv) * q * .7, it }), row = e => ({ me: e === P, a: L.indexOf(e) + 1, n: e === P ? S.name : e.name, h: heroKey(e), s: `${jobName(e)} · ล้ม ${SB.of(e).k} คน`, v: fmt(Math.round(SB.of(e).dm)), tag: L.indexOf(e) === 0 && win ? 'รอดคนสุดท้าย' : '' }), R = L.slice(0, 10).map(row); if (place > 10) R.push(row(P));
+    const loot = grant({ gear: full ? DDF.one(DDF.place(place)) : [], gold: goldU(S.lv) * q * (full ? 5 : 1), xp: xpU(S.lv) * q * .7, jx: xpU(S.lv) * q * .7, it }), row = e => ({ me: e === P, a: L.indexOf(e) + 1, n: e === P ? S.name : e.name, h: heroKey(e), s: `${jobName(e)} · ล้ม ${SB.of(e).k} คน`, v: fmt(Math.round(SB.of(e).dm)), tag: L.indexOf(e) === 0 && win ? 'รอดคนสุดท้าย' : '' }), R = L.slice(0, 10).map(row); if (place > 10) R.push(row(P));
     if (win) { bigText('รอดคนสุดท้าย!'); if (full && typeof MTS !== 'undefined' && rnd() < .1) after(1, () => MTS.give(MTS.roll(MTS.pool('boss')))); } G.drops = []; endMode(win ? 'รอดคนสุดท้าย!' : `ได้อันดับ ${place} จาก ${this.N + 1}`, place <= 10, R, loot, `ล้มไป ${k} คน · ชนะแล้ว ${d.win} ครั้ง${full ? '' : `<br>รับรางวัลเต็มครบ ${this.DAY} รอบของวันนี้แล้ว`}`);
   },
   hud: () => hudBase(),
@@ -75,7 +75,7 @@ const LMS = {
   const m0 = SB.match; SB.match = () => LMS.on() && !M.moving ? M : m0();
   const lv0 = leaveMode; leaveMode = function () { delete P.lm; lv0(); };
   addEventListener('load', () => { const w0 = UI.w_arena; UI.w_arena = function () { const h = w0.call(this); if ((this.tabs.arena || 'play') !== 'play') return h; const d = LMS.s(), i = h.indexOf('<div class="card dmc">');
-    const c = `<div class="card dmc"><h3>รอดคนสุดท้าย</h3><p>คุณกับผู้เล่น AI ${LMS.N} คน เริ่มด้วยอุปกรณ์เท่ากัน (AI ตีเบากว่าเล็กน้อย) เก็บของในสนาม วงบีบเข้าเรื่อย ๆ จบใน 5 นาที</p><p class="dim">ชนะ ${d.win} ครั้ง · อันดับดีที่สุด ${d.best || '-'} · รางวัลเต็มวันนี้ ${Math.min(LMS.DAY, d.got || 0)}/${LMS.DAY} รอบ<br>อุปกรณ์ 1 ชิ้นในรอบรางวัลเต็ม: ที่ 1 ระดับนรก · ที่ 2-3 ฝันร้าย · ที่ 4-10 ยาก</p><div class="btns"><button class="btn gold" data-a="lms">เข้าสนาม</button></div></div>`; return i < 0 ? h + c : h.slice(0, i) + c + h.slice(i);
+    const c = `<div class="card dmc"><h3>รอดคนสุดท้าย</h3><p>คุณกับผู้เล่น AI ${LMS.N} คน เริ่มด้วยอุปกรณ์เท่ากัน (AI ตีเบากว่าเล็กน้อย) เก็บของในสนาม วงบีบเข้าเรื่อย ๆ จบใน 5 นาที</p><p class="dim">ชนะ ${d.win} ครั้ง · อันดับดีที่สุด ${d.best || '-'} · รางวัลเต็มวันนี้ ${Math.min(LMS.DAY, d.got || 0)}/${LMS.DAY} รอบ<br>อุปกรณ์ 1 ชิ้นในรอบรางวัลเต็ม: ที่ 1 ระดับนรก · ที่ 2-3 ฝันร้าย · ที่ 4-10 ยาก · ที่ 11-20 ปกติ</p><div class="btns"><button class="btn gold" data-a="lms">เข้าสนาม</button></div></div>`; return i < 0 ? h + c : h.slice(0, i) + c + h.slice(i);
   }; });
   ACTS.lms = () => LMS.start();
 }
