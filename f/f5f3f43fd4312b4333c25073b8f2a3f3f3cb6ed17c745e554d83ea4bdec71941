@@ -3,14 +3,15 @@
 const DDF = {
   /** name, colour, monster health (attack grows with its square root), gold and experience, grade chances in percent from common to rainbow */
   D: [{ n: 'ปกติ', c: '#c8c0d8', hp: 1, g: 1, r: [0, 50, 40, 9, 1, 0, 0] }, { n: 'ยาก', c: '#6ae08a', hp: 1.6, g: 1.3, r: [0, 30, 48, 19, 3, 0, 0] }, { n: 'ฝันร้าย', c: '#6ab8ff', hp: 2.5, g: 1.6, r: [0, 10, 50, 33, 6.6, .3, .1] }, { n: 'นรก', c: '#c080ff', hp: 4, g: 2, r: [0, 0, 42, 44, 12.8, 1, .2] }, { n: 'วันสิ้นแสง', c: '#ff7a5a', hp: 6.5, g: 2.5, r: [0, 0, 20, 52, 25, 2.4, .6] }],
-  TK: 3, TOW: [0, 20, 50, 80, 110],
+  /** a boss against the clock: health grows less, or nobody would make it in time */
+  BOSS: [1, 1.35, 1.8, 2.4, 3.2], HEAT: [0, 2, 4, 7, 10], TK: 3, TOW: [0, 20, 50, 80, 110],
   s() { const s = S.ddf ||= {}; s.on ||= {}; s.inf ||= {}; s.br ||= {}; s.tk ||= {}; if (s.wk !== weekKey()) { s.wk = weekKey(); s.tw = {}; } if (s.dk !== dayKey()) { s.dk = dayKey(); s.tk = {}; } return s; },
-  cur: () => DDF.D[M?.df | 0], hp: () => DDF.cur().hp, atk: () => Math.sqrt(DDF.cur().hp),
+  cur: () => DDF.D[M?.df | 0], hk: (w, d) => w === 'wb' || w === 'tb' ? DDF.BOSS[d] : DDF.D[d].hp, hp: () => DDF.hk({ boss: 'wb', tb: 'tb' }[M?.k], M?.df | 0), atk: () => Math.sqrt(DDF.hp()),
   rid: (k, t, d) => k + t + (d ? '_' + d : ''),
   /** highest difficulty open now, and what opens the next. w = kind, k and t = item dungeon and its level, or the course of the boss rush */
   top(w, k, t) { let d = 0; while (d < 4 && this.can(w, d + 1, k, t)) d++; return d; },
-  can(w, d, k, t) { const s = this.s(), m = S.modes; return !d || (w === 'item' ? 'SA'.includes(m.item.rank[this.rid(k, t, d - 1)] || '-') : w === 'inf' ? (d === 1 ? Math.max(m.inf.best, s.inf[0] || 0) : s.inf[d - 1] || 0) >= 10 : w === 'tow' ? m.tow.best >= this.TOW[d] : (s.br[k] ?? -1) >= d - 1); },
-  how: (w, d) => w === 'item' ? `ได้แรงก์ A ขึ้นไปในระดับ${DDF.D[d - 1].n}` : w === 'inf' ? `ผ่านชั้น 10 ในระดับ${DDF.D[d - 1].n}` : w === 'tow' ? `ผ่านหอคอยชั้น ${DDF.TOW[d]}` : `พิชิตระดับ${DDF.D[d - 1].n}`,
+  can(w, d, k, t) { const s = this.s(), m = S.modes; return !d || (w === 'item' ? 'SA'.includes(m.item.rank[this.rid(k, t, d - 1)] || '-') : w === 'inf' ? (d === 1 ? Math.max(m.inf.best, s.inf[0] || 0) : s.inf[d - 1] || 0) >= 10 : w === 'tow' ? m.tow.best >= this.TOW[d] : w === 'wb' || w === 'tb' ? (s[w] ?? -1) >= d - 1 : (s.br[k] ?? -1) >= d - 1); },
+  how: (w, d) => w === 'item' ? `ได้แรงก์ A ขึ้นไปในระดับ${DDF.D[d - 1].n}` : w === 'inf' ? `ผ่านชั้น 10 ในระดับ${DDF.D[d - 1].n}` : w === 'tow' ? `ผ่านหอคอยชั้น ${DDF.TOW[d]}` : w === 'wb' ? `ติด 10 อันดับดาเมจตอนปราบเวิลด์บอสตัวใดก็ได้ในระดับ${DDF.D[d - 1].n}` : `พิชิตระดับ${DDF.D[d - 1].n}`,
   at(w, k, t) { return Math.min(this.s().on[w] | 0, this.top(w, k, t)); },
   /** the rooms have depths already: six depths make one grade */
   rr: d => Math.min(4, Math.floor((d - 1) / 6)),
@@ -30,12 +31,15 @@ const DDF = {
   CARD: [1, 1.25, 1.6, 2, 2.5], BC: [0, 2, 5, 9, 15],
   rars: d => `<p class="dlr">${DDF.D[d].r.map((q, i) => q ? `<em style="--c:${RAR[i].c}">${RAR[i].n} ${q}%</em>` : '').join('')}</p>`,
   /** the row of five buttons with what the chosen one means */
+  /** gear prizes of the other modes: how well you did picks the grade */
+  ARENA: [0, 0, 1, 1, 2, 3, 4, 4], star: st => Math.min(4, (st - 1) >> 1), place: n => n === 1 ? 3 : n <= 3 ? 2 : n <= 10 ? 1 : -1, one: d => d < 0 ? [] : [DDF.item(S.lv, d)],
+  note(d, t) { return `<p class="ddn">${t} 1 ชิ้น ระดับ${this.D[d].n}</p>${this.rars(d)}`; },
   pick(w, k, t) {
     const d = this.at(w, k, t), top = this.top(w, k, t), D = this.D[d];
-    return `<div class="ddf" role="group" aria-label="ระดับความยาก">${this.D.map((x, i) => `<button class="${i === d ? 'on' : ''}" style="--c:${x.c}" data-a="ddf:${w}:${i}" aria-pressed="${i === d}" ${i > top ? 'disabled' : ''}>${x.n}</button>`).join('')}</div><p class="ddn">มอน HP x${D.hp} โจมตี x${Math.sqrt(D.hp).toFixed(1)} · ทองและ EXP รางวัล x${D.g}${top < 4 ? `<br>เปิดระดับ${this.D[top + 1].n}: ${this.how(w, top + 1)}` : ''}</p><h5>ระดับของอุปกรณ์รางวัล</h5>${this.rars(d)}`;
+    return `<div class="ddf" role="group" aria-label="ระดับความยาก">${this.D.map((x, i) => `<button class="${i === d ? 'on' : ''}" style="--c:${x.c}" data-a="ddf:${w}:${i}" aria-pressed="${i === d}" ${i > top ? 'disabled' : ''}>${x.n}</button>`).join('')}</div><p class="ddn">${w === 'wb' || w === 'tb' ? 'บอส' : 'มอน'} HP x${this.hk(w, d)} โจมตี x${Math.sqrt(this.hk(w, d)).toFixed(1)}${w === 'tb' && d ? ` · ความร้อน +${this.HEAT[d]}` : ''} · ทองและ EXP รางวัล x${D.g}${top < 4 ? `<br>เปิดระดับ${this.D[top + 1].n}: ${this.how(w, top + 1)}` : ''}</p><h5>ระดับของอุปกรณ์รางวัล</h5>${this.rars(d)}`;
   },
   tag: d => d ? ` · ${DDF.D[d].n}` : '',
 };
 ACTS.ddf = (w, d) => { if (d === undefined) [w, d] = String(w).split(':'); DDF.s().on[w] = +d; Snd.play('open'); save(); UI.open(UI.win, true); };
 window.GMX = window.GMX || {}; GMX.ddf = { n: 'ระดับความยากดันเจี้ยน', html: () => '<div class="btns"><button class="btn" data-a="ddfgm">ปลดทุกระดับ</button></div>' };
-ACTS.ddfgm = () => { const s = DDF.s(); for (let d = 0; d < 5; d++) { s.inf[d] = 10; for (const k in IDUN) ILV.forEach((_, t) => { S.modes.item.rank[DDF.rid(k, t, d)] ||= 'A'; }); } for (const c in BRC) s.br[c] = 4; S.modes.tow.best = Math.max(S.modes.tow.best, 110); save(); UI.toast('เรียบร้อย'); };
+ACTS.ddfgm = () => { const s = DDF.s(); for (let d = 0; d < 5; d++) { s.inf[d] = 10; for (const k in IDUN) ILV.forEach((_, t) => { S.modes.item.rank[DDF.rid(k, t, d)] ||= 'A'; }); } for (const c in BRC) s.br[c] = 4; s.wb = s.tb = 4; S.modes.tow.best = Math.max(S.modes.tow.best, 110); save(); UI.toast('เรียบร้อย'); };

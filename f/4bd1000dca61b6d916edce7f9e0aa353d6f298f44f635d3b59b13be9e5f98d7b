@@ -178,7 +178,7 @@ function hurt(src, t, o = {}) {
   }
   if (!o.self && t.buffs?.length && buff(t, 'shield')) { const x = t.buffs.find(x => x.b?.shield); x.bar -= d; if (x.bar > 0) { say1(t, 'โล่'); return 0; } d = Math.max(1, Math.round(-x.bar)); delBuff(t, y => y === x); }
   // ---- apply
-  const dk = t.dmul && !o.self ? t.dmul : 1; if (dk !== 1) d = Math.max(1, Math.round(d * dk)); // bosses count health in millions: hits on them are shown in the same scale
+  const dk = t.dmul && !o.self ? t.dmul * (t.rk && (src.owner || src).raid ? t.rk : 1) : 1; if (dk !== 1) d = Math.max(1, Math.round(d * dk)); // bosses count health in millions: hits on them are shown in the same scale
   t.hp -= d; if (!(t.flT > G.t)) { t.flash = .09; t.flT = G.t + .3; } if (src !== t && src.id) { const own = src.owner || src; if (t.dmg) { t.dmg[own.id] = (t.dmg[own.id] || 0) + d; } aggro(t, src, d); }
   if (!o.quiet) { num(t.x, t.y - (t.h || 40) - 12, d, t === P ? 4 : src === P || src.owner === P ? crit ? 1 : 0 : t.hero ? 4 : 0, crit); if (src === P && t !== P && o.skc && !dot) numSum(t, d); if (crit && !(t.crT > G.t)) { t.crT = G.t + .09; fx('crit', t.x, t.y - (t.h || 40) * .45); } }
   if (dk !== 1) d = Math.max(1, Math.round(d / dk)); // life steal, drain and everything after use the real hit

@@ -1,0 +1,82 @@
+// Last one standing: the player and thirty AI players with the same plain gear, loot on the ground, a ring that closes. Five minutes, one winner.
+'use strict';
+const LMS = {
+  N: 30, T: 300, DAY: 5, GRACE: 20,
+  /** the ring: [from second, to second, radius share at the end] */
+  RING: [[40, 80, .68], [110, 145, .44], [175, 205, .25], [230, 252, .12], [275, 292, 0]],
+  LOOT: { atk: ['sword9', 'อาวุธคมขึ้น', '#ff9a5a', 'โจมตี +12%'], hp: ['armor9', 'เกราะหนาขึ้น', '#7ab8ff', 'HP +11%'], spd: ['boots9', 'รองเท้าว่องไว', '#8ae07a', 'ความเร็ว +5% ความเร็วโจมตี +4%'], pot: ['hp4', 'ยาฟื้นพลัง', '#ff8a9a', 'ฟื้น HP 45%'] }, MAX: 5,
+  on: () => typeof M !== 'undefined' && !!M && M.k === 'lms',
+  s() { const m = Md(), d = m.lms ||= { n: 0, win: 0, best: 0, k: 0 }; if (d.day !== dayKey()) { d.day = dayKey(); d.got = 0; } return d; },
+  men: () => G.ents.filter(e => e.hero && e.lm && !e.gone), alive: () => LMS.men().filter(e => !e.dead),
+  start() {
+    if (modeBusy()) return; if (S.lv < 5) return UI.toast('เข้าโหมดนี้ได้เมื่อถึง Lv.5', '#ff9aa8');
+    M = { k: 'lms', m: 'ffa', n: 'รอดคนสุดท้าย', ph: 'count', cd: 3.9, t: this.T, el: 0, st: 0, out: [], again: 'arena', all: [], get men() { return this.all; } };
+    enterRoom({ key: 'lms', n: 'สนามรอดคนสุดท้าย', lv: 'วงจะบีบเข้าเรื่อย ๆ', lvl: [S.lv, S.lv], theme: pick(['meadow', 'forest', 'ruins', 'bamboo', 'desert', 'snow'].filter(t => THEMES[t])), lay: 'arena', w: 72, h: 60, solo: 1, noDrop: 1, noPot: 1 }, LMS);
+  },
+  /** plain gear of the level, the same for everybody of a class */
+  kit(cls, g, job, lv) { const b = mkBot(0, 0, lv, { cls, g, job, name: '-', guild: '', team: 9 }); return { eq: b.eq, st0: { ...b.st0 } }; },
+  enter(Z) {
+    const c = M.c = { x: Z.boss.x, y: Z.boss.y }, R0 = M.R0 = M.r = Math.max(Z.W, Z.H) * T / 2; M.fr = R0; M.n2 = { ...c }; M.el = 0; const used = new Set([S.name]), A = typeof SIM !== 'undefined' ? shuffle(SIM.R.filter(q => !q.mine)) : [], F = [P]; G.pet && (G.pet.gone = 1);
+    for (let i = 0; i < this.N; i++) { const q = A.find(q => !used.has(q.n)), cls = q?.cls || pick(Object.keys(CLASSES)); let n = q?.n || botName(); while (used.has(n)) n = botName(); used.add(n); const b = mkBot(0, 0, S.lv, { name: n, cls, g: q?.g, job: jobFor(S.lv), guild: '', team: 20 + i }); F.push(b); G.ents.push(b); }
+    shuffle(F).forEach((e, i) => { const a = i / F.length * TAU; let k = i % 2 ? .82 : .6, x, y; do { x = c.x + Math.cos(a) * Z.W * T / 2 * k; y = c.y + Math.sin(a) * Z.H * T / 2 * k; k -= .05; } while (solidAt(Z, x, y) && k > .1); e.x = x; e.y = y; e.lm = { c: {}, ...this.kit(e.cls, e.g, e.job, S.lv), nerve: rnd(.25, .5) }; if (e !== P) e.st0 = e.lm.st0; e.st = {}; e.cds = {}; e.tgt = e.path = e.cmd = null; e.lgx = null; heroStats(e); e.hp = e.mhp; e.mp = e.mmp; face(e, c); });
+    M.all = F; for (let i = 0; i < 64; i++) this.put(); preload([...new Set(F.map(heroKey))]);
+  },
+  /** one thing on the ground, inside the ring that comes next */
+  put(at) { const Z = G.Z, r = M.fr * .92; for (let i = 0; i < 20; i++) { const a = rnd(TAU), l = Math.sqrt(rnd()) * r, x = at ? at.x + rnd(-34, 34) : M.n2.x + Math.cos(a) * l, y = at ? at.y + rnd(-24, 24) : M.n2.y + Math.sin(a) * l; if (solidAt(Z, x, y) || !Z.reach[cell(y) * Z.W + cell(x)]) continue; const lm = pick(['atk', 'atk', 'hp', 'hp', 'spd', 'pot', 'pot']); G.drops.push({ k: this.LOOT[lm][0], v: 1, lm, x, y, x0: at ? at.x : x, y0: (at ? at.y : y) - 10, t: 0 }); return; } },
+  useful: (e, d) => d.lm === 'pot' ? e.hp < e.mhp * .8 : (e.lm.c[d.lm] || 0) < LMS.MAX,
+  take(e, d) {
+    if (d.dead || e.dead || !this.useful(e, d)) return; d.dead = 1; const L = this.LOOT[d.lm]; if (dist(e, P) < 300) fx('collect', d.x, d.y); if (d.lm === 'pot') heal(e, e.mhp * .45, 1); else { const u = e.hp / e.mhp; e.lm.c[d.lm] = (e.lm.c[d.lm] || 0) + 1; heroStats(e); e.hp = Math.max(1, e.mhp * u); }
+    if (e === P) { Snd.play('item', .6); UI.loot(L[0], `${L[1]}${d.lm === 'pot' ? '' : ' ' + e.lm.c[d.lm] + '/' + this.MAX}`, L[2]); }
+  },
+  bonus: e => { const c = e.lm.c, a = c.atk || 0, s = c.spd || 0, z = e === P ? 0 : -15; /* the AI strikes a little softer */ return { hpp: 900 + (c.hp || 0) * 110, atkp: a * 12 + z, matkp: a * 12 + z, spdp: s * 5, aspdp: s * 4 }; },
+  death(e) { if (!e.lm) return; M.out.unshift(e); const n = this.alive().length; for (let i = 0; i < 2; i++) this.put(e); const a = SB.root(SB.src); if (a?.lm && a !== e && a.team !== e.team && !a.dead) { heal(a, a.mhp * .15, 1); if (a === P) { UI.toast(`ล้ม ${e.name} เหลือ ${n} คน`, '#ffd860'); if (e.kind === 'bot') M.kl = (M.kl || 0) + 1; } } if (e === P) return this.end(n + 1); if (n === 10 || n === 5 || n === 3) bigText(`เหลือ ${n} คน`); if (n < 2) this.end(P.dead ? 2 : 1); },
+  /** radius now, and the next circle */
+  ring(dt) {
+    const t = M.el, i = this.RING.findIndex(r => t < r[1]), q = this.RING[i]; if (!q) { M.r = 0; return null; } if (M.ri !== i) { M.ri = i; M.r1 = M.r; M.c1 = { ...M.c }; M.fr = M.R0 * q[2]; const a = rnd(TAU), l = (M.r1 - M.fr) * rnd(.1, .4) * (i ? 1 : .6); let o = { x: M.c1.x + Math.cos(a) * l, y: M.c1.y + Math.sin(a) * l * .8 }; if (solidAt(G.Z, o.x, o.y) || !G.Z.reach[cell(o.y) * G.Z.W + cell(o.x)]) o = { ...M.c1 }; M.n2 = o; }
+    if (t < q[0]) return ['วงบีบใน', q[0] - t]; if (!M.wr || M.wr <= i) { M.wr = i + 1; UI.toast('วงกำลังบีบ', '#ffb060'); Snd.play('tick'); } const u = (t - q[0]) / (q[1] - q[0]); M.r = lerp(M.r1, M.fr, u); M.c = { x: lerp(M.c1.x, M.n2.x, u), y: lerp(M.c1.y, M.n2.y, u) }; return ['วงกำลังบีบ', q[1] - t];
+  },
+  step(dt) {
+    if (hold(dt)) { M.live = { mh_t: clockS(M.t), mh_o: 'เตรียมตัว' }; return; } M.el += dt; M.t = Math.max(0, this.T - M.el); const w = this.ring(dt), L = this.alive();
+    for (const d of G.drops) { if (d.t > 60) d.t = 2; if (d.t > .45 && d.lm) for (const e of L) if (dist(e, d) < 24) { this.take(e, d); if (d.dead) break; } } if (M.el < 200 && (M.pt = (M.pt || 6) - dt) < 0) { M.pt = 6; this.put(); }
+    if ((M.dt = (M.dt || 0) - dt) < 0) { M.dt = 1; const k = .03 + (M.ri || 0) * .025 + (M.r < 1 ? .15 : 0); for (const e of L) if (dist(e, M.c) > M.r && !e.dead) { const v = Math.max(1, Math.round(e.mhp * k)); e.hp -= v; if (dist(e, P) < 400) num(e.x, e.y - e.h, v, e === P ? 1 : 0); if (e.hp <= 0) { SB.src = null; heroDie(e); if (M.ph === 'end') return; } } }
+    for (const e of M.all) { if (e.dead && e !== P && e.dt > 2) { e.gone = 1; for (const m of G.ents) if (m.owner === e) m.gone = 1; } if (M.el < this.GRACE) e.inv = Math.max(e.inv || 0, .2); }
+    if (M.ph === 'end') return; const o = dist(P, M.c) > M.r; M.live = { mh_t: `${L.length} คน`, mh_o: o ? 'อยู่นอกวง! รีบกลับเข้าไป' : M.el < this.GRACE ? `เริ่มสู้ใน ${Math.ceil(this.GRACE - M.el)}` : w ? `${w[0]} ${clockS(w[1])}` : 'วงปิดแล้ว' };
+  },
+  /** moves a fighter when there is something better to do than to fight; true when it did */
+  brain(e, dt) {
+    const b = e.lm, hit = G.t - (b.ht || -9) < 3, out = dist(e, M.c), nx = dist(e, M.n2), q = this.RING[M.ri || 0], late = q && M.el > q[0] - 9; if (out > M.r - 26 || late && nx > M.fr - 20 && !(e.tgt && dist(e, e.tgt) < 90 && out < M.r - 60)) { e.tgt = null; goTo(e, M.n2, Math.max(16, M.fr * .5), dt); return true; }
+    if (!(b.th > G.t)) { b.th = G.t + rnd(.4, .8); let v = null, vd = M.el < this.GRACE ? 520 : hit ? 90 : 240; for (const d of G.drops) if (d.lm && !d.dead && this.useful(e, d) && dist(d, M.c) < M.r - 20) { const l = dist(e, d) * (d.lm === 'pot' && e.hp < e.mhp * .5 ? .4 : 1); if (l < vd) { vd = l; v = d; } } b.g = v; const near = this.alive().length < 6 ? 900 : M.el < 100 ? 150 : 200; let t = null, td = near; if (M.el > this.GRACE) for (const m of G.ents) if (m.team && m.team !== e.team && !m.dead && !m.gone && hostile(e, m) && !(m.buffs.length && buff(m, 'hide'))) { let l = dist(e, m); if (m.hero) { let n = 0; for (const o of G.ents) if (o !== e && o.hero && o.tgt === m) n++; l += n * 140 + (m.hp / m.mhp) * 40; } if (m === e.tgt) l -= 60; if (l < td) { td = l; t = m; } } b.t = t; b.run = e.hp < e.mhp * b.nerve && hit && t && t.hp > e.hp && rnd() < .5; }
+    if (b.g?.dead) b.g = null; const t = b.t && !b.t.dead && !b.t.gone ? b.t : null; if (b.g && (!t || dist(e, b.g) < dist(e, t) * .6 || b.run)) { e.tgt = null; if (!goTo(e, b.g, 8, dt) && !(e.stuck > 3)) return true; if (e.stuck > 3) { b.g.bad = 1; b.g = null; e.stuck = 0; } }
+    if (t) { e.tgt = t; return false; } e.tgt = null; if (!b.w || dist(e, b.w) < 30 || dist(b.w, M.n2) > M.fr || e.stuck > 3) { e.stuck = 0; const s = pick(G.Z.spots.filter(s => dist(s, M.n2) < M.fr * .8)); b.w = s || M.n2; } goTo(e, b.w, 24, dt); return true;
+  },
+  end(place) {
+    if (M.ph === 'end') return; const d = this.s(), win = place === 1, L = win ? [P, ...M.out] : [...this.alive().sort((a, b) => b.hp / b.mhp - a.hp / a.mhp), ...M.out], k = SB.of(P).k, full = (d.got || 0) < this.DAY; d.n++; d.k += k; if (win) d.win++; d.best = Math.min(d.best || 99, place); if (full) d.got = (d.got || 0) + 1;
+    const q = (win ? 6 : place <= 3 ? 4 : place <= 10 ? 2.5 : place <= 20 ? 1.4 : .7) * (full ? 1 : .2) + Math.min(10, k) * (full ? .25 : .05), it = { pvp_coin: Math.max(1, Math.round(q * 4)) }; if (win && full) { it.dia = 20; it.chest3 = 1; } else if (place <= 3 && full) it.chest2 = 1;
+    const loot = grant({ gear: full ? DDF.one(DDF.place(place)) : [], gold: goldU(S.lv) * q, xp: xpU(S.lv) * q * .7, jx: xpU(S.lv) * q * .7, it }), row = e => ({ me: e === P, a: L.indexOf(e) + 1, n: e === P ? S.name : e.name, h: heroKey(e), s: `${jobName(e)} · ล้ม ${SB.of(e).k} คน`, v: fmt(Math.round(SB.of(e).dm)), tag: L.indexOf(e) === 0 && win ? 'รอดคนสุดท้าย' : '' }), R = L.slice(0, 10).map(row); if (place > 10) R.push(row(P));
+    if (win) { bigText('รอดคนสุดท้าย!'); if (full && typeof MTS !== 'undefined' && rnd() < .1) after(1, () => MTS.give(MTS.roll(MTS.pool('boss')))); } G.drops = []; endMode(win ? 'รอดคนสุดท้าย!' : `ได้อันดับ ${place} จาก ${this.N + 1}`, place <= 10, R, loot, `ล้มไป ${k} คน · ชนะแล้ว ${d.win} ครั้ง${full ? '' : `<br>รับรางวัลเต็มครบ ${this.DAY} รอบของวันนี้แล้ว`}`);
+  },
+  hud: () => hudBase(),
+  /** ground: everything outside the ring goes dark, one bright line at the edge, a thin one where it will stop */
+  draw(g) {
+    if (!this.on() || !M.c || M.moving) return; const x = sx(M.c.x), y = sy(M.c.y), r = Math.max(0, M.r); if (r < 2000) { g.fillStyle = 'rgba(70,16,60,.42)'; g.beginPath(); g.rect(-4, -4, R.w + 8, R.h + 8); g.moveTo(x + r, y); g.arc(x, y, r, 0, TAU, true); g.fill('evenodd'); g.strokeStyle = '#ff6a9a'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke(); }
+    if (M.fr < M.r - 2 && M.ph !== 'end') { g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 1; g.setLineDash([6, 6]); g.beginPath(); g.arc(sx(M.n2.x), sy(M.n2.y), Math.max(4, M.fr), 0, TAU); g.stroke(); g.setLineDash([]); }
+  },
+  mini(g, ox, oy, s) { if (!this.on() || !M.c) return; const f = (c, r, k, w) => { g.strokeStyle = k; g.lineWidth = w; g.beginPath(); g.arc(c.x / T * s - ox, c.y / T * s - oy, Math.max(1, r / T * s), 0, TAU); g.stroke(); }; f(M.c, M.r, '#ff6a9a', s / 2); if (M.fr < M.r - 2) f(M.n2, M.fr, '#fff', s / 4); },
+};
+{
+  const h0 = heroStats; heroStats = function (e) { if (!LMS.on() || !e.lm) return h0(e); const xb = e.xb; e.eq = e.lm.eq; e.st0 = e.lm.st0; e.xb = LMS.bonus(e); try { return h0(e); } finally { e.xb = xb; } };
+  const k0 = bookBonus; bookBonus = function (s) { return LMS.on() ? {} : k0(s); };
+  const g0 = BG.bonus; BG.bonus = function (e) { return LMS.on() ? {} : g0.call(this, e); };
+  const p0 = pickup; pickup = function (d) { if (!d.lm) return p0(d); if (LMS.on() && dist(P, d) < 46 && P.lm) LMS.take(P, d); };
+  const b0 = botAI; botAI = function (e, dt) { if (!LMS.on() || !e.lm) return b0(e, dt); if (M.ph !== 'fight' && M.ph !== 'count' || e.lock > 0 || e.casting || M.ph === 'count' || !canMove(e) && !canAct(e)) return; if (danger(e)) return void dodge(e, dt); if (!LMS.brain(e, dt)) fight(e, e.tgt, dt); };
+  const a0 = modeAuto; modeAuto = function (dt) { if (M?.k !== 'lms') return a0(dt); if (M.moving || M.leaving || M.ph !== 'fight' || !P.lm) return true; if (!LMS.brain(P, dt)) fight(P, P.tgt, dt, autoAllow()); return true; };
+  const l0 = modeLeave; modeLeave = function () { if (M?.k !== 'lms') return l0(); if (M.ph === 'end') return leaveMode(); if (!(M.ask > performance.now())) { M.ask = performance.now() + 4000; return UI.toast('แตะออกอีกครั้งเพื่อยอมแพ้', '#ffd9a0'); } const n = LMS.alive().length; M.out.unshift(P); LMS.end(P.dead ? n + 1 : n); };
+  const hu = hurt; hurt = function (src, t, o) { const v = hu(src, t, o); if (v > 0 && t?.lm) t.lm.ht = G.t; return v; };
+  const m0 = SB.match; SB.match = () => LMS.on() && !M.moving ? M : m0();
+  const lv0 = leaveMode; leaveMode = function () { delete P.lm; lv0(); };
+  addEventListener('load', () => { const w0 = UI.w_arena; UI.w_arena = function () { const h = w0.call(this); if ((this.tabs.arena || 'play') !== 'play') return h; const d = LMS.s(), i = h.indexOf('<div class="card dmc">');
+    const c = `<div class="card dmc"><h3>รอดคนสุดท้าย</h3><p>คุณกับผู้เล่น AI ${LMS.N} คน เริ่มด้วยอุปกรณ์เท่ากัน (AI ตีเบากว่าเล็กน้อย) เก็บของในสนาม วงบีบเข้าเรื่อย ๆ จบใน 5 นาที</p><p class="dim">ชนะ ${d.win} ครั้ง · อันดับดีที่สุด ${d.best || '-'} · รางวัลเต็มวันนี้ ${Math.min(LMS.DAY, d.got || 0)}/${LMS.DAY} รอบ<br>อุปกรณ์ 1 ชิ้นในรอบรางวัลเต็ม: ที่ 1 ระดับนรก · ที่ 2-3 ฝันร้าย · ที่ 4-10 ยาก</p><div class="btns"><button class="btn gold" data-a="lms">เข้าสนาม</button></div></div>`; return i < 0 ? h + c : h.slice(0, i) + c + h.slice(i);
+  }; });
+  ACTS.lms = () => LMS.start();
+}
+window.LMS = LMS;

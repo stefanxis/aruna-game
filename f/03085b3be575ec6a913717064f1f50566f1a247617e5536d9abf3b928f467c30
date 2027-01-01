@@ -129,8 +129,8 @@ function wbStart(k) {
 }
 function wbEnter(k, L) {
   if (modeBusy() || wbCond(k).some(c => !c.ok && !c.cd)) return; const c = WBOSS[k], b = Md().boss, d = MOBS[k]; b.n[k] = (b.n[k] || 0) + 1; b.base[k] = wbKills(k); if (c.key) S.it.key_boss -= c.key; if (c.gold) S.gold = Math.max(0, S.gold - c.gold); if (c.mat) S.it[MOBS[k].drop] -= c.mat;
-  M = { k: 'boss', b: k, n: WBOSS[k].t, ph: 'count', cd: 3.9, t: WB_TIME, T: WB_TIME, raid: L, step: 0, dead: 0, again: 'boss' };
-  enterRoom({ key: 'boss', n: 'ห้องบอส: ' + d.n, lv: WBOSS[k].t, lvl: [d.lv, d.lv], theme: ZONES[zoneOfMob(k)].theme, lay: 'arena', w: 34, h: 28, noDrop: 1 }, WB);
+  M = { k: 'boss', df: DDF.at('wb'), b: k, n: WBOSS[k].t, ph: 'count', cd: 3.9, t: WB_TIME, T: WB_TIME, raid: L, step: 0, dead: 0, again: 'boss' };
+  enterRoom({ key: 'boss', n: 'ห้องบอส: ' + d.n, lv: WBOSS[k].t + DDF.tag(M.df), lvl: [d.lv, d.lv], theme: ZONES[zoneOfMob(k)].theme, lay: 'arena', w: 34, h: 28, noDrop: 1 }, WB);
 }
 const WB = {
   enter(Z) {
@@ -151,8 +151,8 @@ const WB = {
   death(e) { e.rev = e === P ? 6 : 9; },
   end(win) {
     const R = WB.rank(), tot = R.reduce((a, r) => a + r.v, 0) || 1, i = R.findIndex(r => r.e === P), v = R[i].v, k = M.b, lv = MOBS[k].lv, b = Md().boss, part = v > 0, q = i === 0 ? 1.6 : i < 3 ? 1.25 : i < 6 ? 1 : .75, r = { gold: 0, it: {}, gear: [], cards: [] };
-    if (part) { r.gold = goldU(lv) * 14 * q * (win ? 1 : .25); if (win) { r.it.ore = i < 3 ? 8 : 5; r.it.runechisel = i < 3 ? 2 : 1; if (lv >= 40) r.it.fluxstone = i === 0 ? 3 : i < 3 ? 2 : 1; { const sk = stoneK(pick(IRKK), clamp(1 + Math.floor(lv / 40) + (i === 0 ? 1 : 0), 1, 5)); r.it[sk] = i < 3 ? 2 : 1; } if (lv > 30) r.it.crystal = i < 3 ? 2 : 1; r.gear.push(mkItem(lv, i === 0 ? 3 : i < 3 ? 2 : 1)); r.it[lv < S.lv - 20 ? 'chest' : i === 0 ? 'chest3' : i < 3 ? 'chest2' : 'chest'] = 1; if (S.lv >= 20 && lv >= S.lv - 25) { r.it.lgcore = i < 3 ? 2 : 1; if (rnd() < (i === 0 ? .12 : i < 3 ? .09 : .06)) r.gear.push(mkLegend(Math.min(lv, S.lv + 5))); } if (rnd() < CDROP.wb[i === 0 ? 0 : i < 3 ? 1 : 2]) r.cards.push(k); b.win[k] = (b.win[k] || 0) + 1; } else r.it.ore = 1; } b.fb[k] = (S.book[k] || 0) + (win && part && !M.boss.dead ? 1 : 0);
-    endMode(win ? 'ปราบเวิลด์บอสสำเร็จ' : 'บอสหนีไปได้', win, R.map((x, j) => ({ me: x.e === P, a: j + 1, n: x.e === P ? S.name : x.e.name, h: heroKey(x.e), s: jobName(x.e), v: fmt(x.v), p: x.v / tot, tag: j === 0 && win ? 'MVP' : '' })), grant(r), part ? '' : 'ไม่ได้สร้างดาเมจให้บอส จึงไม่ได้รับรางวัล');
+    if (part) { const df = M.df | 0; r.gold = goldU(lv) * 14 * q * (win ? 1 : .25) * DDF.cur().g; if (win && i < 10) { const u = DDF.s(); u.wb = Math.max(u.wb ?? -1, df); } if (win) { r.it.ore = i < 3 ? 8 : 5; r.it.runechisel = i < 3 ? 2 : 1; if (lv >= 40) r.it.fluxstone = i === 0 ? 3 : i < 3 ? 2 : 1; { const sk = stoneK(pick(IRKK), clamp(1 + Math.floor(lv / 40) + (i === 0 ? 1 : 0), 1, 5)); r.it[sk] = i < 3 ? 2 : 1; } if (lv > 30) r.it.crystal = i < 3 ? 2 : 1; if (df) r.gear.push(...DDF.many(Math.min(lv, S.lv + 5), i < 10 ? df : df - 1, i === 0 ? 2 : 1)); else r.gear.push(mkItem(lv, i === 0 ? 3 : i < 3 ? 2 : 1)); r.it[lv < S.lv - 20 ? 'chest' : i === 0 ? 'chest3' : i < 3 ? 'chest2' : 'chest'] = 1; if (S.lv >= 20 && lv >= S.lv - 25) { r.it.lgcore = i < 3 ? 2 : 1; if (rnd() < (i === 0 ? .12 : i < 3 ? .09 : .06) * (1 + df * .25)) r.gear.push(mkLegend(Math.min(lv, S.lv + 5))); } if (rnd() < CDROP.wb[i === 0 ? 0 : i < 3 ? 1 : 2] * DDF.CARD[df]) r.cards.push(k); b.win[k] = (b.win[k] || 0) + 1; } else r.it.ore = 1; } b.fb[k] = (S.book[k] || 0) + (win && part && !M.boss.dead ? 1 : 0);
+    endMode((win ? 'ปราบเวิลด์บอสสำเร็จ' : 'บอสหนีไปได้') + DDF.tag(M.df), win, R.map((x, j) => ({ me: x.e === P, a: j + 1, n: x.e === P ? S.name : x.e.name, h: heroKey(x.e), s: jobName(x.e), v: fmt(x.v), p: x.v / tot, tag: j === 0 && win ? 'MVP' : '' })), grant(r), part ? '' : 'ไม่ได้สร้างดาเมจให้บอส จึงไม่ได้รับรางวัล');
     if (win && part) UI.sys(`★ ห้องเวิลด์บอส: ${M.boss.name} ถูกปราบ MVP คือ ${R[0].e === P ? S.name : R[0].e.name}`);
   },
   hud() { return hudBase(M.ph === 'end' ? '' : `<ol class="mr">${[0, 1, 2, 3, 4].map(i => `<li><i id="mr_n${i}"></i><b id="mr_v${i}"></b></li>`).join('')}</ol>`); },
@@ -201,7 +201,7 @@ const PV = {
     if (M.duel) { const loser = win ? F[0] : null; return endMode(win ? 'ชนะการดวล' : 'แพ้การดวล', win, rows, [], `ดวลกระชับมิตร ไม่มีผลต่อคะแนน${loser ? ` ${loser.name} ยอมรับฝีมือคุณ` : ''}`); }
     const o = p.r, s = O ? 1 - O.indexOf(P) / 7 : win ? 1 : 0, d = Math.round(32 * (s - elo(o, avg))) || (win ? 1 : -1); p.r = Math.max(400, o + d); p.top = Math.max(p.top || 0, p.r); p[win ? 'w' : 'l']++; p.sg = (p.sg || 0) + 1; for (const e of F) { const r = p.riv[e.o.riv]; if (!r) continue; r.r = Math.max(400, r.r - Math.round(d / F.length)); r[win ? 'l' : 'w']++; }
     const n = p.day || 0, full = win && n < 10; if (win) p.day = n + 1; p.log.unshift({ w: win ? 1 : 0, d, m: M.m, n: F[0].name, i: M.m === '1v1' ? F[0].o.riv : -1 }); p.log.length = Math.min(p.log.length, 8);
-    const loot = grant({ gold: goldU(S.lv) * (win ? 1.5 : .5), xp: xpU(S.lv) * (win ? 1.2 : .5), jx: xpU(S.lv) * (win ? 1.2 : .5), it: { pvp_coin: win ? full ? 10 + (O ? Math.max(0, 6 - 2 * O.indexOf(P)) : 0) : 3 : 2 } }), a = tierOf(o), b = tierOf(p.r);
+    const loot = grant({ gear: win && n < 3 ? DDF.one(DDF.ARENA[tierOf(o)]) : [], gold: goldU(S.lv) * (win ? 1.5 : .5), xp: xpU(S.lv) * (win ? 1.2 : .5), jx: xpU(S.lv) * (win ? 1.2 : .5), it: { pvp_coin: win ? full ? 10 + (O ? Math.max(0, 6 - 2 * O.indexOf(P)) : 0) : 3 : 2 } }), a = tierOf(o), b = tierOf(p.r);
     endMode(O ? `ได้อันดับ ${O.indexOf(P) + 1}` : win ? 'ชนะ!' : 'พ่ายแพ้', win, rows, loot, `คะแนน ${o} → ${p.r} (${d > 0 ? '+' : ''}${d})${b > a ? ` เลื่อนสู่ระดับ${TIERS[b][1]}!` : b < a ? ` ตกลงระดับ${TIERS[b][1]}` : ''}`);
   },
   auto() { return false; },
