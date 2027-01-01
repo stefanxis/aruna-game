@@ -1,0 +1,63 @@
+// Boss rush: one boss after another, alone, no potions, wounds stay. A choice of three between fights, a clock, and a record for every class.
+'use strict';
+const BRC = {
+  s: { n: 'ทางสั้น', c: 5, d: 'บอส 5 ตัวต่อกัน', lv: 15, hp: .34, atk: .19, up: .12, md: [170, 130, 90], r: [{ chest2: 1, ore: 5 }, { chest3: 1, crystal: 2 }, { dia: 10, lgcore: 1 }] },
+  l: { n: 'ทางยาว', c: 10, d: 'บอส 10 ตัวต่อกัน แรงขึ้นทีละตัว', lv: 30, hp: .34, atk: .15, up: .1, md: [400, 270, 170], r: [{ chest3: 1, crystal: 3 }, { chest3: 2, lgcore: 2 }, { dia: 30, lgcore: 4, fitticket: 1 }] },
+  e: { n: 'ไม่มีที่สิ้นสุด', c: 1e3, d: 'มาเรื่อย ๆ จนกว่าจะล้ม นับจำนวนบอส', lv: 40, hp: .3, atk: .15, up: .17, md: [8, 14, 20], r: [{ chest3: 1, ore: 10 }, { chest3: 2, lgcore: 2 }, { dia: 30, lgcore: 4, costicket: 1 }] },
+};
+const BRM = ['ทองแดง', 'เงิน', 'ทอง'], BRA = {
+  heal: ['พักหายใจ', 'ฟื้น HP 30% และ SP 50%', 'heal'], atk: ['ลับคม', 'พลังโจมตีและพลังเวท +12% จนจบรอบ', 'provoke'], hp: ['ร่างหนา', 'HP สูงสุด +15% จนจบรอบ', 'endure'], crit: ['ตาเหยี่ยว', 'คริติคอล +10 จนจบรอบ', 'concentration'], spd: ['ฝีเท้าลม', 'ความเร็วโจมตี +10% และเดินเร็ว +10%', 'incagi'], cd: ['ตั้งหลัก', 'คูลดาวน์ทุกท่ากลับมาทันที และได้โล่ 25% ของ HP', 'kyrie'], steal: ['กระหายเลือด', 'ดูดเลือดจากดาเมจ 2% จนจบรอบ', 'lifetap'],
+};
+const BR = {
+  DAY: 3, WOUND: .35, s() { const s = S.br ||= {}; s.rec ||= {}; s.md ||= {}; if (s.dk !== dayKey()) { s.dk = dayKey(); s.n = 0; } return s; },
+  /** the line of bosses of a course is always the same, so times can be compared */
+  line(c) { const L = TB.list().filter(k => !MOBS[k].iv), n = Math.min(BRC[c].c, 10); return Array.from({ length: n }, (_, i) => L[Math.floor((i + .5) * L.length / n + (c === 'l' ? 1 : 0)) % L.length]); },
+  at(i) { const L = M.c === 'e' ? TB.list() : M.line; return M.c === 'e' ? L[(i * 17 + 5) % L.length] : L[i]; },
+  start(c) { if (modeBusy()) return; const D = BRC[c]; if (!D) return; if (S.lv < D.lv) return UI.toast(`ต้อง Lv.${D.lv} ขึ้นไป`, '#ff9aa8'); M = { k: 'br', c, df: DDF.at('br', c), n: 'บอสรัช', ph: 'count', cd: 3.9, t: 0, i: 0, line: this.line(c), bl: null, up: {}, sp: [], again: 'brush' }; enterRoom({ key: 'br', n: 'ลานบอสรัช', lv: D.n + DDF.tag(M.df), lvl: [S.lv, S.lv], theme: 'castle', lay: 'arena', w: 32, h: 25, solo: 1, noDrop: 1, noPot: 1, plain: 1 }, this); },
+  boss() {
+    const Z = G.Z, D = BRC[M.c], i = M.i, k = this.at(i), q = mobStat({ ...MOBS[k], tank: 1, boss: 0 }, S.lv), b = mkMob(k, Z.boss.x + 40, Z.boss.y, { lv: S.lv, boss: 1 }), g = (1 + i * D.up) * DDF.atk(); b.mhp = b.hp = Math.round(q.mhp * TB.HP * tbFit() * D.hp * (1 + i * D.up * .6) * DDF.hp()); b.atk *= D.atk * g; if (b.matk) b.matk *= D.atk * g; b.add = 1; b.xp = b.jx = 0; IMG['m_' + b.d.sheet]; if (dist(P, b) < 90) { const a = Z.start; b.x = (a.x + b.x) / 2; if (solidAt(Z, b.x, b.y)) b.x = Z.boss.x; }
+    G.ents.push(b); M.b = b; M.b0 = M.t; b.tgt = P; b.lock = .8; fx('b_arrive', b.x, b.y + 4); UI.boss = b; if (i) bigText(`${i + 1}${D.c < 99 ? '/' + D.c : ''} ${MOBS[k].n}`); const nx = this.at(i + 1); if (nx && (D.c > 99 || i + 1 < D.c)) IMG['m_' + (MOBS[nx].sheet || nx)]; return b;
+  },
+  /** what lasts for the whole run; wounds do not close by themselves */
+  bless() { const u = M.up, h = P.hp / P.mhp, b = { hpreg: -100 }; if (u.atk) { b.atkp = 12 * u.atk; b.matkp = 12 * u.atk; } if (u.hp) b.hpp = 15 * u.hp; if (u.crit) b.crit = 10 * u.crit; if (u.spd) { b.aspdp = 10 * u.spd; b.spdp = 10 * u.spd; } if (u.steal) b.steal = 2 * u.steal; delBuff(P, 'md_br'); addBuff(P, { id: 'md_br', t: 99999, b }); refresh(); P.hp = Math.round(P.mhp * h); },
+  enter() { this.boss(); this.bless(); refresh(); P.hp = P.mhp; P.mp = P.mmp; for (const k in P.cds) P.cds[k] = 0; },
+  step(dt) {
+    if (hold(dt)) { M.b.lock = .3; return; } const D = BRC[M.c]; if (P.dead) return this.end(false);
+    if (M.ph === 'rest') { M.rt -= dt; P.inv = Math.max(P.inv || 0, .2); M.live = { mh_t: Math.ceil(M.rt), mh_o: `ถัดไป ตัวที่ ${M.i + 1}` }; if (M.rt <= 0 || S.auto.on && M.rt < 9) this.take(this.guess()); return; }
+    M.t += dt; P.mp = Math.min(P.mmp, P.mp + P.mmp * .05 * dt); const b = M.b; if (b.dead) { M.sp.push(Math.round((M.t - M.b0) * 10) / 10); M.i++; G.tele = []; for (const m of foesLeft()) m.gone = 1; UI.boss = null; if (M.i >= D.c) return this.end(true); M.ph = 'rest'; M.rt = 12; M.pick = [...shuffle(Object.keys(BRA).filter(k => k !== 'heal')).slice(0, 2)]; M.pick.unshift('heal'); if (!G.fast) after(.7, () => { if (M?.k === 'br' && M.ph === 'rest') UI.open('brpick'); }); return; }
+    if (!b.tgt) b.tgt = P; UI.boss = b; for (const m of G.ents) if (m.kind === 'mob' && !m.boss && !m.brk) { m.brk = 1; m.atk *= .3; if (m.matk) m.matk *= .3; } M.live = { mh_t: clockS(M.t), mh_o: `บอส ${M.i + 1}${D.c < 99 ? '/' + D.c : ''}` };
+  },
+  /** what the auto system takes: rest when hurt, else something that lasts */
+  guess: () => P.hp < P.mhp * .62 ? 'heal' : M.pick.find(k => k !== 'heal' && k !== 'cd') || M.pick[0],
+  take(k) {
+    if (M?.k !== 'br' || M.ph !== 'rest' || !M.pick.includes(k)) return; const u = M.up; if (k === 'heal') { M.ok = 1; heal(P, P.mhp * .3); M.ok = 0; P.mp = Math.min(P.mmp, P.mp + P.mmp * .5); } else if (k === 'cd') { for (const i in P.cds) P.cds[i] = 0; addShield(P, P.mhp * .25, 60); } else { u[k] = (u[k] || 0) + 1; this.bless(); }
+    Snd.play('buff', .6); num(P.x, P.y - 44, BRA[k][0], 3); M.ph = 'fight'; if (UI.win === 'brpick') UI.close(); this.boss();
+  },
+  kill() { }, death() { }, hud() { return M.ph === 'rest' ? `<div class="mh"><b>${esc(M.n)}</b><span class="tm" id="mh_t"></span><span id="mh_o"></span><button data-a="open:brpick">เลือก</button><button data-a="md:leave">ออก</button></div>` : hudBase(); },
+  auto() { const b = M.b, a = foesLeft().find(m => !m.boss && m.tgt === P && dist(m, P) < 60); if (!P.tgt || P.tgt.dead || !a && !P.tgt.boss) P.tgt = a || b; P.tt = G.t + 60; return false; },
+  /** 0 none, 1 bronze, 2 silver, 3 gold */
+  medal(c, n, t) { const D = BRC[c]; return c === 'e' ? D.md.filter(x => n >= x).length : n < D.c ? 0 : D.md.filter(x => t <= x).length || 1; },
+  end(win) {
+    if (M.ph === 'end') return; const s = this.s(), c = M.c, D = BRC[c], n = M.i, t = Math.round(M.t * 10) / 10, full = s.n < this.DAY, R_ = s.rec[c] ||= {}, o = R_[S.cls], md = this.medal(c, n, t), it = {}; let ex = ''; UI.boss = null; if (n) s.n++;
+    const better = n && (!o || n > o.n || n === o.n && t < o.t); if (better) { R_[S.cls] = { n, t, md, lv: S.lv }; ex = `สถิติใหม่ของ${CLASSES[S.cls].n}! `; }
+    for (let i = s.md[c] || 0; i < md; i++) { for (const k in D.r[i]) it[k] = (it[k] || 0) + D.r[i][k]; ex += `รางวัลเหรียญ${BRM[i]}ครั้งแรก `; } s.md[c] = Math.max(s.md[c] || 0, md); const gear = full ? DDF.many(S.lv, M.df, c === 'e' ? Math.min(3, Math.floor(n / 8)) : win ? c === 'l' ? 2 : 1 : 0) : []; if (win || c === 'e' && n >= 8) { const u = DDF.s().br; u[c] = Math.max(u[c] ?? -1, M.df); } if (win && full) { it.ore = (it.ore || 0) + 3; it.crystal = (it.crystal || 0) + 1; }
+    const q = n * .9 * (full ? 1 : .2) * DDF.cur().g; endMode(win ? 'พิชิตบอสรัช!' : n ? `ล้มบอสได้ ${n} ตัว` : 'ยังไม่สำเร็จ', win || c === 'e' && n > 0, [{ me: 1, a: n, n: S.name, h: heroKey(P), s: `บอส ${n} ตัว · ${t} วินาที${md ? ' · เหรียญ' + BRM[md - 1] : ''}`, v: clockS(t) }], grant({ gold: goldU(S.lv) * 1.6 * q, xp: xpU(S.lv) * q, jx: xpU(S.lv) * q, it, gear }), `${ex}${M.sp.length ? `<br>เวลาแต่ละตัว ${M.sp.slice(-10).join(' · ')}` : ''}${full ? '' : `<br>ครบ ${this.DAY} รอบแล้ววันนี้ ได้ทองและ EXP น้อยลง`}`);
+  },
+};
+{
+  const a0 = modeAuto; modeAuto = function (dt) { return M?.k === 'br' ? M.moving || M.leaving || M.ph !== 'fight' ? true : BR.auto(dt) : a0(dt); };
+  const e0 = heal; heal = function (t, v, q, src) { return e0(t, t === P && M?.k === 'br' && !M.ok ? v * BR.WOUND : v, q, src); };
+  const l0 = modeLeave; modeLeave = function () { if (M?.k !== 'br') return l0(); M.ph === 'end' ? leaveMode() : BR.end(false); };
+}
+UI.titles.brush = 'บอสรัช'; UI.titles.brpick = 'เลือกตัวช่วย 1 อย่าง';
+UI.w_brpick = () => M?.k !== 'br' || M.ph !== 'rest' ? '<p>เลือกไปแล้ว</p>' : `<div class="brp">${M.pick.map(k => `<button data-a="br:take:${k}">${skIc(BRA[k][2], 44)}<b>${BRA[k][0]}</b><small>${BRA[k][1]}</small></button>`).join('')}</div>`;
+UI.w_brush = function () {
+  const s = BR.s(), c = BRC[this.brc] ? this.brc : 's', D = BRC[c], R_ = s.rec[c] || {}, got = s.md[c] || 0; setTimeout(() => MUI.paint());
+  const L = Object.keys(CLASSES).map(k => [k, R_[k]]).sort((a, b) => (b[1]?.n || 0) - (a[1]?.n || 0) || (a[1]?.t || 1e9) - (b[1]?.t || 1e9));
+  return `<div class="stabs">${Object.entries(BRC).map(([k, d]) => `<button class="${k === c ? 'on' : ''}" data-a="br:c:${k}">${d.n}</button>`).join('')}</div><p>${D.d} สู้คนเดียว ห้ามใช้ยา เลือดไม่ฟื้นเอง การรักษาและดูดเลือดได้ผล 35% แต่ SP ฟื้น 5% ต่อวินาที ล้มแต่ละตัวแล้วเลือกตัวช่วยได้ 1 อย่าง</p>
+  ${c === 'e' ? '' : `<div class="brl">${BR.line(c).map((k, i) => `<div>${MUI.mob(k)}<small>${i + 1}. ${MOBS[k].n}</small></div>`).join('')}</div>`}
+  ${DDF.pick('br', c)}<p class="dim">ชนะแล้วได้อุปกรณ์ ${c === 'l' ? '2 ชิ้น' : c === 's' ? '1 ชิ้น' : '1 ชิ้นทุก 8 บอส สูงสุด 3 ชิ้น'} ในรอบที่รางวัลเต็ม</p><div class="btns"><button class="btn gold xl" data-a="br:go:${c}" ${S.lv < D.lv ? 'disabled' : ''}>${S.lv < D.lv ? `ต้อง Lv.${D.lv}` : 'เริ่มบอสรัช'}</button></div><p class="dim">รางวัลเต็มวันนี้เหลือ ${Math.max(0, BR.DAY - s.n)}/${BR.DAY} รอบ</p>
+  <h4>เหรียญ (รางวัลครั้งแรก)</h4><div class="tbr">${D.md.map((x, i) => `<div class="${got > i ? 'y' : ''}"><b class="brm${i}">${BRM[i]}</b><small>${c === 'e' ? `ล้มบอส ${x} ตัว` : i ? `ภายใน ${x} วินาที` : 'ล้มครบทุกตัว'}</small><span>${Object.entries(D.r[i]).map(([k, n]) => `${ic(k, 26)}<small>x${n}</small>`).join('')}</span>${got > i ? '<small>รับแล้ว</small>' : ''}</div>`).join('')}</div>
+  <h4>สถิติของฉันแยกตามอาชีพ</h4><div class="brt">${L.map(([k, r]) => `<div class="${k === S.cls ? 'me' : ''}"><b>${CLASSES[k].n}</b><span>${r ? `${r.n} ตัว · ${r.t} วินาที · Lv.${r.lv}` : 'ยังไม่มีสถิติ'}</span>${r?.md ? `<em class="brm${r.md - 1}">${BRM[r.md - 1]}</em>` : ''}</div>`).join('')}</div>`;
+};
+ACTS.br = (a, k) => { if (a === 'go') return BR.start(k); if (a === 'take') return BR.take(k); UI.brc = k; Snd.play('open'); UI.open('brush', true); };

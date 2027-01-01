@@ -1,0 +1,41 @@
+// Five difficulties for every dungeon. A harder one has tougher monsters and gives gear of a better grade; the chances shown are the ones used.
+'use strict';
+const DDF = {
+  /** name, colour, monster health (attack grows with its square root), gold and experience, grade chances in percent from common to rainbow */
+  D: [{ n: 'ปกติ', c: '#c8c0d8', hp: 1, g: 1, r: [0, 50, 40, 9, 1, 0, 0] }, { n: 'ยาก', c: '#6ae08a', hp: 1.6, g: 1.3, r: [0, 30, 48, 19, 3, 0, 0] }, { n: 'ฝันร้าย', c: '#6ab8ff', hp: 2.5, g: 1.6, r: [0, 10, 50, 33, 6.6, .3, .1] }, { n: 'นรก', c: '#c080ff', hp: 4, g: 2, r: [0, 0, 42, 44, 12.8, 1, .2] }, { n: 'วันสิ้นแสง', c: '#ff7a5a', hp: 6.5, g: 2.5, r: [0, 0, 20, 52, 25, 2.4, .6] }],
+  TK: 3, TOW: [0, 20, 50, 80, 110],
+  s() { const s = S.ddf ||= {}; s.on ||= {}; s.inf ||= {}; s.br ||= {}; s.tk ||= {}; if (s.wk !== weekKey()) { s.wk = weekKey(); s.tw = {}; } if (s.dk !== dayKey()) { s.dk = dayKey(); s.tk = {}; } return s; },
+  cur: () => DDF.D[M?.df | 0], hp: () => DDF.cur().hp, atk: () => Math.sqrt(DDF.cur().hp),
+  rid: (k, t, d) => k + t + (d ? '_' + d : ''),
+  /** highest difficulty open now, and what opens the next. w = kind, k and t = item dungeon and its level, or the course of the boss rush */
+  top(w, k, t) { let d = 0; while (d < 4 && this.can(w, d + 1, k, t)) d++; return d; },
+  can(w, d, k, t) { const s = this.s(), m = S.modes; return !d || (w === 'item' ? 'SA'.includes(m.item.rank[this.rid(k, t, d - 1)] || '-') : w === 'inf' ? (d === 1 ? Math.max(m.inf.best, s.inf[0] || 0) : s.inf[d - 1] || 0) >= 10 : w === 'tow' ? m.tow.best >= this.TOW[d] : (s.br[k] ?? -1) >= d - 1); },
+  how: (w, d) => w === 'item' ? `ได้แรงก์ A ขึ้นไปในระดับ${DDF.D[d - 1].n}` : w === 'inf' ? `ผ่านชั้น 10 ในระดับ${DDF.D[d - 1].n}` : w === 'tow' ? `ผ่านหอคอยชั้น ${DDF.TOW[d]}` : `พิชิตระดับ${DDF.D[d - 1].n}`,
+  at(w, k, t) { return Math.min(this.s().on[w] | 0, this.top(w, k, t)); },
+  /** the rooms have depths already: six depths make one grade */
+  rr: d => Math.min(4, Math.floor((d - 1) / 6)),
+  grade(d, lv) { let x = rnd(100), r = 0; const Q = this.D[d].r; for (r = 6; r > 0; r--) if ((x -= Q[r]) < 0) break; while (!Q[r] && r < 6) r++; return r === 6 && lv < 70 || r === 5 && lv < 40 ? 4 : r; },
+  /** a piece of exactly the grade that was rolled */
+  item(lv, d, slot) { lv = Math.min(MAXLV, lv); const r = this.grade(d, lv), it = mkItem(lv, r, slot); if (it.r !== r) { it.r = r; it.o = it.o.slice(0, r); } return it; },
+  many(lv, d, n) { return Array.from({ length: n }, () => this.item(lv, d)); },
+  /** what an item dungeon adds to its usual prize */
+  prize(r, k, t, rk, d) {
+    const lv = ILV[t] + 6, D = this.D[d], q = { S: 1, A: .7, B: .4, C: .12 }[rk], ok = rk === 'S' || rk === 'A', add = (g, n) => { n = Math.floor(n) + (rnd() < n % 1 ? 1 : 0); if (n > 0) r.it[g] = (r.it[g] || 0) + n; }; if (r.gold) r.gold *= D.g; if (r.xp) { r.xp *= D.g; r.jx = r.xp; }
+    if (k === 'gear') r.gear = this.many(lv, d, r.gear.length); else if (ok) { if (d || rk === 'S') r.gear.push(this.item(lv, d)); }
+    const X = this.X[k]; for (const g in X) if (g !== 'awaken' && g !== 'fluxstone' || S.lv >= 25) add(g, X[g][d] * q); if (k === 'mat' && ok) add(stoneK(pick(IRKK), Math.min(IRMAX, 1 + d)), 1);
+    if (k === 'card' && r.cards.length && rnd() * 100 < this.BC[d]) { const L = Object.keys(CARDS).filter(c => MOBS[c]?.boss && !MOBS[c].ev && !MOBS[c].wb && Math.abs(MOBS[c].lv - lv) < 20); if (L.length) r.cards = [pick(L)]; } return r;
+  },
+  /** extra goods at rank S per difficulty; a fraction is a chance */
+  X: { gold: { dia: [0, 3, 6, 10, 16] }, ore: { ore: [0, 6, 14, 24, 36], crystal: [1, 2, 4, 6, 9], awaken: [1, 2, 3, 5, 8], fluxstone: [.3, .6, 1, 2, 3], lgcore: [0, .05, .1, .2, .35] }, gear: {}, card: { runedust: [6, 10, 16, 24, 36], optstone: [2, 4, 6, 9, 13] }, exp: { elixir: [0, 1, 2, 3, 4] }, mat: { runedust: [3, 6, 10, 16, 24], optstone: [1, 2, 4, 6, 10] } },
+  CARD: [1, 1.25, 1.6, 2, 2.5], BC: [0, 2, 5, 9, 15],
+  rars: d => `<p class="dlr">${DDF.D[d].r.map((q, i) => q ? `<em style="--c:${RAR[i].c}">${RAR[i].n} ${q}%</em>` : '').join('')}</p>`,
+  /** the row of five buttons with what the chosen one means */
+  pick(w, k, t) {
+    const d = this.at(w, k, t), top = this.top(w, k, t), D = this.D[d];
+    return `<div class="ddf" role="group" aria-label="ระดับความยาก">${this.D.map((x, i) => `<button class="${i === d ? 'on' : ''}" style="--c:${x.c}" data-a="ddf:${w}:${i}" aria-pressed="${i === d}" ${i > top ? 'disabled' : ''}>${x.n}</button>`).join('')}</div><p class="ddn">มอน HP x${D.hp} โจมตี x${Math.sqrt(D.hp).toFixed(1)} · ทองและ EXP รางวัล x${D.g}${top < 4 ? `<br>เปิดระดับ${this.D[top + 1].n}: ${this.how(w, top + 1)}` : ''}</p><h5>ระดับของอุปกรณ์รางวัล</h5>${this.rars(d)}`;
+  },
+  tag: d => d ? ` · ${DDF.D[d].n}` : '',
+};
+ACTS.ddf = (w, d) => { if (d === undefined) [w, d] = String(w).split(':'); DDF.s().on[w] = +d; Snd.play('open'); save(); UI.open(UI.win, true); };
+window.GMX = window.GMX || {}; GMX.ddf = { n: 'ระดับความยากดันเจี้ยน', html: () => '<div class="btns"><button class="btn" data-a="ddfgm">ปลดทุกระดับ</button></div>' };
+ACTS.ddfgm = () => { const s = DDF.s(); for (let d = 0; d < 5; d++) { s.inf[d] = 10; for (const k in IDUN) ILV.forEach((_, t) => { S.modes.item.rank[DDF.rid(k, t, d)] ||= 'A'; }); } for (const c in BRC) s.br[c] = 4; S.modes.tow.best = Math.max(S.modes.tow.best, 110); save(); UI.toast('เรียบร้อย'); };

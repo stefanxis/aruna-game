@@ -28,7 +28,7 @@ const BLESS = {
 const IDUN = {
   gold: { n: 'ท้องพระคลังร้าง', r: 'ทอง', ic: 'gold', theme: 'pyramid' }, ore: { n: 'เหมืองผลึกคราม', r: 'แร่และผลึกคุ้มครอง', ic: 'ore', theme: 'cave' }, gear: { n: 'คลังแสงต้องสาป', r: 'อุปกรณ์', ic: 'chest', theme: 'castle' },
   card: { n: 'วงกตภาพวาด', r: 'การ์ดมอนสเตอร์', ic: 'card', theme: 'toyworld' }, exp: { n: 'ลานฝึกวีรชน', r: 'EXP และ Job EXP', ic: 'ui_star', theme: 'sky' }, mat: { n: 'สวนนักปรุงยา', r: 'ยาและวัตถุดิบ', ic: 'hp3', theme: 'jungle' } };
-const ILV = [10, 30, 50, 70, 90, 110], IDAILY = 2, ISCORE = { S: 34, A: 22, B: 10 }, TOWER_MAX = 9999; // the tower has no top: floors above 120 stay at the level cap and grow tougher
+const ILV = [10, 30, 50, 70, 90, 110, 130, 150, 170, 190], IDAILY = 2, ISCORE = { S: 34, A: 22, B: 10 }, TOWER_MAX = 9999; // the tower has no top: floors above 120 stay at the level cap and grow tougher
 // ---------------------------------------------------------------- helpers
 /** gold and experience a player of this level earns in one minute of ordinary hunting: the yardstick for every reward */
 const goldU = lv => (5 + lv * 2.6) * 7.5, xpU = lv => xpAt(lv) * 7.5;
@@ -207,15 +207,15 @@ const PV = {
   auto() { return false; },
 };
 // ---------------------------------------------------------------- 3 + 4. infinite dungeon and endless tower share one floor engine
-function infStart() { if (modeBusy()) return; Md().inf.runs++; M = { k: 'inf', n: 'ดันเจียนไร้สิ้นสุด', f: 0, bl: {}, lives: 2, gold0: S.gold, k0: S.kills, buff: blessBuff, again: 'dungeon' }; floorNext(); }
-function towStart(f) { const t = Md().tow; if (S.lv < 10) return UI.toast('เข้าหอคอยได้เมื่อถึง Lv.10', '#ff9aa8'); if (modeBusy() || f > 1 && f > towCheck() + 1) return; M = { k: 'tow', n: 'หอคอยเอนด์เลส', f: f - 1, bl: {}, lives: 2, gold0: S.gold, k0: S.kills, loot: [], again: 'dungeon' }; floorNext(); }
+function infStart() { if (modeBusy()) return; Md().inf.runs++; M = { k: 'inf', df: DDF.at('inf'), n: 'ดันเจียนไร้สิ้นสุด', f: 0, bl: {}, lives: 2, gold0: S.gold, k0: S.kills, buff: blessBuff, again: 'dungeon' }; floorNext(); }
+function towStart(f) { const t = Md().tow; if (S.lv < 10) return UI.toast('เข้าหอคอยได้เมื่อถึง Lv.10', '#ff9aa8'); if (modeBusy() || f > 1 && f > towCheck() + 1) return; M = { k: 'tow', df: DDF.at('tow'), n: 'หอคอยเอนด์เลส', f: f - 1, bl: {}, lives: 2, gold0: S.gold, k0: S.kills, loot: [], again: 'dungeon' }; floorNext(); }
 const towCheck = () => Math.floor(Math.min(Md().tow.best, TOWER_MAX - 1) / 10) * 10, towLv = f => Math.min(MAXLV, Math.round(4 + f * .95)), towBoss = f => { const L = Object.keys(MOBS).filter(k => MOBS[k].boss).sort((a, b) => MOBS[a].lv - MOBS[b].lv); return L[(f / 5 - 1) % L.length]; };
 function blessBuff(e) { if (e !== P) return; const b = {}; for (const k in M.bl) for (const x in BLESS[k].b || {}) b[x] = (b[x] || 0) + BLESS[k].b[x] * M.bl[k]; if (Object.keys(b).length) addBuff(P, { id: 'md_bless', t: 99999, b }); }
 /** everything about the next floor is rolled here */
 function floorNext() {
   const f = ++M.f, tow = M.k === 'tow', boss = f % 5 === 0; M.lv = tow ? towLv(f) : Math.max(1, S.lv - 3 + Math.round((f - 1) * .8)); M.obj = boss ? 'boss' : tow ? 'kill' : pick(['kill', 'kill', 'exit', 'elite', 'wave', 'treasure']); M.mods = floorRules(f, tow, boss); if (M.obj === 'treasure') M.mods = M.mods.filter(m => m !== 'rich');
   M.ph = 'run'; M.done = 0; M.t = M.T = 360; M.cnt = 0; M.need = 1; M.picks = null; M.rv = 0;
-  enterRoom({ key: 'run', n: tow ? `หอคอยเอนด์เลส ชั้น ${f}` : `ดันเจียนไร้สิ้นสุด ชั้น ${f}`, lv: `${OBJ[M.obj]} · Lv.${M.lv}`, lvl: [M.lv, M.lv], theme: tow ? wildThemes()[Math.floor((f - 1) / 10) * 5 % wildThemes().length] : pick(wildThemes()), plain: 1, lay: 'tower', ...(tow ? {} : { w: 34, h: 28 }) /* open floors: nothing to get stuck on */, noPot: M.mods.includes('dry'), ...(M.mods.includes('dark') ? { dark: .82 } : {}) }, FL);
+  enterRoom({ key: 'run', n: tow ? `หอคอยเอนด์เลส ชั้น ${f}` : `ดันเจียนไร้สิ้นสุด ชั้น ${f}`, lv: `${OBJ[M.obj]} · Lv.${M.lv}${DDF.tag(M.df)}`, lvl: [M.lv, M.lv], theme: tow ? wildThemes()[Math.floor((f - 1) / 10) * 5 % wildThemes().length] : pick(wildThemes()), plain: 1, lay: 'tower', ...(tow ? {} : { w: 34, h: 28 }) /* open floors: nothing to get stuck on */, noPot: M.mods.includes('dry'), ...(M.mods.includes('dark') ? { dark: .82 } : {}) }, FL);
 }
 const FL = {
   enter(Z) {
@@ -227,7 +227,7 @@ const FL = {
     if (M.obj === 'exit') FL.gate(); blessBuff(P); P.hp = Math.max(P.hp, P.mhp * .5); if (tow) fx('levelup', 0, 0, { follow: P });
   },
   chest(Z, c) { const m = META.props.chest, o = { x: c.x, y: c.y }; if (m) Z.props.push(o.p = { n: 'chest', x: c.x, y: c.y + 6, m, big: false }); Z.lights.push({ x: c.x, y: c.y, r: 50, c: '#ffd860' }); return o; },
-  open(c) { c.got = 1; const Z = G.Z, i = Z.props.indexOf(c.p); if (i >= 0) Z.props.splice(i, 1); fx('loot', c.x, c.y); Snd.play('chest'); const m = { x: c.x, y: c.y }, lv = Math.min(M.lv, S.lv + 3); drop(m, 'gold', Math.round(goldU(lv) * rnd(.35, .7))); if (rnd() < .4) drop(m, 'ore', ri(1, 2)); if (rnd() < .3) drop(m, 'gear', mkItem(Math.min(MAXLV, lv), rnd() < .3 ? 2 : 1)); if (rnd() < .4) drop(m, shopPot('hp'), 1); if (M.obj === 'treasure') M.cnt++; },
+  open(c) { c.got = 1; const Z = G.Z, i = Z.props.indexOf(c.p); if (i >= 0) Z.props.splice(i, 1); fx('loot', c.x, c.y); Snd.play('chest'); const m = { x: c.x, y: c.y }, lv = Math.min(M.lv, S.lv + 3); drop(m, 'gold', Math.round(goldU(lv) * rnd(.35, .7))); if (rnd() < .4) drop(m, 'ore', ri(1, 2)); if (rnd() < .3) drop(m, 'gear', M.df ? DDF.item(lv, M.df - 1) : mkItem(Math.min(MAXLV, lv), rnd() < .3 ? 2 : 1)); if (rnd() < .4) drop(m, shopPot('hp'), 1); if (M.obj === 'treasure') M.cnt++; },
   gate() { if (M.exit) return; const s = G.Z.exitSpot || G.Z.boss; M.exit = { x: s.x, y: s.y, to: null, dir: 'N' }; G.Z.portals.push(M.exit); { const n = gateArt(G.Z.D.theme); G.vfx.push({ n, x: s.x, y: s.y, t: 0, m: META.vfx[n], sc: 1, perm: 1 }); } G.Z.lights.push({ x: s.x, y: s.y - 30, r: 90, c: gateHex() }); },
   finish() { if (M.done) return; M.done = 1; FL.gate(); UI.toast('สำเร็จ! ประตูสู่ชั้นถัดไปเปิดแล้ว', '#8aff9a'); Snd.play('quest'); },
   kill(m) { if (M.done || M.ph !== 'run') return; if (M.obj === 'kill' && !m.add || M.obj === 'elite' && m.elite || M.obj === 'boss' && m === M.b) M.cnt++; },
@@ -240,8 +240,8 @@ const FL = {
     M.live = { mh_t: clockS(M.t), mh_o: P.dead ? `ฟื้นใน ${Math.ceil(M.rv)}` : M.done ? 'ไปที่ประตู' : M.obj === 'exit' ? OBJ.exit : `${OBJ[M.obj]} ${Math.min(M.cnt, M.need)}/${M.need}`, mh_l: M.lives }; if (M.exit && !P.dead && dist(P, M.exit) < 26) FL.clear();
   },
   clear() {
-    const f = M.f, m = Md(); Snd.play('portal'); if (M.k === 'tow') { const t = m.tow; t.best = Math.max(t.best, f); if (f > t.wf) { t.wf = f; M.loot.push(...grant(towReward(f))); UI.toast(`ผ่านชั้น ${f} รับรางวัลประจำสัปดาห์`, 'gold'); } if (f >= TOWER_MAX) return FL.over('พิชิตยอดหอคอย', 1); if (f % 10 === 0) UI.sys(`★ บันทึกจุดพักหอคอยที่ชั้น ${f}`); P.hp = Math.max(P.hp, P.mhp * .7); return FL.pick(); }
-    m.inf.best = Math.max(m.inf.best, f); const lv = Math.min(M.lv, S.lv + 5); grant({ gold: goldU(lv) * .7, xp: xpU(lv) * .5, jx: xpU(lv) * .5, it: f % 5 === 0 ? { chest2: 1, ore: 3 } : {} }); FL.pick();
+    const f = M.f, m = Md(); Snd.play('portal'); if (M.k === 'tow') { const t = m.tow; t.best = Math.max(t.best, f); if (f > t.wf) { t.wf = f; M.loot.push(...grant(towReward(f))); UI.toast(`ผ่านชั้น ${f} รับรางวัลประจำสัปดาห์`, 'gold'); } { const w = DDF.s().tw; if (f % 5 === 0 && f > (w[M.df] || 0)) { w[M.df] = f; if (M.df) { const lv = Math.min(towLv(f), S.lv + 5); M.loot.push(...grant({ gold: goldU(lv) * DDF.cur().g, gear: [DDF.item(lv, M.df)] })); } } } if (f >= TOWER_MAX) return FL.over('พิชิตยอดหอคอย', 1); if (f % 10 === 0) UI.sys(`★ บันทึกจุดพักหอคอยที่ชั้น ${f}`); P.hp = Math.max(P.hp, P.mhp * .7); return FL.pick(); }
+    m.inf.best = Math.max(m.inf.best, f); const lv = Math.min(M.lv, S.lv + 5); const g = DDF.cur().g, s = DDF.s().inf; s[M.df] = Math.max(s[M.df] || 0, f); grant({ gold: goldU(lv) * .7 * g, xp: xpU(lv) * .5 * g, jx: xpU(lv) * .5 * g, it: f % 5 === 0 ? { chest2: 1, ore: 3 } : {}, gear: f % 5 === 0 && M.df ? [DDF.item(lv, M.df)] : [] }); FL.pick();
   },
   pick() { M.ph = 'pick'; M.pt = 30; M.picks = boonPick(); for (const e of foesLeft()) e.gone = 1; P.tgt = null; UI.open('mbless'); },
   take(k) { if (!M || M.ph !== 'pick' || !M.picks.includes(k)) return; if (BLESS[k].one) { M.lives++; P.hp = P.mhp; P.mp = P.mmp; } else M.bl[k] = (M.bl[k] || 0) + 1; Snd.play('buff'); floorNext(); },
@@ -258,21 +258,23 @@ const FL = {
 function towReward(f) { const lv = Math.min(MAXLV, towLv(f)), r = { gold: goldU(lv) * (f % 5 ? 1 : 3), xp: xpU(lv) * .5, jx: xpU(lv) * .5, it: {} }; if (f % 5 === 0) { r.it.ore = 3; r.it.chest2 = 1; } if (f % 10 === 0) { r.it.key_boss = 1; r.it.crystal = 1; } if (f % 20 === 0) r.it.chest3 = 1; return r; }
 // ---------------------------------------------------------------- 5. item dungeons
 const itemLeft = k => IDAILY - (Md().item.n[k] || 0);
-function itemPay(k) { const m = Md().item; if (itemLeft(k) > 0) m.n[k] = (m.n[k] || 0) + 1; else if (S.it.ticket > 0) S.it.ticket--; else { UI.toast('สิทธิ์วันนี้หมดแล้ว', '#ff9aa8'); return false; } return true; }
-function itemReward(k, t, rk) {
+/** rounds a ticket can still buy today in this dungeon */
+const tkLeft = k => Math.max(0, DDF.TK - (DDF.s().tk[k] || 0));
+function itemPay(k) { const m = Md().item; if (itemLeft(k) > 0) m.n[k] = (m.n[k] || 0) + 1; else if (S.it.ticket > 0 && tkLeft(k)) { S.it.ticket--; DDF.s().tk[k] = (DDF.s().tk[k] || 0) + 1; } else { UI.toast(S.it.ticket > 0 ? `ใช้ตั๋วกับดันเจียนนี้ครบ ${DDF.TK} ใบแล้ววันนี้` : 'สิทธิ์วันนี้หมดแล้ว', '#ff9aa8'); return false; } return true; }
+function itemReward(k, t, rk, d = 0) {
   const lv = ILV[t] + 6, q = { S: 1, A: .7, B: .4, C: .12 }[rk], r = { it: {}, gear: [], cards: [] }, pot = 1 + (lv >= 20) + (lv >= 45) + (lv >= 70); if (k === 'gold') r.gold = goldU(lv) * 12 * q; else r.gold = goldU(lv) * q;
   if (k === 'ore') { r.it.ore = Math.round((8 + t * 3) * q); if (t && rk !== 'C') r.it.crystal = rk === 'S' ? 2 : 1; } if (k === 'gear') { const n = { S: 3, A: 2, B: 1, C: 0 }[rk]; for (let i = 0; i < n; i++) r.gear.push(mkItem(lv, i ? 1 : 2)); if (!n) r.it.ore = 1; }
-  if (k === 'card') { if (rnd() < CDROP.dun * q) r.cards.push(pick(mobsNear(lv, 6))); else r.it.ore = Math.ceil(4 * q); } if (k === 'exp') { r.xp = xpU(Math.min(S.lv, lv + 8)) * 10 * q; r.jx = r.xp; } if (k === 'mat') { r.it['hp' + pot] = Math.round(16 * q); r.it['mp' + pot] = Math.round(10 * q); if (t > 1 && rk === 'S') r.it.elixir = 1; for (const m of mobsNear(lv, 3)) { const d = MOBS[m].drop; if (d && !GOODS[d]?.d && !['gold', 'gear', 'card'].includes(d)) r.it[d] = (r.it[d] || 0) + Math.ceil(8 * q); } } return r;
+  if (k === 'card') { if (rnd() < CDROP.dun * DDF.CARD[d] * q) r.cards.push(pick(mobsNear(lv, 6))); else r.it.ore = Math.ceil(4 * q); } if (k === 'exp') { r.xp = xpU(Math.min(S.lv, lv + 8)) * 10 * q; r.jx = r.xp; } if (k === 'mat') { r.it['hp' + pot] = Math.round(16 * q); r.it['mp' + pot] = Math.round(10 * q); if (t > 1 && rk === 'S') r.it.elixir = 1; for (const m of mobsNear(lv, 3)) { const d = MOBS[m].drop; if (d && !GOODS[d]?.d && !['gold', 'gear', 'card'].includes(d)) r.it[d] = (r.it[d] || 0) + Math.ceil(8 * q); } } return DDF.prize(r, k, t, rk, d);
 }
-function itemStart(k, t) { if (modeBusy() || S.lv < ILV[t] || !itemPay(k)) return; M = { k: 'item', d: k, tr: t, n: IDUN[k].n, ph: 'count', cd: 2.9, t: 180, cnt: 0, lives: 1, again: 'dungeon' }; enterRoom({ key: 'item', n: IDUN[k].n, lv: `ขั้น ${t + 1} · Lv.${ILV[t]}`, lvl: [ILV[t], ILV[t]], theme: IDUN[k].theme, lay: 'arena', w: 36, h: 28, noDrop: 1 }, IT); }
-function itemSweep(k, t) { if (modeBusy() || Md().item.rank[k + t] !== 'S' || S.lv < ILV[t] || !itemPay(k)) return; const L = grant(itemReward(k, t, 'S')); UI.sweep = { k, L }; UI.toast('กวาดล้างสำเร็จ', 'gold'); Snd.play('coin'); UI.open('dungeon', true); }
+function itemStart(k, t) { if (modeBusy() || S.lv < ILV[t] || !itemPay(k)) return; M = { k: 'item', d: k, tr: t, df: DDF.at('item', k, t), n: IDUN[k].n, ph: 'count', cd: 2.9, t: 180, cnt: 0, lives: 1, again: 'dungeon' }; enterRoom({ key: 'item', n: IDUN[k].n, lv: `Lv.${ILV[t]} · ${DDF.cur().n}`, lvl: [ILV[t], ILV[t]], theme: IDUN[k].theme, lay: 'arena', w: 36, h: 28, noDrop: 1 }, IT); }
+function itemSweep(k, t) { const d = DDF.at('item', k, t); if (modeBusy() || Md().item.rank[DDF.rid(k, t, d)] !== 'S' || S.lv < ILV[t] || !itemPay(k)) return; const L = grant(itemReward(k, t, 'S', d)); UI.sweep = { k, L }; UI.toast('กวาดล้างสำเร็จ', 'gold'); Snd.play('coin'); UI.open('dungeon', true); }
 const itemRank = n => n >= ISCORE.S ? 'S' : n >= ISCORE.A ? 'A' : n >= ISCORE.B ? 'B' : 'C';
 const IT = {
   enter() { M.kinds = mobsNear(ILV[M.tr] + 3, 3); for (let i = 0; i < 9; i++) IT.add(); },
-  add() { const m = put(pick(M.kinds), { lv: ILV[M.tr] + 3, hp: .9, atk: .9, near: 420, hunt: M.cnt > 0 }); m.xp *= .4; m.jx = (m.jx || m.jxp || 0) * .4; },
+  add() { const m = put(pick(M.kinds), { lv: ILV[M.tr] + 3, hp: .9 * DDF.hp(), atk: .9 * DDF.atk(), near: 420, hunt: M.cnt > 0 }); m.xp *= .4; m.jx = (m.jx || m.jxp || 0) * .4; },
   kill() { M.cnt++; if (M.cnt === ISCORE.S) M.t = Math.min(M.t, 1.5); }, death(e) { runDeath(e, () => { M.t = Math.min(M.t, 1); }); },
   step(dt) { if (hold(dt)) return; runRevive(dt); M.t -= dt; if ((M.sp = (M.sp || 0) - dt) < 0 && !P.dead) { M.sp = .9; if (foesLeft().length < 9 && M.cnt < ISCORE.S) IT.add(); } const r = itemRank(M.cnt), nx = { C: 'B', B: 'A', A: 'S' }[r]; M.live = { mh_t: clockS(M.t), mh_o: P.dead ? `ฟื้นใน ${Math.ceil(M.rv)}` : `ปราบ ${M.cnt} · แรงก์ ${r}${nx ? ` (${nx} ที่ ${ISCORE[nx]})` : ''}` }; if (M.t <= 0) IT.end(); },
-  end() { const m = Md().item, id = M.d + M.tr, r = itemRank(M.cnt), o = 'CBAS'; if (o.indexOf(r) > o.indexOf(m.rank[id] || 'C') || !m.rank[id]) m.rank[id] = r; endMode(`แรงก์ ${r}`, r !== 'C', null, grant(itemReward(M.d, M.tr, r)), `ปราบได้ ${M.cnt} ตัว${r === 'S' ? '<br>ได้แรงก์ S แล้ว ครั้งต่อไปกดกวาดล้างเพื่อรับรางวัลทันทีได้' : ''}`); },
+  end() { const m = Md().item, id = DDF.rid(M.d, M.tr, M.df), r = itemRank(M.cnt), o = 'CBAS'; if (o.indexOf(r) > o.indexOf(m.rank[id] || 'C') || !m.rank[id]) m.rank[id] = r; endMode(`แรงก์ ${r}`, r !== 'C', null, grant(itemReward(M.d, M.tr, r, M.df)), `ระดับ${DDF.cur().n} · ปราบได้ ${M.cnt} ตัว${r === 'S' ? '<br>ได้แรงก์ S แล้ว ครั้งต่อไปกดกวาดล้างเพื่อรับรางวัลทันทีได้' : ''}`); },
   auto() { return false; },
 };
 // ---------------------------------------------------------------- engine hooks

@@ -1,0 +1,92 @@
+// The endless tower and the infinite dungeon: a random rule on every floor, boons that change how the hero fights, a weekly race against the AI players.
+'use strict';
+Object.assign(MODS, {
+  boom: { n: 'ศพระเบิด', d: 'ศัตรูที่ตายระเบิดหลัง 1 วินาที โดนทั้งเราและพวกมันเอง' }, four: { n: 'สี่สกิลเท่านั้น', d: 'ใช้ได้แค่ 4 สกิลที่สุ่มมาในชั้นนี้' }, split: { n: 'แบ่งร่าง', d: 'ศัตรูที่ตายแตกเป็นตัวเล็ก 2 ตัว' }, glass: { n: 'แก้วบาง', d: 'ทั้งเราและศัตรูทำความเสียหายแรงขึ้น 50%' },
+  rage: { n: 'ยิ่งช้ายิ่งคลั่ง', d: 'ผ่านไป 60 วินาที ศัตรูแรงขึ้น 50%' }, pact: { n: 'เวทแลกเลือด', d: 'สกิลไม่ใช้ SP แต่เสีย HP 2% ต่อครั้ง' }, link: { n: 'โซ่ชะตา', d: 'ศัตรูใกล้กันแบ่งความเสียหายกัน ตีตัวหนึ่งตัวอื่นเจ็บด้วย 35%' }, star: { n: 'ดาวตก', d: 'อุกกาบาตตกใส่จุดที่คุณยืนเป็นระยะ โดนศัตรูด้วย' },
+  combo: { n: 'ล่าต่อเนื่อง', d: 'ฆ่าต่อกันภายใน 5 วินาที แรงขึ้นทีละ 6% ซ้อนได้ 10 ชั้น' }, ward: { n: 'เปลือกแข็ง', d: 'ศัตรูทุกตัวมีโล่ 30% ของ HP' }, pull: { n: 'น้ำวนมิติ', d: 'ทุก 8 วินาที ศัตรูใกล้ ๆ ถูกดูดเข้าหาคุณ' }, vamp: { n: 'กระหายเลือด', d: 'การโจมตีของคุณดูดเลือด 4%' },
+});
+/** boons that change the way of fighting; the plain ones with numbers live in modes.js */
+const BOON = {
+  splitb: { n: 'พรกระสุนแตก', d: 'สกิลที่โดนมีโอกาส 25% แตกไปหาศัตรูอื่น 2 ตัว แรง 50%' }, echo: { n: 'พรเสียงสะท้อน', d: 'สกิลโจมตีมีโอกาส 18% ทำงานซ้ำแรง 55%' }, fire: { n: 'พรดอกไม้ไฟ', d: 'ศัตรูที่คุณฆ่าระเบิดใส่พวกเดียวกัน แรง 160%' }, chain: { n: 'พรสายฟ้า', d: 'โจมตีแต่ละครั้งมีโอกาส 12% ปล่อยสายฟ้าใส่ 3 ตัว' },
+  cd: { n: 'พรนาฬิกาถอย', d: 'ฆ่าศัตรูแล้วคูลดาวน์ทุกท่าลด 1 วินาที' }, start: { n: 'พรโล่แรกก้าว', d: 'เริ่มทุกชั้นด้วยโล่ 30% ของ HP' }, bones: { n: 'พรสหายกระดูก', d: 'เริ่มทุกชั้นพร้อมนักรบกระดูก 2 ตัวสู้เคียงข้าง' }, brink: { n: 'พรจนตรอก', d: 'HP ต่ำกว่าครึ่ง พลังโจมตี +35%' }, frost: { n: 'พรไอเย็น', d: 'โจมตีมีโอกาส 8% แช่แข็งศัตรู 2 วินาที' },
+};
+for (const k in BOON) Object.defineProperty(BLESS, k, { value: BOON[k] }); for (const k in LEG) Object.defineProperty(BLESS, 'L_' + k, { value: { n: 'ยืมพลังตำนาน', t: LEG[k].n, d: LEG[k].d, lg: k } });
+const boonMd = () => M && (M.k === 'tow' || M.k === 'inf' || M.k === 'rr'), bl = k => boonMd() && M.bl?.[k] || 0, rule = k => !!(M && (M.k === 'tow' || M.k === 'inf') && M.ph === 'run' && M.mods?.includes(k));
+const towUp = m => (m.k === 'tow' && m.f > 120 ? 1 + (m.f - 120) * .05 : 1) * DDF.D[m.df | 0].hp;
+/** the rules of a floor; never the pair that would lock the hero out */
+function floorRules(f, tow, boss) {
+  if (f < 2) return []; const bad = boss ? ['split', 'swarm', 'rich', 'pull', 'combo', 'link'] : [], L = shuffle(Object.keys(MODS)).filter(k => !bad.includes(k) && !(tow && ['rich', 'swarm'].includes(k)) && !(k === 'four' && P.act.filter(needsFoeId).length < 3)), n = rnd() < (tow ? (f > 60 ? .5 : f > 25 ? .25 : 0) : .25 + f * .03) ? 2 : 1, o = L.slice(0, n); if (o.includes('dry') && o.includes('vamp')) o.pop(); return o;
+}
+const needsFoeId = id => needsFoe(SKILLS[id]);
+/** one of plain numbers, one that changes the fight, one legendary power of this class (or another of the second kind) */
+function boonPick() {
+  const have = new Set(legOn(S.eq, S.cls).map(g => g.id)), lg = shuffle(legsOf(S.cls).filter(g => !have.has(g.id) && !bl('L_' + g.id) && (!g.k.length || g.k.some(k => S.sk[k] > 0))).map(g => 'L_' + g.id)), fx_ = shuffle(Object.keys(BOON).filter(k => bl(k) < 3)), num_ = shuffle(Object.keys(BLESS)), third = lg.length && M.f % 3 === 0 ? lg[0] : fx_[1] || num_[2]; return shuffle([num_[0], fx_[0] || num_[1], third]);
+}
+const RUN = {
+  /** a ghost foe that owns the bombs and stars of the rules */
+  src() { return M.gh?.lv === M.lv ? M.gh : (M.gh = Object.assign(mkMob(M.kinds?.[0] || 'slime', 0, 0, { lv: M.lv, atk: Math.sqrt(towUp(M)) }), { name: 'กฎของชั้น', team: 2 })); },
+  bomb(x, y, r, w, m, f, share) { const s = this.src(), run = M; G.tele.push({ t: 0, w, r, x, y, src: s, m, el: 'fire', fx: f, shape: 'circle' }); after(w, () => { if (M !== run || M.ph !== 'run') return; for (const q of foes(P, x, y, r)) if (!q.dead) hurt(P, q, { type: 'misc', raw: 1, f: q.mhp * share / (q.dmul || 1) * (q.boss ? .1 : 1), sure: 1, lg: 1 }); }); },
+  four() { const A = P.act.filter(needsFoeId).filter(i => !SKILLS[i].combo && !SKILLS[i].need), B = P.act.filter(i => !needsFoeId(i)); M.four = new Set([...shuffle(A).slice(0, 3), ...shuffle(B).slice(0, 1)]); for (const i of shuffle(P.act)) if (M.four.size < 4) M.four.add(i); },
+};
+{
+  const e0 = FL.enter; FL.enter = function (Z) {
+    M.four = null; M.gh = null; M.rageOn = 0; M.starT = 3; M.pullT = 6; e0.call(this, Z); const has = k => M.mods.includes(k); if (has('four')) RUN.four();
+    if (has('ward')) { const a = M.add; for (const m of foesLeft()) RUN.ward(m); M.add = (k, o) => { const m = a(k, o); RUN.ward(m); return m; }; }
+    const b = {}; if (has('glass')) { b.atkp = 50; b.matkp = 50; } if (has('vamp')) { b.steal = 4; } delBuff(P, 'md_rule'); if (Object.keys(b).length) addBuff(P, { id: 'md_rule', t: 99999, b }); if (has('glass')) for (const m of foesLeft()) { m.atk *= 1.5; if (m.matk) m.matk *= 1.5; }
+    if (M.lg?.length) refresh(); if (bl('start')) addShield(P, P.mhp * .3 * bl('start'), 60); for (let i = 0; i < bl('bones') * 2; i++) mkMinion(P, 'raisedead', 'skeleton', Math.min(10, 2 + (M.lv / 12 | 0)), P.x + rnd(-24, 24), P.y + rnd(-12, 16), 360);
+    if (M.mods.length) after(.6, () => { if (M?.ph === 'run') bigText(M.mods.map(m => MODS[m].n).join(' + '), M.mods.map(m => MODS[m].d).join(' · ')); }); if (M.k === 'tow') lfx('towerup', 0, 0, { follow: P });
+  };
+  RUN.ward = m => { m.mhp && addBuff(m, { id: 'shield', t: 999, b: { shield: 1 }, bar: Math.round(m.mhp / (m.dmul || 1) * .3) }); };
+  const k0 = FL.kill; FL.kill = function (m) {
+    k0.call(this, m); if (M.ph !== 'run') return; const run = M;
+    if (rule('boom') && !m.boss) RUN.bomb(m.x, m.y, 44, 1, 1.5, 's_lg_boom', .3);
+    if (rule('split') && !m.boss && !m.tiny) for (let i = 0; i < 2; i++) after(.4, () => { if (M !== run || M.ph !== 'run' || M.done) return; const q = M.add(m.k, { add: 1, hp: .3 * towUp(M), atk: .6, at: { x: m.x + (i ? 16 : -16), y: m.y + 4 } }); q.tiny = 1; q.xp *= .2; q.jx = (q.jx || 0) * .2; q.g = Math.round((q.g || q.lv * 3) * .2); q.name += ' (ตัวเล็ก)'; q.tgt = P; });
+    if (rule('combo')) { M.cb = G.t < (M.cbT || 0) ? Math.min(10, (M.cb || 0) + 1) : 1; M.cbT = G.t + 5; addBuff(P, { id: 'md_combo', t: 5, lv: M.cb, b: { atkp: 6 * M.cb, matkp: 6 * M.cb } }); }
+  };
+  const s0 = FL.step; FL.step = function (dt) {
+    if (M.ph === 'run' && !P.dead) {
+      if (rule('star') && (M.starT -= dt) < 0) { M.starT = M.obj === 'boss' ? 4.5 : 3; RUN.bomb(P.x + rnd(-14, 14), P.y + rnd(-8, 8), 52, 1.3, 2, 's_meteor', .25); }
+      if (rule('pull') && (M.pullT -= dt) < 0) { M.pullT = 8; sfx('s_gravpull', P.x, P.y); for (const q of foes(P, P.x, P.y, 230)) if (!q.boss) { const d = dist(q, P) || 1; if (d > 40) knock(q, (P.x - q.x) / d * Math.min(120, d - 34), (P.y - q.y) / d * Math.min(120, d - 34)); aggro(q, P, 5); } }
+      if (rule('rage') && !M.rageOn && M.T - M.t > 60) { M.rageOn = 1; bigText('ศัตรูคลั่งแล้ว', 'แรงขึ้น 50%'); for (const m of foesLeft()) { m.atk *= 1.5; if (m.matk) m.matk *= 1.5; fx('levelup', 0, 0, { follow: m }); } const a = M.add; M.add = (k, o) => { const m = a(k, o); m.atk *= 1.5; return m; }; }
+      if (bl('brink')) { const on = P.hp < P.mhp * .5, has = P.buffs.some(b => b.id === 'md_brink'); if (on && !has) addBuff(P, { id: 'md_brink', t: 9999, b: { atkp: 35 * bl('brink'), matkp: 35 * bl('brink') } }); else if (!on && has) delBuff(P, 'md_brink'); }
+    }
+    s0.call(this, dt);
+  };
+  const t0 = FL.take; FL.take = function (k) { if (M?.ph === 'pick' && M.picks.includes(k) && BLESS[k].lg) (M.lg ||= []).push(LEG[BLESS[k].lg]); t0.call(this, k); };
+  const h0 = FL.hud; FL.hud = function () { return h0.call(this) + (M.four && M.ph === 'run' ? `<div class="mm four">${[...M.four].map(i => skIc(i, 26)).join('')}</div>` : ''); };
+  const w0 = whyNot; whyNot = function (e, id, t) { return e === P && M?.four && rule('four') && !M.four.has(id) ? 'กฎของชั้นนี้ใช้ได้แค่ 4 สกิล' : w0(e, id, t); };
+  const p0 = spOf; spOf = (e, id, l) => e === P && rule('pact') ? 0 : p0(e, id, l);
+  const r0 = release; release = function (e, id, l, t, opt = {}) {
+    r0(e, id, l, t, opt); if (e !== P || opt.free || !M?.bl) return; if (rule('pact') && e.hp > e.mhp * .05) e.hp -= e.mhp * .02;
+    if (bl('echo') && needsFoeId(id) && t && t !== e && rnd() < .18 * bl('echo')) LG.again(e, id, t, .55, .4);
+  };
+  const u0 = hurt; hurt = function (src, t, o = {}) {
+    const d = u0(src, t, o); if (!(d > 0) || src !== P || !M?.bl || o.lg || o.dot || o.self || o.refl || !boonMd()) return d;
+    if (rule('link') && !t.hero) for (const q of foes(P, t.x, t.y, 95).filter(q => q !== t).slice(0, 4)) u0(P, q, { type: 'misc', raw: 1, f: d * .35, sure: 1, lg: 1 });
+    if (o.skill && bl('splitb') && rnd() < .25 * bl('splitb') && !(M.spT > G.t)) { M.spT = G.t + .25; LG.split(P, t, magicUser(P) ? 'soulstrike' : 'fingeroffensive', 2, 1.1); }
+    if (bl('chain') && rnd() < .12 * bl('chain') && !(M.chT > G.t)) { M.chT = G.t + .3; for (const q of [t, ...foes(P, t.x, t.y, 130).filter(q => q !== t).slice(0, 2)]) { lfx('lg_claw', q.x, q.y - 10); LG.hit(P, q, .9, 'wind'); } }
+    if (bl('frost') && rnd() < .08 * bl('frost') && !t.boss) addStatus(t, 'freeze', 2, P); return d;
+  };
+  const c0 = onKillSkill; onKillSkill = function (m, src) { c0(m, src); if ((src?.owner || src) !== P || !M?.bl) return; if (bl('fire')) after(.1, () => LG.burst(P, m.x, m.y, 62, 1.6 * bl('fire'), '@lg_boom', 'fire')); if (bl('cd')) for (const i in P.cds) P.cds[i] = Math.max(0, P.cds[i] - bl('cd')); };
+  const st0 = heroStats; heroStats = function (e) { const r = st0(e); if (e === P && M?.lg?.length && (M.k === 'tow' || M.k === 'inf')) e.lgs = [...new Set([...(e.lgs || []), ...M.lg])]; return r; };
+  const tr0 = towReward; towReward = function (f) { const r = tr0(f); if (f % 10 === 0) r.it.lgcore = 1 + (f >= 60); if (f % 30 === 0 && S.lv >= 20) r.gear = [mkLegend(Math.min(S.lv + 3, towLv(f)))]; return r; };
+  // ---------------- the weekly race
+  /** how high a rival got this week by now: strong ones climb further, everybody climbs through the week */
+  const wkH = (n, w) => { let h = w * 7; for (const c of n) h = (h * 31 + c.charCodeAt(0)) % 9973; return h / 9973; };
+  RUN.rival = (r, w = weekKey(), p = clamp(1 - weekLeft() / 6048e5, 0, 1)) => Math.max(1, Math.round((rivTow(r) * 1.08 + (wkH(r.n, w) - .5) * 14) * (.35 + .65 * Math.sqrt(clamp(p * 1.15 + wkH(r.n, w + 1) * .2, 0, 1)))));
+  const g0 = ranking; ranking = function (kind) { if (kind !== 'tow') return g0(kind); const m = Md(); return [{ me: 1, n: S.name, c: S.cls, g: S.g, j: S.job, lv: S.lv, v: m.tow.wf }, ...m.pvp.riv.map((r, i) => ({ ...r, i, v: RUN.rival(r) }))].sort((a, b) => b.v - a.v || (a.me ? -1 : 0)); };
+  RUN.prize = k => k === 1 ? { lgcore: 8, costicket: 3, fitticket: 3, dia: 100 } : k <= 3 ? { lgcore: 5, dia: 20 } : k <= 10 ? { lgcore: 3, costicket: 1, fitticket: 1, dia: 35 } : k <= 30 ? { lgcore: 2, dia: 20 } : { dia: 8 };
+  const m0 = modesTick; modesTick = function (first) { const t = S?.modes?.tow; if (t && t.week !== weekKey() && t.wf > 0 && S.modes.pvp?.riv) { const k = 1 + S.modes.pvp.riv.filter(r => RUN.rival(r, t.week, 1) > t.wf).length; t.pay = { k, f: t.wf }; if (!G.title) UI.toast(`จบสัปดาห์หอคอย คุณได้อันดับ ${k} เปิดหน้าหอคอยเพื่อรับรางวัล`, 'gold'); } m0(first); };
+}
+MUI.boon = function () {
+  if (M?.ph !== 'pick') return '<p>เลือกพรไปแล้ว</p>'; const kind = k => BLESS[k].lg ? ['พลังตำนาน', 'lg'] : BOON[k] ? ['เปลี่ยนวิธีสู้', 'fx'] : ['ค่าพลัง', 'nu'], own = Object.keys(M.bl);
+  return `<p class="dim">เลือก 1 จาก 3 พรอยู่จนจบรอบนี้และซ้อนกันได้ ถ้าไม่เลือกจะสุ่มให้</p><div class="mqs">${M.picks.map(k => { const [t, c] = kind(k), b = BLESS[k]; return `<button class="card mbl1 b_${c}" data-a="md:bless:${k}"><i>${t}</i><b class="gold">${b.t || b.n}</b><span>${b.d}</span>${M.bl[k] ? `<small>มีแล้ว ${M.bl[k]} ขั้น</small>` : ''}</button>`; }).join('')}</div>${own.length ? `<p class="dim">พรที่มี: ${own.map(k => (BLESS[k].t || BLESS[k].n) + (M.bl[k] > 1 ? ' x' + M.bl[k] : '')).join(', ')}</p>` : ''}<p class="dim">ผ่านชั้น ${M.f} แล้ว ชั้นถัดไป Lv.${M.k === 'tow' ? towLv(M.f + 1) : Math.max(1, S.lv - 3 + Math.round(M.f * .8))}</p>`;
+};
+MUI.tow = function (ui) {
+  const m = S.modes, t = m.tow, cp = towCheck(), from = ui.tf != null && ui.tf <= cp ? ui.tf : cp, nf = from + 1, me = ranking('tow').findIndex(r => r.me) + 1, CP = Array.from({ length: cp / 10 + 1 }, (_, i) => i * 10), it = o => Object.entries(o).map(([k, n]) => `${goodOf(k).n} x${n}`).join(' · ');
+  return `<div class="card"><h3>หอคอยไร้สิ้นสุด</h3><p>ทุกชั้นมีกฎสุ่ม ผ่านแล้วเลือกพร 1 จาก 3 บอสทุก 5 ชั้น จุดพักทุก 10 ชั้น ของในตำนานทุก 30 ชั้น เกินชั้น 120 ศัตรูแรงขึ้นเรื่อย ๆ ไม่มีชั้นสุดท้าย</p><p>สูงสุด <b class="gold">ชั้น ${t.best}</b> · สัปดาห์นี้ <b class="gold">ชั้น ${t.wf}</b>${t.wf ? ` อันดับ ${me}` : ''}</p>${DDF.pick('tow')}<p class="dim">ระดับยากขึ้นไปได้อุปกรณ์เพิ่ม 1 ชิ้นทุก 5 ชั้น สัปดาห์ละครั้งต่อชั้น</p><div class="btns twc">${CP.slice(-12).map(i => `<button class="btn${from === i ? ' blue' : ''}" data-a="md:tf:${i}">ชั้น ${i + 1}</button>`).join('')}</div><button class="btn gold" data-a="md:tow:${nf}" ${S.lv < 10 ? 'disabled' : ''}>${S.lv < 10 ? 'ต้องมี Lv.10' : `เริ่มจากชั้น ${nf} (Lv.${towLv(nf)})`}</button><small class="dim">รางวัลประจำชั้นรับได้สัปดาห์ละครั้ง รีเซ็ตใน ${Math.ceil(weekLeft() / 864e5)} วัน เริ่มจากจุดพักสูงจะข้ามรางวัลชั้นล่าง</small></div>
+${t.pay ? `<div class="card twp"><b class="gold">รางวัลสัปดาห์ที่แล้ว อันดับ ${t.pay.k} (ชั้น ${t.pay.f})</b><span>${it(RUN.prize(t.pay.k))}</span><button class="btn gold" data-a="tower:pay">รับรางวัล</button></div>` : ''}
+<h4>กฎที่อาจพบ</h4><div class="mmods">${Object.entries(MODS).filter(([k]) => !['rich', 'swarm'].includes(k)).map(([, x]) => `<div><b>${x.n}</b><small>${x.d}</small></div>`).join('')}</div><h4>บอสถัดไป</h4><div class="mtb">${[0, 1, 2, 3].map(i => { const f = Math.ceil(nf / 5) * 5 + i * 5; return `<div>${MUI.mob(towBoss(f))}<b>ชั้น ${f}</b><small>${esc(MOBS[towBoss(f)].n)}</small></div>`; }).join('')}</div>
+<h4>อันดับสัปดาห์นี้ (คู่แข่งเป็นผู้เล่น AI)</h4><p class="dim">อันดับ 1: ${it(RUN.prize(1))}<br>อันดับ 2-3: ${it(RUN.prize(2))}<br>อันดับ 4-10: ${it(RUN.prize(4))}<br>อันดับ 11-30: ${it(RUN.prize(11))}</p>${MUI.rank('tow', 'ชั้น ')}`;
+};
+ACTS.tower = a => { const t = S.modes.tow; if (a === 'pay' && t.pay) { const L = RUN.prize(t.pay.k); for (const k in L) { S.it[k] = (S.it[k] || 0) + L[k]; UI.loot(k, `${goodOf(k).n} x${L[k]}`, '#ffd860'); } delete t.pay; Snd.play('coin'); UI.dirty = 1; save(); UI.open('dungeon', true); } };
