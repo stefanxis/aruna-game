@@ -41,7 +41,7 @@ const FITB = {
   void_resort: { cls: 'void', set: 5, skin: 'resort', n: 'ชุดน้ำตกเขตร้อน', d: 'เสื้อขาวลายชบากับหมวกฟางดอกม่วงริมน้ำตก', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
   necro_resort: { cls: 'necro', set: 4, skin: 'resort', n: 'ชุดทะเลยามเย็น', d: 'ชุดชายหาดใต้ฟ้าสีส้ม พร้อมแว่นกันแดดและเคียวคู่ใจ', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
   mystic_resort: { cls: 'mystic', set: 2, skin: 'resort', n: 'ชุดชบาทะเลใต้', d: 'ลายชบาแดงกับรอยสักยันต์รับลมทะเลใต้', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
-  assassin_academy: { cls: 'assassin', set: 6, skin: 'academy', n: 'ชุดสถาบันซากุระ', d: 'เสื้อเบลเซอร์กรมท่าปักทองใต้ต้นซากุระ พร้อมดาบสั้นคู่', b: { atkp: 3, crit: 3, aspdp: 3, hpp: 2 } },
+  assassin_academy: { cls: 'assassin', set: 7, skin: 'academy', n: 'ชุดสถาบันซากุระ', d: 'เสื้อเบลเซอร์กรมท่าปักทองใต้ต้นซากุระ พร้อมดาบสั้นคู่', b: { atkp: 3, crit: 3, aspdp: 3, hpp: 2 } },
   paladin_idol: { cls: 'paladin', set: 4, skin: 'idol', n: 'ชุดไอดอลเวทีดาว', d: 'ชุดขึ้นเวทีสีน้ำเงินเงินและแดงดำ พร้อมดาบประดับอัญมณี', b: { atkp: 3, defp: 3, hpp: 3, aspdp: 2 } },
   mystic_school: { cls: 'mystic', set: 3, skin: 'school', n: 'ชุดเครื่องแบบสายลม', d: 'เครื่องแบบเสื้อขาว ชายสวมหูฟัง หญิงติดโบม่วง', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
   mage_butler: { cls: 'mage', set: 3, skin: 'butler', n: 'ชุดคฤหาสน์ราตรีม่วง', d: 'พ่อบ้านสวมแว่นและเมดติดกุหลาบม่วง พร้อมคทาอเมทิสต์', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
