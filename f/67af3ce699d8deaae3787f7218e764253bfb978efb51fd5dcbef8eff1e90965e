@@ -1,0 +1,232 @@
+// Outfits: whole clothes for one class, drawn as their own hero sheets (assets/heroes/<cls>_<m|f>-<skin>.png), and the window of both capsule machines.
+// The outfit machine: one set of one class at a time (a man's and a woman's outfit, separate prizes). Everything else in the game but weapons can come out too (FITC).
+// The 500th draw without an outfit is always an outfit; scraps of cloth buy the one you want.
+'use strict';
+/** one line per outfit. Add one: python3 -I tools/gen_hero_sheets.py --outfit <skin> <folder>, then a line here, and its cards in assets/cards and css/fitcard.css */
+const FITB = {
+  assassin_summer: { cls: 'assassin', set: 1, skin: 'summer', fs: 'summer', n: 'ชุดลั่นทมคลื่นคราม', d: 'ชุดเที่ยวทะเลสีครามประดับดอกลั่นทม พร้อมดาบคู่ใบคลื่น', b: { atkp: 3, crit: 3, hpp: 3, aspdp: 2 } },
+  mage_halloween: { cls: 'mage', set: 1, skin: 'halloween', fs: 'halloween', n: 'ชุดราตรีฟักทอง', d: 'ชุดค่ำคืนฮาโลวีนสีม่วงส้ม พร้อมคทาหัวฟักทอง', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  sword_cyber: { cls: 'sword', set: 1, skin: 'cyber', n: 'ชุดดาบไซเบอร์รัตติกาล', d: 'ชุดเกราะเมืองอนาคตสีดำม่วง พร้อมดาบคาตานะโลหะม่วง', b: { atkp: 3, defp: 3, hpp: 3, aspdp: 2 } },
+  archer_eastern: { cls: 'archer', set: 1, skin: 'eastern', n: 'ชุดบุปผาบูรพา', d: 'ชุดแดนบูรพาสีแดงทองลายดอกไม้ พร้อมคันธนูแดงประดับทอง', b: { atkp: 3, crit: 3, aspdp: 3, hpp: 2 } },
+  assassin_crimson: { cls: 'assassin', set: 2, skin: 'crimson', n: 'ชุดเงาโลหิต', d: 'ชุดเกราะรบสีดำแดงแห่งเมืองเถ้าถ่าน พร้อมดาบคู่', b: { atkp: 3, crit: 3, aspdp: 3, hpp: 2 } },
+  sword_pirate: { cls: 'sword', set: 2, skin: 'pirate', n: 'ชุดโจรสลัดนักดาบ', d: 'เสื้อคลุมนักดาบแห่งท้องทะเล ชายถือดาบสามเล่ม หญิงถือดาบเดี่ยว', b: { atkp: 3, crit: 3, hpp: 3, aspdp: 2 } },
+  archer_noir: { cls: 'archer', set: 2, skin: 'noir', n: 'ชุดมือปืนราตรี', d: 'ชุดสูทและแจ็กเก็ตหนังสีดำ พร้อมปืนพกเก็บเสียง โจมตีปกติยิงกระสุนแทนลูกธนู', b: { atkp: 3, crit: 3, aspdp: 3, hpp: 2 } },
+  mage_pirate: { cls: 'mage', set: 2, skin: 'pirate', n: 'ชุดโจรสลัดคลื่นเพลิง', d: 'ชุดฤดูร้อนกลางทะเล ชายกำหมัดไฟ หญิงถือกระบองทอง', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  assassin_bunny: { cls: 'assassin', set: 3, skin: 'bunny', n: 'ชุดกระต่ายจันทรา', d: 'ชุดงานเลี้ยงกลางคืนหูกระต่าย พร้อมดาบคู่', b: { atkp: 3, crit: 3, aspdp: 3, hpp: 2 } },
+  void_infinity: { cls: 'void', set: 1, skin: 'infinity', n: 'ชุดเนตรอนันต์', d: 'ชุดเครื่องแบบสีเข้มของผู้คุมพลังแดงและน้ำเงิน', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  necro_cosmos: { cls: 'necro', set: 1, skin: 'cosmos', n: 'ชุดเทพแห่งห้วงดารา', d: 'ผ้าคลุมขาวทองและเกราะเขาดำเรืองแสง พร้อมคทาดวงดาว', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  necro_shadow: { cls: 'necro', set: 2, skin: 'shadow', n: 'ชุดราชันเงา', d: 'ชุดนักล่าแห่งเงามืด ชายถือดาบสั้นคู่ หญิงถือไม้เบสบอลเหล็ก', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  paladin_valor: { cls: 'paladin', set: 1, skin: 'valor', n: 'ชุดอัศวินผู้กล้า', d: 'ชุดนักรบดาบยักษ์สีดำ และเกราะเงินกางเขนทอง', b: { atkp: 3, defp: 3, hpp: 3, aspdp: 2 } },
+  monk_demon: { cls: 'monk', set: 1, skin: 'demon', n: 'ชุดหมัดอสูร', d: 'ชุดนักสู้สายเลือดอสูร ผมขาวและแขนสีเลือด', b: { atkp: 3, crit: 3, hpp: 3, aspdp: 2 } },
+  monk_pirate: { cls: 'monk', set: 2, skin: 'pirate', n: 'ชุดกัปตันโจรสลัด', d: 'เสื้อแดงกับหมวกฟาง และชุดราชินีงูสีม่วง', b: { atkp: 3, crit: 3, hpp: 3, aspdp: 2 } },
+  puppet_craft: { cls: 'puppet', set: 1, skin: 'craft', n: 'ชุดช่างศาสตรา', d: 'ร่างหุ่นติดใบมีด และเครื่องแบบช่างค้อนกับตะปู', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  priest_traveler: { cls: 'priest', set: 1, skin: 'traveler', n: 'ชุดนักเดินทาง', d: 'ชุดหมอพเนจรถือดาบยาว และชุดจอมเวทขาวถือคทาทับทิม', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  sword_gothic: { cls: 'sword', set: 3, skin: 'gothic', n: 'ชุดราตรีกุหลาบดำ', d: 'เสื้อโค้ตดำและชุดกุหลาบแดงแห่งปราสาทราตรี พร้อมดาบยาว', b: { atkp: 3, crit: 3, hpp: 3, aspdp: 2 } },
+  sword_corsair: { cls: 'sword', set: 4, skin: 'corsair', n: 'ชุดกัปตันทะเลแดง', d: 'เสื้อโค้ตกัปตันอินธนูทองและหมวกหัวกะโหลก พร้อมดาบโค้ง', b: { atkp: 3, crit: 3, hpp: 3, aspdp: 2 } },
+  paladin_desert: { cls: 'paladin', set: 2, skin: 'desert', n: 'ชุดอัศวินทะเลทราย', d: 'ผ้าคลุมกันทรายและเครื่องประดับทอง พร้อมดาบโค้งใหญ่', b: { atkp: 3, defp: 3, hpp: 3, aspdp: 2 } },
+  paladin_mafia: { cls: 'paladin', set: 3, skin: 'mafia', n: 'ชุดเจ้าพ่อราตรี', d: 'สูทดำผ้าคลุมแดง และชุดราตรีขนเฟอร์ พร้อมดาบซ่อนในไม้เท้า', b: { atkp: 3, defp: 3, hpp: 3, aspdp: 2 } },
+  archer_beach: { cls: 'archer', set: 3, skin: 'beach', n: 'ชุดหาดฤดูร้อน', d: 'ชุดเที่ยวทะเลสีฟ้าและชมพูลายดอกไม้ พร้อมคันธนูเข้าชุด', b: { atkp: 3, crit: 3, aspdp: 3, hpp: 2 } },
+  priest_siam: { cls: 'priest', set: 2, skin: 'siam', n: 'ชุดไทยวิจิตร', d: 'ชุดไทยผ้าไหม ชายเล่นซอ หญิงถือร่มลายทอง', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  puppet_orient: { cls: 'puppet', set: 2, skin: 'orient', n: 'ชุดพัดแดงบูรพา', d: 'ชุดบูรพาสีแดงดำปักทอง พร้อมพัดลายดอกไม้', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  puppet_phantom: { cls: 'puppet', set: 3, skin: 'phantom', n: 'ชุดนักมายากลราตรี', d: 'หมวกทรงสูงและเสื้อหางยาวสีม่วง พร้อมไม้เท้าอัญมณี', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  void_hacker: { cls: 'void', set: 2, skin: 'hacker', n: 'ชุดแฮกเกอร์นีออน', d: 'เสื้อฮู้ดดำม่วงแห่งเมืองนีออน พร้อมหูฟังเรืองแสง', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  assassin_kitsune: { cls: 'assassin', set: 4, skin: 'kitsune', n: 'ชุดจิ้งจอกซากุระ', d: 'ชุดจิ้งจอกขาวแห่งศาลเจ้าซากุระ พร้อมดาบคู่ใบแดง', b: { atkp: 3, crit: 3, aspdp: 3, hpp: 2 } },
+  assassin_ocean: { cls: 'assassin', set: 5, skin: 'ocean', n: 'ชุดนครใต้สมุทร', d: 'ชุดราชวงศ์ใต้ทะเลประดับมุกและปะการังทอง พร้อมดาบคู่ใบคลื่น', b: { atkp: 3, crit: 3, aspdp: 3, hpp: 2 } },
+  necro_eclipse: { cls: 'necro', set: 3, skin: 'eclipse', n: 'ชุดจันทรคราส', d: 'ชุดม่วงดำปักทองแห่งสวนราตรี พร้อมเคียวอัญมณี', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  mystic_lion: { cls: 'mystic', set: 1, skin: 'lion', n: 'ชุดราชสีห์ทอง', d: 'ผ้าคลุมแดงตราราชสีห์และมงกุฎใบไม้ทองแห่งราชวัง', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  priest_soccer: { cls: 'priest', set: 3, skin: 'soccer', n: 'ชุดดาวยิงเบอร์สิบ', d: 'ชุดนักบอลเบอร์ 10 โจมตีด้วยลูกฟุตบอล', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  void_blossom: { cls: 'void', set: 3, skin: 'blossom', n: 'ชุดบุปผาราตรี', d: 'ชายคลุมม่วงซากุระ หญิงมงกุฎทองกับกุหลาบน้ำเงินใต้แสงจันทร์', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  monk_lily: { cls: 'monk', set: 3, skin: 'lily', n: 'ชุดลิลลี่ขาว', d: 'ชุดขาวเขียวประดับดอกลิลลี่และใบไม้ทองจากสวนลอยฟ้า', b: { atkp: 3, crit: 3, hpp: 3, aspdp: 2 } },
+  void_wisteria: { cls: 'void', set: 4, skin: 'wisteria', n: 'ชุดวิสทีเรียราตรี', d: 'ชุดม่วงดำปักทองใต้พวงวิสทีเรียและพระจันทร์เต็มดวง', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  void_resort: { cls: 'void', set: 5, skin: 'resort', n: 'ชุดน้ำตกเขตร้อน', d: 'เสื้อขาวลายชบากับหมวกฟางดอกม่วงริมน้ำตก', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  necro_resort: { cls: 'necro', set: 4, skin: 'resort', n: 'ชุดทะเลยามเย็น', d: 'ชุดชายหาดใต้ฟ้าสีส้ม พร้อมแว่นกันแดดและเคียวคู่ใจ', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  mystic_resort: { cls: 'mystic', set: 2, skin: 'resort', n: 'ชุดชบาทะเลใต้', d: 'ลายชบาแดงกับรอยสักยันต์รับลมทะเลใต้', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  assassin_academy: { cls: 'assassin', set: 6, skin: 'academy', n: 'ชุดสถาบันซากุระ', d: 'เสื้อเบลเซอร์กรมท่าปักทองใต้ต้นซากุระ พร้อมดาบสั้นคู่', b: { atkp: 3, crit: 3, aspdp: 3, hpp: 2 } },
+  paladin_idol: { cls: 'paladin', set: 4, skin: 'idol', n: 'ชุดไอดอลเวทีดาว', d: 'ชุดขึ้นเวทีสีน้ำเงินเงินและแดงดำ พร้อมดาบประดับอัญมณี', b: { atkp: 3, defp: 3, hpp: 3, aspdp: 2 } },
+  mystic_school: { cls: 'mystic', set: 3, skin: 'school', n: 'ชุดเครื่องแบบสายลม', d: 'เครื่องแบบเสื้อขาว ชายสวมหูฟัง หญิงติดโบม่วง', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  mage_butler: { cls: 'mage', set: 3, skin: 'butler', n: 'ชุดคฤหาสน์ราตรีม่วง', d: 'พ่อบ้านสวมแว่นและเมดติดกุหลาบม่วง พร้อมคทาอเมทิสต์', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  mage_summer: { cls: 'mage', set: 4, skin: 'summer', n: 'ชุดหาดชบาสีชมพู', d: 'ชุดเที่ยวทะเลลายดอกชบากับแว่นกันแดด พร้อมคทาอัญมณี', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  assassin_emerald: { cls: 'assassin', set: 6, skin: 'emerald', n: 'ชุดเงามรกต', d: 'ผ้าคลุมมรกตขนเฟอร์ หญิงมีเขาทอง พร้อมดาบโค้งคู่', b: { atkp: 3, crit: 3, aspdp: 3, hpp: 2 } },
+};
+/** what can be owned and worn: each line above as a man's and a woman's outfit */
+const FITS = {}; for (const k in FITB) for (const g of ['m', 'f']) FITS[`${k}_${g}`] = { ...FITB[k], g, n: `${FITB[k].n} ${g === 'm' ? 'ชาย' : 'หญิง'}` };
+/** chance of an outfit at all; each of the two has half of it. A set without a line above shows as coming soon */
+const FITP = .008, FITPITY = 500, FITSETS = c => Math.max(2, ...Object.values(FITB).map(f => f.cls === c ? f.set : 0)), FITCLOTH = 500, FITDUP = 100;
+GOODS.clothbit = { n: 'เศษผ้า', d: `ได้จากตู้ชุดทุกครั้งที่สุ่ม ครบ ${FITCLOTH} ชิ้นแลกชุดที่อยากได้ในตู้ชุด`, p: 0 }; GVAL.clothbit = 200;
+/** the other prizes by kind: name, chance in percent, SR or not. With the outfits they add up to 100 */
+const FITC = { cloth: ['เศษผ้า', 14], mats: ['วัตถุดิบ', 24], use: ['ยา ของใช้ และเหรียญ', 28, 0, 'ของใช้'], stone: ['ศิลารูนสลัก I-III', 7, 0, 'ศิลารูน'], rune: ['รูน', 6], gear: ['เกราะและเครื่องประดับ', 12.2, 0, 'อุปกรณ์'], rare: ['ของหายาก', 2.5, 1], card: ['การ์ดมอนสเตอร์', 2.5, 1, 'การ์ด'], cos: ['ของตกแต่ง', 1.5, 1], gear2: ['เกราะระดับสูง', .65, 1], stone2: ['ศิลารูนสลัก IV-V', .4, 1, 'ศิลารูน'], pet: ['สัตว์เลี้ยง', .4, 1], leg: ['ของในตำนาน', .05, 1] };
+/** goods that are always an SR prize, with the number handed out */
+const FITR = { lgcore: 1, petegg: 1, costicket: 1, fitticket: 1, classscroll: 1, bagscroll: 1, chest3: 1, dia: 20, awaken: 10, crystal: 20, optstone: 20, fluxstone: 3, elixir: 15, ticket: 3 }, FITNOT = ['clothbit', 'lgcore', 'petegg', 'costicket', 'fitticket', 'classscroll', 'bagscroll', 'chest3'];
+/** what can come out of one kind: [listing as the market knows it, weight]. Cheap things come in handfuls, dear ones seldom */
+function fitPool(c) {
+  const by = (k, n) => [{ k: kOf(k), g: k, n }, (gVal(k) * n) ** -.5], tier = '1 .42 .16 .05'.split(' ');
+  if (c === 'cloth') return [[3, 60], [5, 30], [15, 10]].map(([n, w]) => [{ k: 'misc', g: 'clothbit', n }, w]);
+  if (c === 'mats') return Object.keys(MATS).filter(k => !GOODS[k] && !/^fs_/.test(k)).map(k => by(k, clamp(Math.round(500 / gVal(k)), 2, 20)));
+  if (c === 'use') return [[{ gold: 1, n: 1000 + S.lv * 60 }, .06], ...Object.keys(GOODS).filter(k => !/^rs_/.test(k) && !FITNOT.includes(k)).map(k => by(k, GOODS[k].arw ? 100 : clamp(Math.round(900 / gVal(k)), 1, 20)))];
+  if (c === 'stone' || c === 'stone2') return IRKK.flatMap(k => (c === 'stone' ? [1, 2, 3] : [4, 5]).map(l => [{ k: 'stone', g: stoneK(k, l), n: 1 }, 3 ** -l]));
+  if (c === 'rare') return Object.entries(FITR).map(([k, n]) => by(k, n));
+  if (c === 'card') return Object.keys(CARDS).map(k => [{ k: 'card', c: k, n: 1 }, +tier[CARDS[k].rar]]);
+  if (c === 'cos') return COSL.filter(cosOpen).map(x => [{ k: 'cos', co: x.id, n: 1 }, CRAR[x.r].p / COSL.filter(y => y.r === x.r).length]);
+  if (c === 'pet') return PIDS.filter(k => !PTS().own[k]).map(k => [{ k: 'pet', pe: k, n: 1 }, PRAR[PETS[k].r].p / PIDS.filter(q => PETS[q].r === PETS[k].r).length]);
+  if (c === 'leg') return S.lv < 20 ? [] : Object.keys(LEG).filter(k => LEG[k].s !== 'weapon' && legFit(LEG[k], S.cls)).map(k => [{ lg: k }, 1]);
+  if (c === 'rune') return RELK.flatMap(x => RTRK.flatMap(k => [0, 1, 2, 3].map(l => [{ k: 'rune', ru: { e: x, k, l, p: 0 }, n: 1 }, 3 ** -l])));
+  return Object.keys(SLOTS).filter(k => k !== 'weapon').map(k => [{ gear: k, r: c === 'gear2' ? 3 : 0 }, 1]);
+}
+const fitC = k => CLASSES[k].n.replace('ฝึกหัด', '');
+const fitPc = v => (v * 100).toFixed(v < .001 ? 3 : v < .1 ? 2 : 1).replace(/\.?0+$/, '') + '%';
+
+/** outfit somebody wears, or null. Bots of a class with outfits wear one now and then */
+function fitOf(e) {
+  if (!e) return null; if (e.kind === 'view') return e.fit || null; const c = e === P ? S?.costume : e.costume;
+  if (c) { const f = FITS[c.fit?.on]; return f && (c.fshow ?? c.show) !== false && f.cls === e.cls && f.g === (e.g || 'm') ? c.fit.on : null; }
+  if (e.kind !== 'bot' || (S?.costume?.fothers ?? S?.costume?.others) === false) return null;
+  if (e.fit === undefined || e._fc !== e.cls + e.g) { e._fc = e.cls + e.g; const L = Object.keys(FITS).filter(k => FITS[k].cls === e.cls && FITS[k].g === (e.g || 'm')), h = L.length ? cosHash('fit' + (e.sid ?? e.name ?? e.id)) : 0; e.fit = L.length && (e.lv || 1) >= 30 && h % 100 < 8 ? L[(h >>> 8) % L.length] : null; } return e.fit;
+}
+/** an outfit with a pistol: the plain arrow is drawn as a bullet with a short bright trail */
+const gunOf = e => { const f = e && FITS[fitOf(e)]; return !!f && f.skin === 'noir'; };
+function gunShot(g, s) {
+  const x = Math.round(sx(s.x)), y = Math.round(sy(s.y) + (s.py ?? -18) - 7), c = Math.cos(s.a), q = Math.sin(s.a);
+  for (const [d, w, k] of [[16, 1, '#a8623a'], [11, 2, '#e8a03c'], [6, 2, '#ffd86a'], [0, 3, '#fff6cc']]) { g.fillStyle = k; for (let i = 0; i < 5; i++) g.fillRect(Math.round(x - c * (d + i) - w / 2), Math.round(y - q * (d + i) - w / 2), w, w); }
+}
+(window.XBS ||= []).push(s => { const f = FITS[s.costume?.fit?.on]; return f && f.cls === s.cls && f.g === (s.g || 'm') ? f.b : {}; });
+
+const FIT = {
+  cls: null, set: 1, ask: null, tab: 'cos', pop: '', g: null, W: null,
+  /** outfits belong to the account: every character of it has them. Each save keeps a copy, so nothing is lost when characters move to a new account */
+  key: () => ACC.k('aruna_fits'),
+  /** each machine takes its own ticket */
+  tk: () => FIT.tab === 'fit' ? 'fitticket' : 'costicket',
+  s() {
+    const c = COSS().fit; if (this._s === S && this._a === ACC.cur) return c; this._s = S; this._a = ACC.cur; const old = k => !FITS[k], gone = (lsGet(this.key()) || []).filter(old); if (gone.length && !G.trial) { lsSet(this.key(), lsGet(this.key()).filter(k => FITS[k])); S.it.clothbit = (S.it.clothbit || 0) + gone.length * FITCLOTH; UI.toast(`ชุดที่ถูกนำออก ${gone.length} ชุด คืนเป็นเศษผ้า ${gone.length * FITCLOTH} ชิ้น`, 'gold'); } Object.keys(c.own).filter(old).forEach(k => delete c.own[k]); if (c.on && old(c.on)) c.on = null; const had = lsGet(this.key()) || [], L = new Set([...had, ...Object.keys(c.own), ...ACC.chars().flatMap(o => Object.keys(o.costume?.fit?.own || {}))].filter(k => FITS[k]));
+    for (const k of L) c.own[k] = 1; if (L.size > had.length && !G.trial) lsSet(this.key(), [...L]); return c;
+  },
+  /** a new outfit for the whole account; false = it was there already */
+  add(id) { const o = this.s().own; if (o[id]) return false; o[id] = 1; if (!G.trial) lsSet(this.key(), [...new Set([...(lsGet(this.key()) || []), id])]); return true; },
+  /** outfit of a class for one sex; the newest line wins */
+  of: (c, g = 'm', set) => Object.keys(FITS).filter(k => FITS[k].cls === c && FITS[k].g === g && (!set || FITS[k].set === set)).pop() || null,
+  /** the outfit in the machine as it stands: chosen class and set */
+  cur(g = 'm') { return this.of(this.at(), g, this.set); },
+  at() { return this.cls ||= this.of(S.cls) ? S.cls : Object.values(FITS)[0].cls; },
+  fits: f => f.cls === S.cls && f.g === (S.g || 'm'), only: f => `ใส่ได้เฉพาะ${fitC(f.cls)}${f.g === 'm' ? 'ชาย' : 'หญิง'}`,
+  wear(id) { const f = FITS[id], c = this.s(); if (!f || !c.own[id]) return; if (!this.fits(f)) return UI.toast(this.only(f), '#ff9aa8'); c.on = c.on === id ? null : id; Snd.play('equip'); refresh(); save(); UI.dirty = 1; UI.toast(c.on ? `สวมใส่ ${f.n}` : `ถอด ${f.n}`, 'gold'); if (UI.win === 'costume') UI.open('costume', true); },
+  // ---------------- drawing
+  one(g, cls, q, x, y, t, anim = 'idle', dir = 0, id = this.of(cls, q)) { drawHeroPreview(g, { cls, g: q, job: 0, name: '', lv: 1 }, t * (anim === 'idle' ? 5 : 9), dir, 1, { cos: null, fit: id, anim, x, y, ent: (this.ent ||= {})[id || cls + q] ||= {} }); },
+  preview(g, t) { const f = FITS[this.wc()]; g.clearRect(0, 0, 128, 112); this.one(g, f.cls, f.g, 64, 90, t, COV.anim, COV.dir, this.wc()); },
+  /** small picture for lists */
+  mini(id, s) { return `<canvas class="fmi" data-fit="${id}" width="64" height="60" style="width:${s}px;height:${Math.round(s * 60 / 64)}px"></canvas>`; },
+  /** portrait card: s = small copy for lists, b = large */
+  pic: (id, z = 's') => `<i class="fcd fc${z} ${id}"></i>`,
+  /** a card large over everything, a tap or a key closes it */
+  view(id) {
+    const f = FITS[id]; if (!f || document.getElementById('fcv')) return; const e = document.createElement('button'), off = () => { e.remove(); removeEventListener('keydown', key, true); }, key = v => { v.preventDefault(); v.stopPropagation(); off(); };
+    e.id = 'fcv'; e.type = 'button'; e.innerHTML = `${this.pic(id, 'b')}<span><b>${f.n}</b><small>${this.only(f)}</small></span>`; e.onclick = v => { v.stopPropagation(); off(); }; addEventListener('keydown', key, true); document.body.append(e); Snd.play('click');
+  },
+  paint() { document.querySelectorAll('canvas.fmi').forEach(c => { if (c._d) return; const f = FITS[c.dataset.fit], m = IMG[`h_${f.cls}_${f.g}-${f.skin}`], d = () => { if (!c.isConnected || c._d) return; c._d = 1; fineCv(c, 3); this.one(c.getContext('2d'), f.cls, f.g, 32, 54, 0, 'idle', 0, c.dataset.fit); }; m.ok ? d() : m.ready.then(d); }); },
+  // ---------------- wardrobe page
+  /** the outfit looked at: the one worn, else the one this character could wear */
+  wc() { return FITS[this.w] ? this.w : this.w = (FITS[COSS().fit.on] && COSS().fit.on) || this.of(S.cls, S.g || 'm') || Object.keys(FITS)[0]; },
+  TH: { 'โจรสลัด': 'sword_pirate mage_pirate monk_pirate sword_corsair', 'ทะเลและฤดูร้อน': 'assassin_summer archer_beach assassin_ocean void_resort necro_resort mystic_resort mage_summer', 'ตะวันออก': 'archer_eastern puppet_orient priest_siam assassin_kitsune mystic_lion', 'รัตติกาล': 'mage_halloween assassin_crimson sword_gothic archer_noir necro_shadow necro_eclipse paladin_mafia puppet_phantom assassin_emerald void_blossom void_wisteria mage_butler', 'ไซเบอร์และดวงดาว': 'sword_cyber void_hacker void_infinity necro_cosmos', 'ผจญภัยแฟนตาซี': 'paladin_valor paladin_desert monk_demon puppet_craft priest_traveler monk_lily', 'กีฬาและงานรื่นเริง': 'priest_soccer assassin_bunny paladin_idol', 'โรงเรียน': 'assassin_academy mystic_school' },
+  theme(k) { const b = k.slice(0, -2); return Object.keys(this.TH).find(t => this.TH[t].split(' ').includes(b)) || 'อื่น ๆ'; },
+  /** the outfits in groups: by class with mine first, or by theme */
+  groups() {
+    const v = COF.fit, c = COSS(), K = Object.keys(FITS), byT = v.grp === 't' || v.grp.startsWith('t:'), of = k => byT ? this.theme(k) : FITS[k].cls, cl = [...new Set([S.cls, ...Object.keys(CLASSES)])].filter(x => K.some(k => FITS[k].cls === x)), th = [...Object.keys(this.TH), 'อื่น ๆ'].filter(t => K.some(k => this.theme(k) === t)), one = v.grp.startsWith('t:') ? v.grp.slice(2) : byT ? '' : v.grp;
+    const h = (byT ? th : cl).filter(g => !one || g === one).map(g => { const A = K.filter(k => of(k) === g), V = A.filter(k => v.own === 'all' || (v.own === 'got' ? c.fit.own[k] : this.fits(FITS[k]))); return V.length ? `<h4 class="cgh">${byT ? 'ธีม' + g : fitC(g)}<small>มี ${A.filter(k => c.fit.own[k]).length}/${A.length}</small></h4>` + V.map(k => this.cell(k, byT)).join('') : ''; }).join('') || '<p class="cgn">ไม่มีชุดในหมวดนี้</p>';
+    return cosBar(v, [['all', 'ทั้งหมด'], ['me', 'ใส่ได้'], ['got', 'มีแล้ว']], cosOpt(v, '', 'แยกตามอาชีพ') + cosOpt(v, 't', 'แยกตามธีม') + `<optgroup label="อาชีพ">${cl.map(x => cosOpt(v, x, fitC(x))).join('')}</optgroup><optgroup label="ธีม">${th.map(t => cosOpt(v, 't:' + t, t)).join('')}</optgroup>`) + `<div class="cls5 fcl">${h}</div>`;
+  },
+  cell(k, byT) { const x = FITS[k], c = COSS().fit, sx = x.g === 'm' ? 'ชาย' : 'หญิง'; return `<button class="cit ssr${k === this.wc() ? ' sel' : ''}${c.own[k] ? '' : ' lk'}" data-a="fit:w:${k}" aria-label="${x.n}"><b${byT ? '' : ' class="w2"'}>${byT ? fitC(x.cls) + sx : x.n.replace(/^ชุด/, '')}</b>${this.mini(k, 64)}${c.on === k ? '<em>ใส่อยู่</em>' : ''}</button>`; },
+  wardrobe() {
+    const o_ = document.querySelector('.cls5'), y_ = o_ && COV.at === 'fit' ? o_.scrollTop : 0; COV.at = 'fit'; queueMicrotask(() => { const q = document.querySelector('.cls5'); if (q && y_) q.scrollTop = y_; });
+    this.s(); const c = COSS(), id = this.wc(), f = FITS[id], have = c.fit.own[id], on = c.fit.on === id; setTimeout(() => { cosLoop(); this.paint(); });
+    return `<div class="cosw"><section class="cpv"><canvas id="cosv" width="128" height="112"></canvas><div class="crot"><button class="btn sq" data-a="cos:rot:-1" aria-label="หมุนซ้าย">◀</button><button class="btn" data-a="cos:anim">${{ idle: 'ยืน', walk: 'เดิน', attack: 'โจมตี', cast: 'ร่าย' }[COV.anim]}</button><button class="btn sq" data-a="cos:rot:1" aria-label="หมุนขวา">▶</button></div>
+${cosCks()}</section>
+<section class="csd"><div class="cinf"><h3 class="gold">${f.n}</h3><p>${f.d}</p><p class="cb">${cbT(f.b)}</p><p class="dim">${this.only(f)} ใช้ร่วมกันได้ทั้งไอดี</p></div>
+<div class="cbt"><button class="btn${have && !on ? ' gold' : ''}" data-a="fit:wear:${id}" ${have && this.fits(f) ? '' : 'disabled'}>${on ? 'ถอดชุด' : have ? 'ใส่ชุดนี้' : 'ยังไม่มีชุดนี้'}</button><button class="btn blue" data-a="fit:go:${f.cls}">ไปที่ตู้ชุด</button></div></section>
+<section class="cgr">${this.groups()}</section></div>`;
+  },
+  // ---------------- the draw
+  /** one prize: {fit}, or {c: kind, L: listing}. floor = the tenth of ten without anything better. rng is given by the tests */
+  roll(floor, rng = Math.random) {
+    const f = this.s(); f.pity = (f.pity || 0) + 1; const sure = f.pity >= FITPITY, q = rng();
+    if (sure || q < FITP) { f.pity = 0; const L = ['m', 'f'].map(g => this.cur(g)).filter(Boolean), nw = L.filter(k => !f.own[k]), me = L.find(k => this.fits(FITS[k])); return { fit: sure && nw.length ? nw.includes(me) ? me : nw[0] : L[Math.floor(rng() * L.length)] }; }
+    const K = Object.entries(FITC).filter(([, x]) => !floor || x[2]); let w = rng() * K.reduce((a, [, x]) => a + x[1], 0), c = (K.find(([, x]) => (w -= x[1]) < 0) || K[0])[0], L = fitPool(c); if (!L.length) L = fitPool(c = 'rare');
+    w = rng() * L.reduce((a, x) => a + x[1], 0); return { c, L: this.make((L.find(x => (w -= x[1]) < 0) || L[0])[0]) };
+  },
+  /** armour is made when it is drawn, at the level of the hero */
+  make(L) { if (L.lg) return { k: LEG[L.lg].s, it: mkLegend(S.lv, L.lg), n: 1 }; if (!L.gear) return L; let it; do it = mkItem(S.lv, L.r, L.gear); while (!L.r && it.r > 2); return { k: L.gear, it, n: 1 }; },
+  /** into the hero's hands; returns a word when it had to become something else */
+  give(L) {
+    if (L.gold) { S.gold += L.n; return ''; } if (L.pe) { if (PTS().own[L.pe]) { S.it.petfood = (S.it.petfood || 0) + 20; return 'มีอยู่แล้ว ได้ขนมสัตว์เลี้ยง 20'; } petGet(L.pe); return ''; }
+    if (L.it && S.bag.length >= bagCap()) { if (L.it.lg) { S.bag.push(L.it); legGot(L.it); return ''; } const p = sellPrice(L.it); S.gold += p; return `กระเป๋าเต็ม ขายได้ ${fmt(p)} ทอง`; }
+    if (!MK.hand(L)) { S.it.runedust = (S.it.runedust || 0) + 10; return 'รูนเต็ม ได้ละอองรูน 10'; } if (L.it?.lg) legGot(L.it); return '';
+  },
+  nameOf: L => L.gold ? `${fmt(L.n)} ทอง` : L.pe ? `${PETS[L.pe].n} (${PETS[L.pe].t})` : MK.lname(L) + (L.n > 1 ? ` x${fmt(L.n)}` : ''),
+  iconOf: L => L.gold ? 'gold' : L.it ? itemIcon(L.it) : L.c ? 'card' : L.ru ? 'mn_rune' : L.co ? 'mn_costume' : L.pe ? 'mn_pet' : goodOf(L.g).ic || L.g,
+  /** a prize as a card of the opening show */
+  card(r) {
+    if (r.fit) { const nw = this.add(r.fit), f = FITS[r.fit]; if (!nw) S.it.clothbit = (S.it.clothbit || 0) + FITDUP; return { id: r.fit, r: 'ssr', nw, x: { n: f.n, tag: 'ชุด', d: nw ? `${this.only(f)} ทุกตัวในไอดีใช้ได้ · ${cbT(f.b)}` : `มีชุดนี้แล้ว ได้เศษผ้า ${FITDUP}`, wear: nw && this.fits(f), ic: () => this.pic(r.fit) } }; }
+    const L = r.L, note = this.give(L), i = this.iconOf(L), z = s => Math.round(s * .66), d = L.it ? `${RAR[L.it.r].n} · Lv.${TIER_LV[L.it.t]}` : L.c ? CARDS[L.c].d : L.co ? cbT(COS[L.co].b) : L.pe ? PETS[L.pe].d : L.g ? goodOf(L.g).d || '' : '';
+    return { id: i, r: FITC[r.c][2] ? 'sr' : 'n', x: { n: this.nameOf(L), tag: L.gold ? 'ทอง' : L.co ? `ของตกแต่ง ${CRAR[COS[L.co].r].n}` : L.pe ? `สัตว์เลี้ยง ${PRAR[PETS[L.pe].r].n}`  : FITC[r.c][3] || FITC[r.c][0], d: note || d, icon: i, co: L.co, ic: s => L.co ? cosIcon(L.co, z(s)) : L.ru ? rIc(L.ru, z(s)) : ic(i, z(s)) } };
+  },
+  pull(n) {
+    if (CardShow.el) return; if (!this.cur()) return UI.toast('ชุดนี้ยังไม่เปิด', '#ff9aa8'); if ((S.it.fitticket || 0) < n) return UI.toast('ตั๋วชุดไม่พอ', '#ff9aa8'); S.it.fitticket -= n; this.s().n += n; this.ask = null; S.it.clothbit = (S.it.clothbit || 0) + n;
+    const L = []; for (let i = 0; i < n; i++) L.push(this.card(this.roll(n === 10 && i === 9 && !L.some(q => q.r !== 'n')))); save(); refresh(); const k = r => L.filter(q => q.r === r).length; CardShow.start(L, `ชุด ${k('ssr')} · SR ${k('sr')} · R ${k('n')} · เศษผ้า +${n}`, () => this.pull(n));
+  },
+  /** cloth for the outfit you want; the first tap asks */
+  swap(id) {
+    const f = FITS[id], o = this.s().own; if (!f || o[id]) return; if ((S.it.clothbit || 0) < FITCLOTH) return UI.toast(`ต้องมีเศษผ้า ${FITCLOTH} ชิ้น`, '#ff9aa8'); if (this.ask !== id) { this.ask = id; return UI.open('gacha', true); }
+    this.ask = null; S.it.clothbit -= FITCLOTH; this.add(id); save(); refresh(); Snd.play('level'); UI.open('gacha', true); UI.toast(`แลก ${f.n} สำเร็จ`, 'gold'); this.view(id);
+  },
+  // ---------------- the window of both machines, one page without scrolling
+  html() {
+    const fit = this.tab === 'fit', c = COSS(), tk = this.tk(), t = S.it[tk] || 0, d = S.it.dia || 0, cl = this.at(), id = this.cur(), can = !fit || id, B = (a, l, on = 1, k = '') => `<button class="btn ${k}" data-a="${a}" ${on ? '' : 'disabled'}>${l}</button>`, [pn, pm] = fit ? [this.s().pity || 0, FITPITY] : [c.pity, PITY];
+    return `<div class="gp ${fit ? 'k-fit' : 'k-cos'}"><div class="gph"><div class="gcur"><span>${ic(tk, 28)}<b>${fmt(t)}</b></span><span>${ic('dia', 28)}<b>${fmt(d)}</b>${exgBtn()}</span></div></div>
+${fit ? `<div class="gm2"><button class="gmn" data-a="fit:pop:cls"><i></i><span>ตู้${fitC(cl)}</span><small>เปลี่ยนคลาส</small></button><button class="gmn" data-a="fit:pop:set"><i></i><span>เซ็ต ${this.set}</span><small>เปลี่ยนเซ็ต</small></button></div>` : ''}
+<div class="gmc"><canvas id="gmcv" width="${fit ? 256 : 176}" height="${fit ? this.fh() : 196}"></canvas>${fit ? `<p><b>${id ? FITB[id.slice(0, -2)].n : 'เร็วๆ นี้'}</b></p>` : ''}</div>
+<div class="gct">${B(fit ? 'fit:pull:1' : 'gac:pull:1', `${fit ? 'สุ่ม' : 'หมุน'} 1 ครั้ง<small>ใช้${GOODS[tk].n} 1 ใบ</small>`, can && t, 'blue')}${B(fit ? 'fit:pull:10' : 'gac:pull:10', `${fit ? 'สุ่ม' : 'หมุน'} 10 ครั้ง<small>ได้ SR ขึ้นไป 1 ชิ้น</small>`, can && t >= 10, 'gold')}${B('gac:ex:1', `แลก 1 ใบ<small>${fmt(DIA_T)} เพชร</small>`, d >= DIA_T)}${B('gac:ex:10', `แลก 10 ใบ<small>${fmt(DIA_T * 10)} เพชร</small>`, d >= DIA_T * 10)}</div>
+${fit ? `<div class="gfs">${['m', 'f'].map(g => this.side(g)).join('')}</div>` : '<div class="ggr"></div>'}
+<div class="gft"><div class="gpt"><span>การันตี${fit ? 'ชุด' : ' SSR '}ในอีก <b class="gold">${pm - pn}</b> ครั้ง</span><u><i style="width:${pn / pm * 100}%"></i></u></div><div class="gln"><button data-a="fit:pop:rate">อัตรา</button><button data-a="fit:pop:src">แหล่งหาตั๋ว</button><button data-a="fit:ward">${fit ? 'ชุดของฉัน' : 'ของตกแต่งของฉัน'}</button></div></div>
+${this.pop ? `<div class="gpo"><button class="btn sq" data-a="fit:pop:" aria-label="ปิด">✕</button><div>${this.pop === 'src' ? DLY.where(tk) : this.pop === 'cls' ? this.menu() : this.pop === 'set' ? this.sets() : this.rates(fit)}</div></div>` : ''}</div>`;
+  },
+  /** one of the two outfits of the set: its card, and cloth for it */
+  side(g) {
+    const id = this.cur(g), sex = g === 'm' ? 'ชาย' : 'หญิง', n = S.it.clothbit || 0; if (!id) return `<section class="no"><div><b>?</b></div><span>${sex}<small>เร็วๆ นี้</small></span></section>`; const have = this.s().own[id];
+    return `<section class="${have ? 'ow' : ''}"><button data-a="fit:view:${id}" aria-label="ดูการ์ด ${FITS[id].n}">${this.pic(id, 'b')}</button><span>${sex}<small>${have ? 'มีแล้ว' : 'โอกาส ' + fitPc(FITP / 2)}</small></span><button class="btn${n >= FITCLOTH && !have ? ' gold' : ''}" data-a="fit:swap:${id}" ${have || n < FITCLOTH ? 'disabled' : ''}>${have ? 'มีชุดนี้แล้ว' : this.ask === id ? 'แตะอีกครั้งเพื่อแลก' : `แลก ${ic('clothbit', 24)}${fmt(n)}/${FITCLOTH}`}</button></section>`;
+  },
+  /** two menus: the class of the machine, and the set of that class */
+  menu() { setTimeout(() => this.paint()); const c = this.at(); return `<h4>เลือกคลาส</h4><div class="gmu">${Object.keys(CLASSES).map(k => { const n = new Set(Object.values(FITS).filter(f => f.cls === k).map(f => f.set)).size, id = this.of(k, k === S.cls ? S.g || 'm' : 'f'); return `<button class="${k === c ? 'on' : ''}${n ? '' : ' no'}" data-a="fit:cls:${k}">${id ? this.mini(id, 56) : '<i>?</i>'}<b>${fitC(k)}</b><small>${n ? `เปิดแล้ว ${n} เซ็ต` : 'เร็วๆ นี้'}</small></button>`; }).join('')}</div>`; },
+  sets() { const c = this.at(); return `<h4>เลือกเซ็ตของ${fitC(c)}</h4><div class="gst">${Array.from({ length: FITSETS(c) }, (_, i) => { const L = ['m', 'f'].map(g => this.of(c, g, i + 1)).filter(Boolean); return `<button class="${this.set === i + 1 ? 'on' : ''}${L.length ? '' : ' no'}" data-a="fit:set:${i + 1}"><span>${L.length ? L.map(k => this.pic(k)).join('') : '<i>?</i><i>?</i>'}</span><b>เซ็ต ${i + 1}</b><small>${L.length ? FITB[L[0].slice(0, -2)].n : 'เร็วๆ นี้'}</small></button>`; }).join('')}</div>`; },
+  rates: fit => fit ? `<h4>อัตราการได้รับ</h4><table class="grt"><tr><td><b class="crr ssr">SSR</b></td><td>${fitPc(FITP)}</td><td>ชุดชาย ${fitPc(FITP / 2)} ชุดหญิง ${fitPc(FITP / 2)}</td></tr>${Object.entries(FITC).sort((a, b) => (b[1][2] || 0) - (a[1][2] || 0)).map(([k, x]) => `<tr><td><b class="crr ${x[2] ? 'sr' : 'r'}">${x[2] ? 'SR' : 'R'}</b></td><td>${x[1]}%</td><td>${x[0]}${/gear/.test(k) ? '' : ` ${fitPool(k).length} แบบ`}</td></tr>`).join('')}</table><p class="dim">สุ่มได้ทุกอย่างในเกมยกเว้นอาวุธ ของแพงในหมวดเดียวกันออกยากกว่า ครั้งที่ ${FITPITY} โดยยังไม่ได้ชุดจะได้ชุดของเซ็ตที่เลือกแน่นอน โดยให้ชุดที่ยังไม่มีก่อน ตัวนับใช้ร่วมกันทุกตู้ชุด ได้ชุดเมื่อไรเริ่มนับใหม่ สุ่ม 10 ครั้งได้ SR ขึ้นไปอย่างน้อย 1 ชิ้น</p><p class="dim">ทุกครั้งที่สุ่มได้เศษผ้า 1 ชิ้น ครบ ${FITCLOTH} ชิ้นแลกชุดที่อยากได้ ได้ชุดซ้ำเปลี่ยนเป็นเศษผ้า ${FITDUP} ชิ้น</p>`
+    : `<h4>อัตราการได้รับ</h4><table class="grt">${Object.entries(CRAR).reverse().map(([k, r]) => { const n = COSL.filter(x => x.r === k && cosOpen(x)).length; return `<tr><td>${cosTag(k)}</td><td>${(r.p * 100).toFixed(0)}%</td><td>${n} แบบ แบบละ ${(r.p * 100 / n).toFixed(2)}%</td></tr>`; }).join('')}</table><p class="dim">ครั้งที่ ${PITY} โดยยังไม่ได้ SSR จะได้ SSR แน่นอน ได้ SSR เมื่อไรตัวนับเริ่มใหม่ ชิ้นซ้ำย่อยเป็นผงดาราไปสร้างชิ้นที่อยากได้ในตู้เสื้อผ้า ตั๋วและเพชรได้จากการเล่นเท่านั้น</p>`,
+  /** the largest square tiles that fit into the room left, so all prizes are on one page on every screen */
+  tiles() {
+    const e = document.querySelector('.ggr'); if (!e) return; const W = e.clientWidth, H = e.clientHeight, own = COSS().own, G_ = [['รางวัล SSR', COSL.filter(x => x.r === 'ssr' && cosOpen(x))]], hd = document.body.classList.contains('land') ? 17 : 22, gap = 3; if (!W || !H) return; let s = 84, n;
+    for (; s > 14; s--) { n = Math.floor((W + gap) / (s + gap)); if (n && G_.reduce((a, g) => a + hd + Math.ceil(g[1].length / n) * (s + gap), 0) <= H) break; } const z = s - (s > 34 ? 8 : 4), key = [W, H, this.tab, this.at(), s].join(); if (e._k === key) return; e._k = key;
+    e.innerHTML = G_.map(([t, L]) => `<h4 style="height:${hd}px;line-height:${hd}px">${t} <small>${L.length} ชิ้น</small></h4><div style="grid-template-columns:repeat(${n},${s}px);grid-auto-rows:${s}px;gap:${gap}px;margin-bottom:${gap}px">${L.map(x => `<button class="gti ssr${own[x.id] ? ' ow' : ''}" data-a="gac:see:${x.id}" aria-label="${x.n}">${cosIcon(x.id, z)}</button>`).join('')}</div>`).join('');
+  },
+  /** height of the picture of a pair: tall beside the prizes, low on a phone */
+  fh: () => document.body.classList.contains('pc') ? 330 : 214,
+  raf: 0,
+  loop() {
+    cancelAnimationFrame(this.raf); const c = document.getElementById('gmcv'); if (!c) return; const g = c.getContext('2d'), fit = this.tab === 'fit', W = fit ? 256 : 176, H = fit ? this.fh() : 196, cl = this.at(), id = this.cur(); let last = 0;
+    const d = t => { if (!c.isConnected || UI.win !== 'gacha') return; this.raf = requestAnimationFrame(d); if (t - last < 50) return; last = t; t /= 1000; g.imageSmoothingEnabled = false; g.clearRect(0, 0, W, H);
+      if (fit) { const y = H > 300 ? H - 262 : H - 210, cy = Math.floor(t / 2.4) % 4; cosRays(g, 128, y + 60, H, 12, t * .1, 'rgba(255,216,120,.06)'); g.fillStyle = 'rgba(10,6,24,.5)'; g.beginPath(); g.ellipse(128, y + 201, 64, 7, 0, 0, TAU); g.ellipse(38, H - 6, 30, 5, 0, 0, TAU); g.ellipse(218, H - 6, 30, 5, 0, 0, TAU); g.fill(); MACH.draw(g, 'fit', 128, y + 203, t); if (id) ['m', 'f'].forEach((x, i) => CardShow.man(g, cl, x, i ? 216 : 40, H - 7, 2, t, ['idle', 'walk', 'idle', 'attack'][cy], [0, 0, 2, 0][cy], this.cur(x))); return; }
+      else { cosRays(g, 88, 66, 86, 12, t * .12, 'rgba(255,216,120,.09)'); g.fillStyle = 'rgba(10,6,24,.5)'; g.beginPath(); g.ellipse(88, 190, 62, 6, 0, 0, TAU); g.fill(); drawMachine(g, 88, 193, 1); }
+      for (let i = 0; i < 7; i++) { const u = (t * .4 + i * .37) % 1; cosStar(g, 88 + Math.cos(i * 2.4) * 74, 70 + Math.sin(i * 1.7) * 60 - u * 10, (u < .5 ? u : 1 - u) * 6, '#ffe890'); } }; this.raf = requestAnimationFrame(d);
+  },
+};
+UI.w_gacha = () => FIT.html();
+/* outfits and costume pieces are two systems: each has its own machine (fitg, gacha) and its own wardrobe (fitw, costume) in the menu. Inside, each pair shares one window */
+UI.w_fitg = UI.w_fitw = () => '';
+{ const o0 = UI.open; UI.open = function (w, keep) {
+  if (!keep) { if (w === 'fitg' || w === 'gacha') { FIT.tab = w === 'fitg' ? 'fit' : 'cos'; FIT.pop = ''; w = 'gacha'; } else if (w === 'fitw') { COV.tab = 'fit'; FIT.w = null; w = 'costume'; } else if (w === 'costume' && COV.tab === 'fit') COV.tab = 'head'; }
+  this.titles.gacha = FIT.tab === 'fit' ? 'ตู้ชุด' : 'ตู้ของตกแต่ง'; this.titles.costume = COV.tab === 'fit' ? 'ชุดของฉัน' : 'ของตกแต่งของฉัน'; return o0.call(this, w, keep);
+}; }
+UI.after_gacha = () => { FIT.tiles(); FIT.loop(); FIT.paint(); const e = document.querySelector('.ggr'); FIT.ro?.disconnect(); if (e && window.ResizeObserver) (FIT.ro = new ResizeObserver(() => FIT.tiles())).observe(e); };
+ACTS.fit = (a, v) => {
+  if (a === 'view') return FIT.view(v);
+  const re = () => UI.open('gacha', true);
+  if (a !== 'swap') FIT.ask = null;
+  if (a === 'swap') FIT.swap(v); if (a === 'cls') { FIT.cls = v; FIT.set = 1; FIT.pop = ''; Snd.play('open'); re(); } if (a === 'set') { FIT.set = +v; FIT.pop = ''; Snd.play('open'); re(); }
+  if (a === 'tab') { FIT.tab = v; FIT.pop = ''; Snd.play('open'); re(); } if (a === 'pop') { FIT.pop = FIT.pop === v ? '' : v || ''; Snd.play('open'); re(); }
+  if (a === 'pull') FIT.pull(+v === 10 ? 10 : 1); if (a === 'wear') FIT.wear(v); if (a === 'w') { FIT.w = v; Snd.play('pick'); UI.open('costume', true); } if (a === 'go') { FIT.tab = 'fit'; FIT.cls = v; FIT.set = 1; UI.open('fitg'); } if (a === 'ward') { UI.open(FIT.tab === 'fit' ? 'fitw' : 'costume'); }
+};

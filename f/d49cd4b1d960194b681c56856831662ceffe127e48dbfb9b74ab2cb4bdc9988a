@@ -1,0 +1,90 @@
+// Bag: choose many pieces and sell them in one go. Two scrolls: more bag room, and a new class for a hero who reached 50/50.
+'use strict';
+GOODS.bagscroll = { n: 'คัมภีร์ขยายกระเป๋า', d: `เพิ่มช่องอุปกรณ์ 10 ช่อง ใช้ได้ ${BAGX} ครั้งต่อตัวละคร`, p: 25000 };
+GOODS.classscroll = { n: 'คัมภีร์เปลี่ยนคลาส', d: 'เปลี่ยนเป็นคลาสอื่น ต้องมีเลเวล 50 และ Job 50 ของยังอยู่ครบ แต่เลเวล สเตตัส และสกิลเริ่มใหม่', p: 150000 };
+// ---------------------------------------------------------------- selling many at once
+const junkP = k => !GOODS[k] && goodOf(k).s || 0, MS = { on: 0, s: new Set(), ask: 0 };
+/** gear that "select all" takes: nothing locked, legendary powers and pieces with cards stay */
+const msFree = i => !i.lock && !i.lg && !i.cards?.length;
+/** what the shop pays. A key is a letter and an id: g gear, i goods, c card, r rune, o costume, p pet */
+const shopGood = k => MATS[k] && !GOODS[k] ? MATS[k].s : GOODS[k]?.p > 0 ? GOODS[k].p * .25 : gVal(k) * .2;
+function shopVal(key, n = 1) {
+  const v = key.slice(1), t = key[0]; if (t === 'g') { const i = find$(+v); return i ? sellPrice(i) : 0; } if (t === 'i') return Math.max(1, Math.floor(shopGood(v) * n)); if (t === 'c') return Math.round(MK.card(v) * .05) * n; if (t === 'r') { const r = RS(S).L.find(r => r.id === +v); return r ? Math.round(runeVal(r) * .2) : 0; }
+  if (t === 'o') return Math.round(cosVal(v) * .15) * n; const p = PTS().own[v]; return p ? Math.round(petVal({ id: v, ...p }) * .15) : 0;
+}
+/** how many of it can go: worn, locked and active things stay */
+function shopHave(key) {
+  const v = key.slice(1), t = key[0]; return t === 'g' ? S.bag.some(i => i.id === +v && !i.lock) ? 1 : 0 : t === 'i' ? S.it[v] || 0 : t === 'c' ? S.cards[v] || 0 : t === 'r' ? RS(S).L.some(r => r.id === +v) && !S.rune.on.includes(+v) ? 1 : 0 : t === 'o' ? Math.max(0, (COSS().own[v] || 0) - (COSS().on[COS[v]?.cat] === v ? 1 : 0)) : PTS().own[v] && PTS().on !== v ? 1 : 0;
+}
+function shopTake(key, n) {
+  const v = key.slice(1), t = key[0]; if (t === 'g') S.bag = S.bag.filter(i => i.id !== +v); else if (t === 'i') { S.it[v] -= n; if (GOODS[v]?.arw) refresh(); } else if (t === 'c') S.cards[v] -= n; else if (t === 'r') RS(S).L = RS(S).L.filter(r => r.id !== +v); else if (t === 'o') { const c = COSS(); c.own[v] -= n; if (c.own[v] < 1) delete c.own[v]; } else delete PTS().own[v];
+}
+/** what "sell all" takes on a tab. The first tab only takes gear and monster parts, so tickets and coins never go by accident */
+const msAll = (t = UI.bt || 'all') => [...(t === 'all' || t === 'gear' ? S.bag.filter(msFree).map(i => 'g' + i.id) : []), ...(t === 'all' || t === 'mat' ? Object.keys(S.it).filter(k => S.it[k] > 0 && junkP(k)).map(k => 'i' + k) : []), ...(t === 'use' ? Object.keys(S.it).filter(k => S.it[k] > 0 && (GOODS[k]?.hp || GOODS[k]?.sp || /chest|scroll/.test(k))).map(k => 'i' + k) : []), ...(t === 'card' ? Object.keys(S.cards).filter(k => S.cards[k] > 0 && CARDS[k]).map(k => 'c' + k) : []), ...(t === 'rune' ? RS(S).L.map(r => 'r' + r.id) : []), ...(t === 'cos' ? Object.keys(COSS().own).filter(k => COS[k]).map(k => 'o' + k) : [])].filter(k => shopHave(k));
+function msSum(set) { let g = 0, n = 0, m = 0; const r = [0, 0, 0, 0, 0]; for (const k of set) { const h = shopHave(k); if (!h) continue; g += shopVal(k, h); if (k[0] === 'g') { n++; r[find$(+k.slice(1)).r]++; } else m += h; } return { g, n, m, r }; }
+function msSell(set) {
+  const q = msSum(set); if (!q.n && !q.m) return UI.toast('ยังไม่ได้เลือกของ'); for (const k of set) { const h = shopHave(k); if (h) shopTake(k, h); }
+  S.gold += q.g; MS.s.clear(); MS.on = MS.ask = 0; Snd.play('coin'); UI.toast(`ขาย ${fmt(q.n + q.m)} ชิ้น ได้ ${fmt(q.g)} ทอง`, 'gold'); UI.dirty = 1; save(); bagRe();
+}
+/** one thing or the whole stack, straight from its card; the stack asks once more */
+ACTS.shsell = (key, all) => {
+  const h = shopHave(key), n = all ? h : 1; if (!h) return UI.toast('ชิ้นนี้กำลังใช้อยู่ ขายไม่ได้', '#ff9aa8'); if ((all && h > 1 || 'op'.includes(key[0])) && MS.sure !== key + (all || '')) { MS.sure = key + (all || ''); UI.toast('แตะอีกครั้งเพื่อยืนยันการขาย', '#ffd9a0'); return UI.open(UI.win, true); }
+  MS.sure = ''; const g = shopVal(key, n), nm = MK.lname({ g: { k: key.slice(1), it: find$(+key.slice(1)) }, i: { k: key.slice(1), g: key.slice(1) }, c: { c: key.slice(1) }, r: { ru: RS(S).L.find(r => r.id === +key.slice(1)) }, o: { co: key.slice(1) }, p: { pe: { id: key.slice(1), ...PTS().own[key.slice(1)] } } }[key[0]]); shopTake(key, n); S.gold += g; Snd.play('coin'); UI.toast(`ขาย ${nm}${n > 1 ? ` x${fmt(n)}` : ''} ได้ ${fmt(g)} ทอง`, 'gold'); if (!shopHave(key)) popOff(); UI.dirty = 1; save(); UI.open(UI.win, true);
+};
+const shBtn = key => { const h = shopHave(key), B = (a, t) => `<button class="btn${MS.sure === key + a ? ' gold' : ''}" data-a="shsell:${key}${a ? ':1' : ''}">${MS.sure === key + a ? 'ยืนยัน ' : ''}${t}</button>`; return h ? `<div class="ipb">${B('', `ขาย 1 ได้ ${fmt(shopVal(key))}`)}${h > 1 ? B('1', `ขายหมด ${fmt(h)} ได้ ${fmt(shopVal(key, h))}`) : ''}</div>` : ''; };
+Object.assign(ACTS, {
+  msgo: () => { popOff(); MS.on = 1; MS.ask = 0; MS.s.clear(); bagRe(); }, msoff: () => { MS.on = MS.ask = 0; MS.s.clear(); bagRe(); },
+  mst: k => { if (k[0] === 'g' && find$(+k.slice(1))?.lock) return UI.toast('ชิ้นนี้ล็อกอยู่ ปลดล็อกก่อนขาย', '#ff9aa8'); MS.s.has(k) ? MS.s.delete(k) : MS.s.add(k); Snd.play('click'); bagRe(); },
+  msno: () => UI.toast('ชิ้นนี้สวมหรือล็อกอยู่ ขายไม่ได้'),
+  mspick: () => { const L = msAll(), all = L.length && L.every(k => MS.s.has(k)); MS.s = new Set(all ? [] : L); bagRe(); },
+  mssell: () => msSell(MS.s), msall: () => { popOff(); if (!msAll().length) return UI.toast('ไม่มีของที่ขายได้'); MS.on = 0; MS.ask = 1; bagRe(); }, msyes: () => msSell(new Set(msAll())),
+});
+{
+  const b0 = UI.w_bag; UI.w_bag = function () {
+    const d = document.createElement('div'); d.innerHTML = b0.call(this); const foot = d.querySelector('.bfoot'); let w = foot?.querySelector('.wide'); if (!foot) return d.innerHTML; const T = this.bt || 'all'; if (!w && !MS.on && !MS.ask) { foot.insertAdjacentHTML('beforeend', '<i class="wide"></i>'); w = foot.querySelector('.wide'); }
+    if (MS.ask) { const q = msSum(new Set(msAll())); foot.innerHTML = `<div class="msa"><p>ขายทั้งหมด ${fmt(q.n + q.m)} ชิ้น ได้ <b class="gold">${fmt(q.g)}</b> ทอง<br>${RAR.map((r, i) => q.r[i] ? `<b style="color:${r.c}">${r.n} ${q.r[i]}</b>` : '').filter(Boolean).join(' · ')}${q.m ? ` อื่นๆ ${fmt(q.m)}` : ''}</p><small>${T === 'all' ? 'ขายอุปกรณ์และวัตถุดิบมอน ไม่ขายของล็อก ใส่การ์ด ตำนาน ตั๋ว และเหรียญ' : T === 'gear' ? 'ของที่ล็อก ใส่การ์ด และของในตำนานจะไม่ถูกขาย' : 'ขายทุกอย่างในแท็บนี้ที่ไม่ได้สวมหรือใช้อยู่'}</small><div class="msb"><button class="btn gold" data-a="msyes">ขายเลย</button><button class="btn" data-a="msoff">ไม่ขาย</button></div></div>`; return d.innerHTML; }
+    if (!MS.on) { if (w) w.outerHTML = `<div class="msb"><button class="btn" data-a="msgo">เลือกขาย</button>${T === 'all' || T === 'gear' ? '<button class="btn" data-a="sellgear">ขายของด้อย</button>' : ''}<button class="btn" data-a="msall">ขายทั้งหมด</button></div>`; return d.innerHTML; }
+    d.querySelectorAll('.inv .slot[data-a]').forEach(e => {
+      const [a, v] = e.dataset.a.split(':'), p = { sel: 'g', use: 'i', bpc: 'c', bpr: 'r', bcos: 'o' }[a], k = p && p + v, lk = k && !shopHave(k); e.classList.remove('sel'); e.dataset.a = k ? 'mst:' + k : 'msno'; if (!k || lk) e.classList.add('msx'); else { const on = MS.s.has(k); e.setAttribute('aria-pressed', on); e.insertAdjacentHTML('beforeend', `<i class="msk${on ? ' on' : ''}"></i>`); if (on) e.classList.add('mso'); }
+    });
+    const q = msSum(MS.s), L = msAll(), all = L.length && L.every(k => MS.s.has(k)); foot.innerHTML = `<div class="msb"><button class="btn" data-a="mspick">${all ? 'ล้างที่เลือก' : 'เลือกทั้งหมด'}</button><button class="btn" data-a="msoff">ยกเลิก</button></div><button class="btn gold wide" data-a="mssell" ${q.n + q.m ? '' : 'disabled'}>${q.n + q.m ? `ขายที่เลือก ${fmt(q.n + q.m)} ชิ้น ได้ ${fmt(q.g)} ทอง` : 'แตะของที่จะขาย'}</button>`;
+    return d.innerHTML;
+  };
+  const o0 = UI.open, c0 = UI.close; UI.open = function (w, keep) { if (w !== 'bag' || !keep) { MS.on = MS.ask = 0; MS.s.clear(); } return o0.call(this, w, keep); }; UI.close = function () { MS.on = MS.ask = 0; return c0.call(this); };
+}
+// every card in the bag gets its price; the pet window too
+{
+  const p0 = popHtml; popHtml = function () { const h = p0(), g = UI.sel && find$(UI.sel); return g ? h : h + shBtn(UI.useK && S.it[UI.useK] > 0 ? 'i' + UI.useK : UI.bpk && S.cards[UI.bpk] > 0 ? 'c' + UI.bpk : 'r' + UI.bpr); };
+  const w0 = UI.w_pet; UI.w_pet = function () { const h = w0.call(this), k = this.pk, b = shopHave('p' + k) ? shBtn('p' + k) : ''; return b ? h.replace('<label class="ck">', b + '<label class="ck">') : h; };
+}
+// ---------------------------------------------------------------- the two scrolls
+{
+  const s0 = UI.w_shop; UI.w_shop = function () {
+    const h = s0.call(this); if (this.shop === 'healer') return h; const row = (k, note, off) => `<div class="row">${ic(k, 40)}<div><b>${GOODS[k].n} <span class="lv">มี ${S.it[k] || 0}</span></b><small>${note || GOODS[k].d}</small></div><button class="btn" data-a="buy:${k}:1" ${off || S.gold < GOODS[k].p ? 'disabled' : ''}>${fmt(GOODS[k].p)}</button></div>`;
+    const L = `<h4>คัมภีร์พิเศษ</h4>${row('bagscroll', `เพิ่มช่องอุปกรณ์ 10 ช่อง ตอนนี้ ${bagCap()} ช่อง ใช้ไป ${S.bagx | 0}/${BAGX}`, (S.bagx | 0) + (S.it.bagscroll || 0) >= BAGX)}${row('classscroll')}`, i = h.lastIndexOf('<div class="btns">'); return i < 0 ? h + L : h.slice(0, i) + L + h.slice(i);
+  };
+}
+/** why the class cannot change now; '' when it can */
+function reclsWhy() {
+  if (!(S.it.classscroll > 0)) return 'ไม่มีคัมภีร์เปลี่ยนคลาส'; if (S.lv < 50 || S.jlv < 50) return `ต้องมีเลเวล 50 และ Job 50 (ตอนนี้ ${S.lv}/${S.jlv})`; if (G.Z.D.mode || G.Z.D.dyn || M) return 'ใช้ในดันเจียนหรือโหมดพิเศษไม่ได้'; if (P.dead) return 'ต้องฟื้นก่อน';
+  const n = Object.values(S.eq).filter(Boolean).length; return S.bag.length + n > bagCap() ? `ต้องมีช่องว่างในกระเป๋าอย่างน้อย ${n} ช่องสำหรับของที่สวมอยู่` : '';
+}
+function reclass(c) {
+  if (!CLASSES[c] || c === S.cls || reclsWhy()) return false; S.it.classscroll--; for (const k in S.eq) if (S.eq[k]) S.bag.push(S.eq[k]); const was = CLASSES[S.cls].n, n = newSave(S.name, c, S.g);
+  for (const k of ['cls', 'job', 'build', 'lv', 'xp', 'jlv', 'jxp', 'hp', 'mp', 'st', 'sp', 'skp', 'sk', 'bar']) S[k] = n[k]; S.jobSkp = 0; S.auto.sk = {}; S.auto.on = false; S.bounty = null; S.qc = S.q < QUESTS.length ? S.qc : 0; delete S.pst; S.rc = (S.rc || 0) + 1;
+  S.eq = { weapon: { id: S.uid++, s: 'weapon', w: WTS[c][0], t: 0, r: 0, up: 0, slots: 1, cards: [], o: [] } }; S.party = []; S.zone = 'town'; S.px = S.py = 0; UI.close(); title.go();
+  fx('levelup', 0, 0, { follow: P }); fx('respawn', 0, 0, { follow: P }); Snd.play('holy'); UI.toast(`เปลี่ยนคลาสเป็น${CLASSES[c].n}แล้ว`, 'gold'); UI.sys(`★ ${S.name} เปลี่ยนจาก${was}เป็น${CLASSES[c].n} เริ่มใหม่ที่เลเวล 1`); save(); return true;
+}
+UI.titles.recls = 'เปลี่ยนคลาส';
+UI.w_recls = function () {
+  const why = reclsWhy(), c = CLASSES[this.rcl] && this.rcl !== S.cls ? this.rcl : null, C = CLASSES[c]; setTimeout(mugs);
+  return `<p>${why ? `<span class="bad">${why}</span>` : `เลือกคลาสใหม่ ใช้คัมภีร์ 1 ม้วน (มี ${S.it.classscroll})`}</p><div class="rcg">${Object.entries(CLASSES).filter(([k]) => k !== S.cls).map(([k, q]) => `<button class="btn${k === c ? ' gold' : ''}" data-a="rcp:${k}"><canvas class="mug" data-h="h_${k}_${S.g}_0" width="26" height="26"></canvas>${esc(q.n)}</button>`).join('')}</div>
+  ${C ? `<div class="card"><h3>${esc(C.n)}</h3><p>${esc(C.d)}</p></div>` : ''}<p><b class="gold">ยังอยู่:</b> อุปกรณ์ทุกชิ้น ของในกระเป๋า ทอง การ์ด รูน ของตกแต่ง สัตว์เลี้ยง แผนที่ และภารกิจหลัก<br><b class="bad">หายหมด:</b> เลเวล Job สเตตัส และสกิล กลับไปเริ่มที่เลเวล 1<br>ของที่สวมอยู่จะย้ายไปกระเป๋า ใส่ได้อีกเมื่อเลเวลถึง อาวุธของคลาสเดิมเก็บไว้หรือขายในตลาดกลางได้</p>
+  <div class="btns"><button class="btn gold" data-a="rcgo" ${C && !why ? '' : 'disabled'}>${!C ? 'เลือกคลาสก่อน' : this.rcy ? `ยืนยัน เริ่มเลเวล 1 เป็น${esc(C.n)}` : `เปลี่ยนเป็น${esc(C.n)}`}</button><button class="btn" data-a="close">ไม่เปลี่ยน</button></div>`;
+};
+Object.assign(ACTS, { rcp: k => { UI.rcl = k; UI.rcy = 0; UI.open('recls', true); }, rcgo: () => { if (!UI.rcy) { UI.rcy = 1; return UI.open('recls', true); } const c = UI.rcl; UI.rcy = 0; UI.rcl = null; reclass(c); } });
+window.OVR.douse = (b => (v, c, f) => {
+  if (v === 'classscroll') { UI.rcy = 0; UI.rcl = null; return UI.open('recls'); }
+  if (v === 'bagscroll') { if (!(S.it.bagscroll > 0)) return; if ((S.bagx | 0) >= BAGX) return UI.toast('ขยายกระเป๋าเต็มที่แล้ว'); S.it.bagscroll--; S.bagx = (S.bagx | 0) + 1; Snd.play('chest'); UI.toast(`กระเป๋ามี ${bagCap()} ช่องแล้ว`, 'gold'); UI.dirty = 1; save(); return UI.open(UI.win, true); }
+  return b ? b(v, c, f) : f(v, c);
+})(window.OVR.douse);

@@ -1,0 +1,277 @@
+// Festivals: eight events that open by the real calendar (3 days before, the day, 3 days after) or by the GM.
+// While one runs, every map gets its scenery, monsters, boss, activity, items, shop and window; when it ends the maps are laid out again without them.
+'use strict';
+const fday0 = (t = Date.now()) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+const FEST = {
+  newyear: { n: 'เทศกาลปีใหม่', s: 'ปีใหม่', d: FDATE.newyear, tk: 'ดาวนับถอยหลัง', fd: 'เค้กฉลองปีใหม่', b: { xpp: 15, atkp: 4, matkp: 4 }, mob: ['ev_rocket', 'ev_alarm'], boss: 'b_ev_chrono', mark: 'ny_clock', gate: 'ny_arch', lamp: 'ny_lamp', set: ['ny_balloons', 'ny_table', 'ny_flags', 'ny_balloons'], flat: ['ny_confetti'], act: ['ny_mortar'], an: 'จุดพลุ', ad: 'เดินไปที่แท่นพลุเพื่อจุดพลุฉลอง ทุก 5 นาทีจะมีโชว์นับถอยหลังพร้อมของแจกทั้งแผนที่', wx: ['#ffe060', 26], col: ['#141a44', '#2a3580', '#ffd040', '#ff8cbc'], ch: ['สวัสดีปีใหม่ล่วงหน้านะทุกคน', 'ใครอยู่เคานต์ดาวน์บ้าง', 'พลุสวยมากกก', 'ปีนี้ขอการ์ดบอสสักใบ'] },
+  xmas: { n: 'เทศกาลคริสต์มาส', s: 'คริสต์มาส', d: FDATE.xmas, tk: 'กระดิ่งคริสต์มาส', fd: 'คุกกี้ขนมปังขิง', b: { hpp: 8, dropp: 15 }, mob: ['ev_ginger', 'ev_elf'], boss: 'b_ev_krampus', mark: 'xm_tree', gate: 'xm_arch', lamp: 'xm_lamp', set: ['xm_small', 'xm_small', 'xm_gifts', 'xm_deer', 'xm_sleigh', 'xm_stock'], flat: [], act: ['xm_gift'], pick: 1, an: 'ส่งของขวัญ', ad: 'เก็บกล่องของขวัญแล้วเดินเอาไปให้ผู้เล่น AI ที่มีเครื่องหมายบนหัว ถ้าแถวนั้นไม่มีใคร วางใต้ต้นคริสต์มาสใหญ่ก็ได้', wx: ['#ffffff', 60], col: ['#4a1020', '#1c5c38', '#ffd860', '#ff6068'], ch: ['Merry Christmas!', 'ใครได้ของขวัญแล้วบ้าง', 'เอลฟ์ขโมยกล่องฉันไปอีกแล้ว', 'หาปาร์ตี้ล่าครัมปุสจ้า'] },
+  winter: { n: 'เทศกาลฤดูหนาว', s: 'ฤดูหนาว', d: FDATE.winter, tk: 'เกล็ดเหมันต์', fd: 'โกโก้ร้อนมาร์ชเมลโลว์', b: { defp: 10, hpreg: 40 }, mob: ['ev_snowfox', 'ev_globe'], boss: 'b_ev_mammoth', mark: 'wi_swan', gate: 'wi_arch', lamp: 'wi_lamp', set: ['wi_snowman', 'wi_bear', 'wi_cocoa', 'wi_crystal', 'wi_fire'], flat: [], act: ['wi_pile'], pick: 1, an: 'ปั้นตุ๊กตาหิมะ', ad: 'เก็บกองหิมะครบ 5 กอง จะปั้นตุ๊กตาหิมะขึ้นมาทันที ยิ่งปั้นยิ่งได้เกล็ดเหมันต์', wx: ['#ffffff', 80], col: ['#14305c', '#2c6ca8', '#b8f0ff', '#ffffff'], ch: ['หนาวววว', 'ปั้นตุ๊กตาหิมะกันไหม', 'โกโก้ร้อนคือชีวิต', 'แมมมอธตัวใหญ่มาก'] },
+  songkran: { n: 'เทศกาลสงกรานต์', s: 'สงกรานต์', d: FDATE.songkran, tk: 'หยดน้ำมงคล', fd: 'ข้าวเหนียวมะม่วง', b: { spdp: 10, spp: 10, xpp: 10 }, mob: ['ev_eleph', 'ev_bowl'], boss: 'b_ev_naga', mark: 'sk_pagoda', gate: 'sk_arch', lamp: 'sk_lamp', set: ['sk_jar', 'sk_flags', 'sk_stall', 'sk_flower', 'sk_flags'], flat: ['sk_puddle'], act: ['sk_tank'], an: 'สาดน้ำ', ad: 'เติมน้ำที่ถังแล้วเดินเข้าใกล้ผู้เล่น AI หรือมอนสเตอร์ จะสาดน้ำให้เอง หมดแล้วกลับไปเติมใหม่', wx: ['#8cdcff', 24], col: ['#0c4a5c', '#1c8c94', '#ffe070', '#ff90b8'], ch: ['สุขสันต์วันสงกรานต์', 'เปียกหมดแล้ว 555', 'ใครปืนใหญ่สุดมาเลย', 'ขอพรผู้เฒ่าอรุณก่อนนะ'] },
+  halloween: { n: 'เทศกาลฮาโลวีน', s: 'ฮาโลวีน', d: FDATE.halloween, tk: 'ลูกอมฮาโลวีน', fd: 'พายฟักทอง', b: { crit: 12, atkp: 5, matkp: 5 }, mob: ['ev_jack', 'ev_witchcat'], boss: 'b_ev_pumpking', mark: 'hw_tree', gate: 'hw_arch', lamp: 'hw_lamp', set: ['hw_pumps', 'hw_ghost', 'hw_cauldron', 'hw_grave', 'hw_house', 'hw_pumps'], flat: [], act: ['hw_basket'], pick: 1, an: 'ทริกออร์ทรีต', ad: 'เปิดตะกร้าฟักทอง ส่วนใหญ่ได้ลูกอม แต่บางใบมีผีซ่อนอยู่', wx: ['#ff9a40', 18, 'up'], col: ['#24103c', '#4c2470', '#ff9a30', '#b8ff60'], ch: ['Trick or treat!', 'เมื่อกี้ใครอยู่ข้างหลังฉัน', 'ลูกอมหมดแล้วขอเพิ่มหน่อย', 'ราชาฟักทองออกแล้ว รีบมา'] },
+  cny: { n: 'เทศกาลตรุษจีน', s: 'ตรุษจีน', d: FDATE.cny, tk: 'เหรียญมงคลมังกร', fd: 'เข่งเกี๊ยวมงคล', b: { goldp: 40, luk: 10 }, mob: ['ev_cracker', 'ev_lantern'], boss: 'b_ev_nian', mark: 'cn_dragon', gate: 'cn_gate', lamp: 'cn_lamp', set: ['cn_tree', 'cn_drum', 'cn_gold', 'cn_tree'], flat: [], act: ['cn_crackers', 'cn_env', 'cn_env'], an: 'จุดประทัดและเปิดอั่งเปา', ad: 'จุดประทัดแล้วถอยออกมา แรงระเบิดทำร้ายมอนสเตอร์รอบๆ ส่วนอั่งเปาเดินเก็บได้เลย มีทองกับเหรียญมงคล', wx: ['#ff6050', 20], col: ['#5c0c18', '#a81c28', '#ffd048', '#ffe8b0'], ch: ['ซินเจียยู่อี่ ซินนี้ฮวดไช้', 'อั่งเปาอยู่ไหน', 'ประทัดดังมาก', 'เหนียนวิ่งเร็วมาก ระวัง'] },
+  easter: { n: 'เทศกาลอีสเตอร์', s: 'อีสเตอร์', d: FDATE.easter, tk: 'ไข่มงคลจิ๋ว', fd: 'ไข่ช็อกโกแลตผูกโบว์', b: { hpreg: 30, spreg: 30, flee: 15 }, mob: ['ev_egg', 'ev_choco'], boss: 'b_ev_bunny', mark: 'ea_egg', gate: 'ea_arch', lamp: 'ea_lamp', set: ['ea_bunny', 'ea_basket', 'ea_bunny'], flat: ['ea_nest', 'ea_carrots'], act: ['ea_e1', 'ea_e2', 'ea_e3', 'ea_e4', 'ea_e5'], pick: 1, an: 'ล่าไข่ห้าสี', ad: 'หาไข่ที่ซ่อนอยู่ทั่วแผนที่ เก็บครบห้าสีรับรางวัลใหญ่', wx: ['#ffb8e0', 24], col: ['#2c5a48', '#58a080', '#ffe48c', '#ff9cc8'], ch: ['เหลือไข่สีม่วงใบเดียว', 'สุขสันต์วันอีสเตอร์', 'กระต่ายช็อกโกแลตน่ากินจัง', 'ใครเจอไข่ฟ้าบ้าง'] },
+  summer: { n: 'เทศกาลฤดูร้อน', s: 'ฤดูร้อน', d: FDATE.summer, tk: 'เปลือกหอยตะวัน', fd: 'แตงโมเย็นฉ่ำ', b: { aspdp: 6, castp: 6, hpp: 5 }, mob: ['ev_melon', 'ev_icecone'], boss: 'b_ev_sand', mark: 'su_castle', gate: 'su_arch', lamp: 'su_torch', set: ['su_seat', 'su_bar', 'su_ring', 'su_cart', 'su_seat'], flat: ['su_shells', 'su_ball'], act: ['su_melon'], pick: 1, an: 'ทุบแตงโม', ad: 'ยืนหน้าแตงโมแล้วกดทุบตอนเข็มอยู่กลางแถบ ยิ่งตรงยิ่งได้เยอะ', wx: ['#fff0a0', 16, 'up'], col: ['#0c5478', '#1c94b8', '#ffd850', '#ff8c50'], ch: ['ร้อนจนไอติมละลาย', 'ไปทะเลกัน', 'ทุบแตงโมพลาดอีกแล้ว', 'ปราสาททรายมันขยับ!'] },
+};
+const FKEYS = Object.keys(FEST), FCOL = k => FEST[k].col;
+for (const k of FKEYS) {
+  const F = FEST[k]; F.id = k; GOODS['tk_' + k] = { n: F.tk, d: `ใช้แลกของในหน้าต่าง${F.n} ได้จากมอนสเตอร์ บอส และกิจกรรมเทศกาล เก็บไว้ใช้ปีหน้าได้`, p: 0 };
+  GOODS['fd_' + k] = { n: F.fd, d: `กินแล้วได้โบนัส 10 นาที: ${cardText(F.b).join(' · ')}`, p: 0 }; GOODS['fg_' + k] = { n: `กล่องของขวัญ${F.s}`, d: 'สุ่มทอง เหรียญเทศกาล ตั๋วของตกแต่ง วัตถุดิบ และมีโอกาสได้ของตกแต่งเทศกาล', p: 0 };
+}
+/** the real-calendar window (start, day of the festival, end) that is running or comes next */
+const festWin = festDays;
+/** GM overrides shared by all characters of this browser: { id: { m: 'on' | 'off', a, e } }, nothing = follow the calendar */
+const FCFG = { L: {}, load() { try { this.L = JSON.parse(localStorage.getItem('aruna_fest') || '{}') || {}; } catch { this.L = {}; } }, save() { try { localStorage.setItem('aruna_fest', JSON.stringify(this.L)); } catch { } } }; FCFG.load();
+const FE = window.FE = {
+  ids: [], sig: '', w: 0, gift: 0, snow: 0, eggs: new Set(), fw: [], pt: [], bt: {}, bar: null, nx: 0,
+  /** what a festival is doing now: on, start, end, day, and who decided */
+  st(k, now = Date.now()) { const c = FCFG.L[k], w = festWin(k, now); if (c?.m === 'on' && c.e > now) return { on: c.a <= now, a: c.a, e: c.e, d: c.d || c.a, by: 'gm' }; if (c?.m === 'off') return { on: false, ...w, by: 'off' }; return { on: w.a <= now, ...w, by: 'auto' }; },
+  on(k) { return this.ids.includes(k); },
+  scan() { return FKEYS.filter(k => this.st(k).on).sort((a, b) => Math.abs(this.st(a).d - Date.now()) - Math.abs(this.st(b).d - Date.now())); },
+  left(k) { const s = this.st(k), t = s.e - Date.now(), d = Math.floor(t / FDAY), h = Math.floor(t % FDAY / 36e5); return d > 0 ? `${d} วัน ${h} ชม.` : h > 0 ? `${h} ชม. ${Math.floor(t % 36e5 / 6e4)} นาที` : `${Math.max(1, Math.ceil(t / 6e4))} นาที`; },
+  /** this character's progress in the running round of a festival */
+  me(k) { const A = S.fest ||= {}, id = String(this.st(k).d), day = fday0(); let m = A[k]; if (!m || m.k !== id) m = A[k] = { k: id, pt: 0, ms: [], b: {}, q: {}, qd: [], day }; if (m.day !== day) { m.day = day; m.q = {}; m.qd = []; } return m; },
+  wx() { return this.ids.length ? FEST[this.ids[0]].wx : null; },
+  tok(k, n, say) { n = Math.max(1, Math.round(n)); S.it['tk_' + k] = (S.it['tk_' + k] || 0) + n; UI.loot('tk_' + k, `${FEST[k].tk} x${n}`, '#ffe890'); UI.dirty = 1; if (say) UI.toast(say, 'gold'); },
+  add(k, q, n = 1, pt = 0) { const m = this.me(k); m.pt += pt; m.q[q] = (m.q[q] || 0) + n; this.hudT = 0; const Q = FMIS.find(x => x[0] === q); if (Q && m.q[q] >= Q[2] && m.q[q] - n < Q[2]) UI.toast(`ภารกิจเทศกาลสำเร็จ: ${Q[1](FEST[k])}`, 'gold'); },
+};
+const FMIS = [['ev', F => `ปราบมอนสเตอร์${F.s}`, 40, 25, 30], ['act', F => F.an, 12, 35, 40], ['boss', F => `ล้ม${MOBS[F.boss].n}`, 1, 30, 40], ['any', () => 'ปราบมอนสเตอร์อะไรก็ได้', 120, 20, 20], ['food', F => `กิน${F.fd}`, 1, 15, 10]];
+const fcos = (k, r) => COSL.filter(x => x.fs === k && (!r || x.r === r)).sort((a, b) => 'r sr ssr'.indexOf(a.r) - 'r sr ssr'.indexOf(b.r));
+const FMS = [[60, k => [['fg_' + k, 2]]], [180, k => [['fd_' + k, 3], ['ore', 10]]], [400, k => [['dia', 20], ['fg_' + k, 3]]], [800, k => [['costicket', 2], ['fitticket', 2], ['chest2', 3]]], [1400, k => [['tk_' + k, 200], ['chest3', 1]]], [2200, k => [['cos', 0]]]];
+const FCP = { r: 150, sr: 380, ssr: 900 };
+const FSH = k => [['fd_' + k, 1, 15, 0], ['fg_' + k, 1, 25, 0], ['costicket', 1, 200, 2], ['fitticket', 1, 200, 2], ['dia', 10, 60, 5], ['elixir', 3, 25, 20], ['optstone', 3, 30, 10], ['runedust', 10, 25, 10], ['crystal', 2, 40, 10], ['chest2', 1, 50, 10], ['chest3', 1, 160, 3]].filter(q => GOODS[q[0]] || MATS?.[q[0]]);
+FE.ids = FE.scan(); FE.sig = FE.ids.join();
+
+// ---------------------------------------------------------------- scenery on every map, laid out from the map itself so it is the same on every visit
+FE.deco = function (Z) {
+  Z.fobj = []; if (!this.ids.length || Z.D.plain) return; const D = Z.D, W = Z.W, H = Z.H, N = W * H, dyn = !!D.dyn, th = THEMES[D.theme] || {}, road = tid(th.road), ids = this.ids, M = META.fest; let h = 7; for (const c of Z.id + this.sig) h = h * 31 + c.charCodeAt(0) | 0;
+  const R = RNG(h), ri_ = (a, b) => Math.floor(a + R() * (b - a + 1)), pk = a => a[Math.floor(R() * a.length)], free = (x, y) => x > 2 && y > 3 && x < W - 3 && y < H - 3 && !Z.solid[y * W + x] && (!Z.reach || Z.reach[y * W + x]) && Z.ter[y * W + x] >= LIQ && Z.ter[y * W + x] !== tid('carpet'), occ = new Uint8Array(N), near = [];
+  const keep = (p, r) => { if (p) near.push([cell(p.x), cell(p.y), r]); }; keep(Z.start, 2); keep(Z.exitSpot, 2); keep(Z.boss, 4); for (const p of Z.portals) keep(p, 3); for (const p of Z.npcs) keep(p, 2); for (const p of Z.treasure || []) keep(p, 2); for (const f of Z.fx) if (f.solid) keep(f, 5);
+  const okk = (x, y) => !near.some(([a, b, r]) => Math.abs(a - x) <= r && Math.abs(b - y) <= r), mark = (x, y, r) => { for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (x + i >= 0 && x + i < W && y + j >= 0 && y + j < H) occ[(y + j) * W + x + i] = 1; };
+  /** open ground all round, so nothing solid can ever close a way */
+  const open = (x, y, a, b = 1) => { for (let j = -b; j <= b; j++) for (let i = -a; i <= a; i++) if (!free(x + i, y + j) || occ[(y + j) * W + x + i]) return false; return true; };
+  const put = (n, x, y, sol, o = {}) => {
+    const m = M[n]; if (!m) return; const p = { n, im: 'fest', x: mid(x) + (o.dx || 0), y: mid(y) + 8 + (o.dy || 0), m, big: m.h > 50, cx: x, cy: y, fe: 1 }; Z.props.push(p); if (m.light) { p.li = { x: p.x, y: p.y - m.h * .55, r: m.lr || 80, c: m.light }; Z.lights.push(p.li); }
+    if (sol && m.solid && !dyn) { const w = Math.max(0, Math.round(m.solid / 32 - .45)); for (let i = -w; i <= w; i++) Z.solid[y * W + x + i] = 1; } return p;
+  };
+  const cells = []; for (let y = 4; y < H - 4; y++) for (let x = 3; x < W - 3; x++) if (free(x, y)) cells.push(y * W + x); if (!cells.length) return; const rc = () => { const i = pk(cells); return [i % W, i / W | 0]; };
+  Z.fmark = {}; const c0 = Z.start ? [cell(Z.start.x), cell(Z.start.y)] : rc();
+  // landmarks: one per festival near the entrance, more on big maps
+  if (!dyn) for (const k of ids) { const n = Math.max(1, Math.min(4, Math.round(N / 6500 / ids.length))); for (let q = 0; q < n; q++) { let b = null, bs = 1e9; for (let t = 0; t < 420; t++) { let x, y; if (!q) { const a = R() * TAU, r = 4 + R() * 15; x = Math.round(c0[0] + Math.cos(a) * r); y = Math.round(c0[1] + Math.sin(a) * r * .8); } else [x, y] = rc(); const tight = t >= 260; if (tight && b || !(tight ? open(x, y, 2, 1) : open(x, y, 3, 2)) || !okk(x, y)) continue; const s = q ? -Math.min(...(Z.fmark[k] || [[0, 0]]).map(m => Math.hypot(m[0] - x, m[1] - y))) : Math.hypot(x - c0[0], y - c0[1]) + (y > c0[1] ? 3 : 0); if (s < bs) { bs = s; b = [x, y]; } } if (b) { put(FEST[k].mark, b[0], b[1], 1); mark(b[0], b[1], 2); (Z.fmark[k] ||= []).push(b); } } }
+  // an arch over each way north or south, a pair of lamps beside the others
+  if (!dyn) Z.portals.forEach((p, i) => { const F = FEST[ids[i % ids.length]], x = cell(p.x), y = cell(p.y); if (p.dir === 'N' || p.dir === 'S') put(F.gate, x, y + (p.dir === 'N' ? 4 : -4)); else for (const s of [-2, 2]) for (const dx of [0]) { const X = x + (p.dir === 'E' ? -3 : p.dir === 'W' ? 3 : s), Y = y + (p.dir === 'E' || p.dir === 'W' ? s : 0); if (free(X, Y)) { put(F.lamp, X, Y); mark(X, Y, 1); } } });
+  // lamps along the roads
+  { const side = cells.filter(i => Z.ter[i] !== road && [1, -1, W, -W].some(d => Z.ter[i + d] === road)), L = [], max = dyn ? 6 : clamp(Math.round(N / 330), 8, 60), pool = side.length > 20 ? side : cells; for (let t = 0; t < pool.length && t < 1500 && L.length < max; t++) { const i = pk(pool), x = i % W, y = i / W | 0; if (occ[i] || !okk(x, y) || !open(x, y, 1) || L.some(q => Math.abs(q[0] - x) + Math.abs(q[1] - y) < 10)) continue; L.push([x, y]); put(FEST[ids[L.length % ids.length]].lamp, x, y, 1); mark(x, y, 1); } }
+  // groups of set pieces, then things lying flat
+  { const max = dyn ? 7 : clamp(Math.round(cells.length / 95), 10, 170); let n = 0; for (let t = 0; t < max * 14 && n < max; t++) { const [x, y] = rc(), k = ids[n % ids.length], F = FEST[k], nm = pk(F.set), m = M[nm], w = Math.max(1, Math.round(m.w / 64)); if (!okk(x, y) || !open(x, y, w + 1, 1)) continue; put(nm, x, y, 1, { dx: ri_(-5, 5) }); mark(x, y, w); n++; } }
+  { const max = dyn ? 8 : clamp(Math.round(cells.length / 110), 8, 140); let n = 0; for (let t = 0; t < max * 6 && n < max; t++) { const F = FEST[ids[n % ids.length]]; if (!F.flat.length) { n++; continue; } const [x, y] = rc(); if (occ[y * W + x]) continue; put(pk(F.flat), x, y, 0, { dx: ri_(-9, 9), dy: ri_(-9, 5) }); mark(x, y, 0); n++; } }
+  if (!dyn) {
+    const bad = s => Z.solid[cell(s.y) * W + cell(s.x)]; for (const A of [Z.spots, ...(Z.bands || []), Z.poi, ...(Z.sa || []).map(a => a.s)]) if (A?.length) { const L = A.filter(s => !bad(s)); if (L.length) A.splice(0, A.length, ...L); }
+    // things to do
+    const max = D.safe ? 18 : clamp(Math.round(cells.length / 330), 10, 34); let n = 0; for (let t = 0; t < max * 30 && n < max; t++) { const close = n < 5, a = R() * TAU, r = 5 + R() * 16, [x, y] = close ? [Math.round(c0[0] + Math.cos(a) * r), Math.round(c0[1] + Math.sin(a) * r)] : rc(); if (!free(x, y) || occ[y * W + x] || !okk(x, y)) continue; const k = ids[n % ids.length]; Z.fobj.push({ k, n: FEST[k].act[Math.floor(n / ids.length) % FEST[k].act.length], x: mid(x), y: mid(y) + 8, cx: x, cy: y, at: 0 }); mark(x, y, 2); n++; }
+    for (const o of Z.fobj) o.p = put(o.n, o.cx, o.cy);
+  }
+  Z.props.sort((a, b) => a.y - b.y); Z.pgrid = null; Z.bkt = null;
+};
+{ const g0 = getZone; getZone = function (id) { const o = ZC.get(id); if (o && o.fsig !== FE.sig && o !== globalThis.G?.Z) ZC.delete(id); const Z = g0(id); if (Z.fsig === undefined) { Z.fsig = FE.sig; try { FE.deco(Z); } catch (e) { console.error(e); } } return Z; }; }
+
+// ---------------------------------------------------------------- opening and closing: the maps are laid out again once, behind a loading page
+FE.reload = async function (ids) {
+  const was = this.ids, nw = ids.filter(k => !was.includes(k)), k = nw[0] || was.find(q => !ids.includes(q)) || ids[0], F = FEST[k]; if (this.busy || !k) return; this.busy = 1; UI.close?.(); if (!G.title) save(); const h0 = G.halt; G.halt = 1; const box = document.createElement('div'); box.id = 'festload'; box.dataset.f = k; box.innerHTML = `<canvas width="320" height="180"></canvas><h2>${nw.length ? `${F.n}เริ่มแล้ว` : `${F.n}จบแล้ว`}</h2><p>${nw.length ? 'กำลังจัดของตกแต่ง มอนสเตอร์ และกิจกรรมลงทุกแผนที่' : 'กำลังเก็บของตกแต่งและจัดแผนที่ใหม่'}</p><div class="bar"><i></i></div>`; document.body.append(box);
+  const cv = box.querySelector('canvas'), t0 = performance.now(); let raf = 0; const draw = t => { raf = requestAnimationFrame(draw); festScene(cv.getContext('2d'), k, 320, 180, (t - t0) / 1000); }; raf = requestAnimationFrame(draw); const bar = v => { box.querySelector('i').style.width = v * 100 + '%'; }, need = ['fest', ...ids.flatMap(q => [...FEST[q].mob, FEST[q].boss].map(m => 'm_' + MOBS[m].sheet))]; let n = 0;
+  await Promise.race([Promise.all(need.map(q => Promise.resolve(IMG[q].ready).then(() => bar(.8 * ++n / need.length)))), new Promise(r => setTimeout(r, 9000))]); await new Promise(r => setTimeout(r, Math.max(0, 1500 - (performance.now() - t0)))); bar(1);
+  this.ids = ids; this.sig = ids.join(); this.w = this.gift = this.snow = 0; this.eggs.clear(); this.bar = null; festBar(); const at = { x: P.x, y: P.y }, z = G.zone; ZC.clear(); try { const Z = getZone(z), i = cell(at.y) * Z.W + cell(at.x); enterZone(z, null, G.title ? null : !Z.solid[i] && Z.reach[i] ? at : null); } finally { this.busy = 0; G.halt = ZL.el ? 1 : 0; setTimeout(() => { cancelAnimationFrame(raf); box.remove(); }, 250); }
+  if (!G.title) { UI.sys(nw.length ? `★ ${F.n}เริ่มแล้ว! ของตกแต่งและมอนสเตอร์เทศกาลมาครบทุกแผนที่` : `${F.n}จบแล้ว แล้วพบกันใหม่ปีหน้า`); UI.dirty = 1; }
+};
+
+// ---------------------------------------------------------------- every tick
+{ const u0 = update; update = function (dt) { u0(dt); if (!G.title && S && P) try { FE.tick(dt); } catch (e) { if (!FE.err) { FE.err = 1; console.error(e); } } }; }
+const festXY = (n, a, b) => { const Z = G.Z; for (let i = 0; i < 30; i++) { const s = pick(Z.spots?.length ? Z.spots : [Z.start]), d = dist(s, P); if (d > a && d < b && !solidAt(Z, s.x, s.y)) return s; } return null; };
+FE.tick = function (dt) {
+  if (!ZL.w8 && (this.nx -= dt) < 0) { this.nx = 1; const L = this.scan(); if (L.join() !== this.sig && !G.Z.D.mode && !G.Z.D.dyn && !P.dead && !this.busy) { this.reload(L); return; } }
+  for (const a of this.fw) a.t += dt; for (const a of this.pt) { a.t += dt; a.x += a.vx * dt; a.y += a.vy * dt; a.vy += (a.g || 0) * dt; } FB.tick(dt); if (this.fw.length) this.fw = this.fw.filter(a => a.t < 1.9); if (this.pt.length) this.pt = this.pt.filter(a => a.t < a.l); const Z = G.Z, D = Z.D; if (!this.ids.length || D.mode || D.dyn || Z.fsig !== this.sig) return;
+  if (S.ffood && S.ffood.t <= S.time) { S.ffood = null; refresh(); UI.toast('โบนัสอาหารเทศกาลหมดแล้ว'); }
+  // greeting once per round
+  const k0 = this.ids[0], m0 = this.me(k0); if (!m0.seen && !G.fast && !UI.win && S.help && G.t - (this.g0 ??= G.t) > 5 && !(P.combat > 0)) { m0.seen = 1; this.v = k0; this.tab = 'main'; UI.open('fest'); }
+  // monsters and bosses
+  if (D.mobs?.length && (this.ms = (this.ms || 0) - dt) < 0) {
+    this.ms = 1.3; const live = {}; for (const e of G.ents) if (e.ev && !e.dead) live[e.k] = (live[e.k] || 0) + 1; const want = Math.max(3, Math.round((D.w * D.h > 9000 ? 18 : 12) / this.ids.length / 2));
+    for (const k of this.ids) {
+      for (const mk of FEST[k].mob) for (let q = 0; q < (Z.evf === this.sig ? 2 : want * 2) && (live[mk] || 0) < want; q++) { const s = (rnd() < .5 && festXY(1, 260, 720)) || pick(Z.spots); if (!s || dist(s, P) < 170) continue; const e = mkMob(mk, s.x, s.y, { lv: MOBS[pick(D.mobs)].lv, add: 1 }); e.ev = k; e.festW = 1; G.ents.push(e); live[mk] = (live[mk] || 0) + 1; if (dist(s, P) < 400) fx('poof', s.x, s.y); }
+    }
+    Z.evf = this.sig;
+  }
+  if (G.t > (this.ct || 0)) { this.ct = G.t + rnd(35, 70); if (this.ct2) UI.chat(pick(BOT_NAMES), pick(FEST[pick(this.ids)].ch), 'world'); this.ct2 = 1; }
+  // things to do nearby
+  if (P.dead) return; for (const o of Z.fobj || []) { if (o.at > G.t) continue; if (!o.p) { this.show(o); continue; } if (Math.abs(o.x - P.x) < 34 && Math.abs(o.y - P.y) < 34 && dist(o, P) < 34) { this.do(o); break; } }
+  if (this.on('xmas') && this.gift > 0) this.deliver(); if (this.on('songkran') && this.w > 0 && (this.wt = (this.wt || 0) - dt) < 0) { this.wt = .7; this.splash(); }
+  if (this.on('newyear')) { const t = Date.now() / 1e3 % 300; if (t > 290 && this.cd !== Math.ceil(300 - t)) { this.cd = Math.ceil(300 - t); num(P.x, P.y - 74, String(this.cd), 1, 1); Snd.play('click'); } if (t < 1 && this.cd) { this.cd = 0; this.show5(); } }
+  if (this.bar) { this.bar.t += dt; if (this.bar.t > (this.bar.auto ? this.bar.at : 8) || dist(this.bar.o, P) > 70) this.smash(); else festBarMove(); }
+};
+/** makes a used thing appear again */
+FE.show = function (o) { const Z = G.Z, m = META.fest[o.n], p = o.p = { n: o.n, im: 'fest', x: o.x, y: o.y, m, big: m.h > 50, cx: o.cx, cy: o.cy, fe: 1 }; Z.props.push(p); Z.bkt = null; if (dist(o, P) < 500) fx('poof', o.x, o.y); };
+FE.hide = function (o, s) { const i = G.Z.props.indexOf(o.p); if (i >= 0) G.Z.props.splice(i, 1); const li = G.Z.lights.indexOf(o.p?.li); if (li >= 0) G.Z.lights.splice(li, 1); G.Z.bkt = null; o.p = null; o.at = G.t + s; };
+/** o = the record of a boss already placed by the clock, else (GM) a new one is made here */
+FE.boss = function (k, s, o) {
+  const D = G.Z.D, lv = Math.max(...D.mobs.map(m => MOBS[m].lv)) + 2, b = mkMob(FEST[k].boss, s.x, s.y, { lv, add: 1 }); b.ev = k; b.festW = 1; G.ents.push(b);
+  if (!o) { const B = FB.data(); o = { z: G.zone, hp: 1 }; (B.L[k] ||= []).push(o); FB.tell(k, [o]); } FB.e.set(o, b); if (typeof RAID !== 'undefined' && !b.mil) RAID.scale(b); b.hp = Math.max(1, Math.round(b.mhp * FB.hp(o))); if (o.f) { b.rV = o.f; LIVE.muster(b, 9, 1); } fx('summon', b.x, b.y);
+  if (o.hp >= 1) for (const e of G.ents) if (e.kind === 'bot' && !e.party && dist(e, b) < 520 && rnd() < .4) { e.raid = 1; e.tgt = b; } return b;
+};
+// Festival bosses run on real time: every twenty minutes each festival sends its boss to one more map and says which one.
+// Bosses elsewhere are only a record {z map, hp, x, y, t}; three can be alive; a fourth takes the place of the oldest that nobody has hit.
+const FB = {
+  R: 12e5, off: 78e4, n: 3, e: new WeakMap(), w: 0,
+  data() { return LIVE.get().fb; }, list(k) { return (this.data().L[k] || []).filter(o => ZONES[o.z]); }, next() { return this.R - (Date.now() + this.off) % this.R; },
+  hp: o => LIVE.hpAt(o),
+  lv: z => Math.max(...ZONES[z].mobs.map(m => MOBS[m].lv)) + 2,
+  zones() { return this._z ||= Object.keys(ZONES).filter(z => !ZONES[z].dyn && !ZONES[z].safe && ZONES[z].mobs?.length); },
+  /** the first map suits the player, the others can be anywhere */
+  draw(n, used) { const L = this.zones().filter(z => !used.includes(z)), out = [], fit = L.filter(z => S.open.includes(z)).sort((a, b) => Math.abs(this.lv(a) - S.lv) - Math.abs(this.lv(b) - S.lv)); if (fit.length) out.push(pick(fit.slice(0, 4))); for (const z of shuffle(L.filter(z => !out.includes(z)))) { if (out.length >= n) break; out.push(z); } return out.slice(0, n); },
+  tick(dt) {
+    if ((this.w -= dt) > 0 || !FE.ids.length) return; this.w = 1; const B = this.data(), r = Math.floor((Date.now() + this.off) / this.R), now = Date.now();
+    for (const k of Object.keys(B.L)) { if (!FEST[k] || !FE.ids.includes(k)) { delete B.L[k]; continue; } const far = o => ZONES[o.z] && (LIVE.adv(o, now, (q, t) => { if (LIVE.sum) LIVE.sum.kill++; if (now - t < 5000) UI.sys(`⚔ บอสกิจกรรม ${MOBS[FEST[k].boss].n} ที่ ${ZONES[o.z].n} ถูกผู้เล่น AI ปราบแล้ว`); }, 0)); B.L[k] = B.L[k].filter(o => { const e = this.e.get(o); if (!e) return far(o); if (e.dead) return false; if (o.z === G.zone && G.ents.includes(e)) { LIVE.note(e, o); return true; } return far(o); }); }
+    for (const k of FE.ids) if (r !== B.r || !B.L[k]) { const keep = (B.L[k] || []).slice(-this.n); if (keep.length >= this.n) { const i = keep.findIndex(o => o.z !== G.zone && this.hp(o) >= 1); if (i >= 0) keep.splice(i, 1); } const L = this.draw(keep.length < this.n ? 1 : 0, FE.ids.flatMap(q => (B.L[q] || []).map(o => o.z))).map(z => ({ z, hp: 1 })); B.L[k] = [...keep, ...L]; if (L.length) this.tell(k, L); }
+    B.r = r; const Z = G.Z; if (Z.D.dyn || Z.D.mode || Z.fsig !== FE.sig || P.dead) return;
+    for (const k of FE.ids) for (const o of B.L[k]) { if (o.z !== G.zone || G.ents.includes(this.e.get(o))) continue; const s = o.x && !solidAt(Z, o.x, o.y) && dist(o, P) > 150 ? o : festXY(1, 240, 900) || festXY(1, 170, 1e9); if (s) FE.boss(k, { x: s.x, y: s.y }, o); }
+  },
+  tell(k, L) { const n = MOBS[FEST[k].boss].n, t = L.map(o => `${ZONES[o.z].n} Lv.${this.lv(o.z)}`).join(', '); UI.sys(`☠ บอสกิจกรรม ${n} เกิดแล้วที่ ${t}`); ANN.add({ c: 'fest', i: 'tk_' + k, h: `บอสกิจกรรม ${n} เกิดแล้ว`, t, a: 'bossgo:' + L[0].z, b: 'ดูแผนที่' }); },
+  rows() { return FE.ids.flatMap(k => this.list(k).map(o => `<button class="fbr" data-a="bossgo:${o.z}"><b>${MOBS[FEST[k].boss].n}</b><small>บอสกิจกรรม Lv.${this.lv(o.z)} · ${ZONES[o.z].n}</small><span><em class="ok">${o.z === G.zone ? 'อยู่แผนที่นี้' : 'อยู่ในแผนที่'} · HP ${Math.ceil(this.hp(o) * 100)}%</em></span></button>`)).join(''); },
+};
+const fburst = (x, y, c, n = 34, sp = 74) => { for (let i = 0; i < n; i++) { const a = i / n * TAU + rnd(.2), v = sp * (i % 2 ? 1 : .6) * rnd(.85, 1.1); FE.pt.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 10, g: 34, t: 0, l: rnd(.8, 1.4), c: pick(c), s: i % 3 ? 2 : 3 }); } if (FE.pt.length > 700) FE.pt.splice(0, FE.pt.length - 700); };
+const FWC = [['#ff5060', '#ffd0a0', '#ffffff'], ['#60b8ff', '#c0f0ff', '#ffffff'], ['#ffd040', '#fff4b0', '#ff9040'], ['#70e080', '#e0ffb0', '#ffffff'], ['#d080ff', '#ffc0f0', '#ffffff']];
+FE.rocket = function (x, y) { if (G.fast) return; const h = rnd(110, 170), c = pick(FWC); this.fw.push({ x, y, h, t: 0, c }); after(.75, () => { fburst(x, y - h, c); if (dist({ x, y }, P) < 600) Snd.play('boom', .5); }); };
+FE.show5 = function () { for (let i = 0; i < 16; i++) after(i * .55 + rnd(.3), () => this.rocket(P.x + rnd(-220, 220), P.y + rnd(-40, 110))); this.tok('newyear', 8, 'โชว์นับถอยหลัง! ได้ดาวนับถอยหลัง 8 ดวง'); this.add('newyear', 'show', 1, 5); };
+/** use a festival thing: every festival has its own */
+FE.do = function (o) {
+  const k = o.k, F = FEST[k], lv = Math.max(1, G.Z.D.mobs?.length ? MOBS[G.Z.D.mobs[0]].lv : S.lv), x = o.x, y = o.y;
+  if (k === 'newyear') { o.at = G.t + 45; for (let i = 0; i < 3; i++) after(i * .4, () => this.rocket(x + (i - 1) * 11, y - 30)); this.tok(k, ri(2, 4)); this.add(k, 'act', 1, 3); return; }
+  if (k === 'xmas') { if (this.gift >= 5) { if (!(this.gw > G.t)) { this.gw = G.t + 6; UI.toast('ถือของขวัญครบ 5 กล่องแล้ว เอาไปแจกก่อน', '#ffd0a0'); } return; } this.hide(o, 70); this.gift++; Snd.play('item'); fx('collect', x, y); UI.loot('fg_xmas', `ของขวัญ ${this.gift}/5`, '#ffd0d0'); this.hudT = 0; return; }
+  if (k === 'winter') { this.hide(o, 60); this.snow++; Snd.play('item'); fburst(x, y - 8, ['#ffffff', '#c0ecff'], 16, 40); UI.loot('tk_winter', `กองหิมะ ${this.snow}/5`, '#d8f4ff'); this.hudT = 0; if (this.snow >= 5) { this.snow = 0; const m = META.fest.wi_snowman, p = { n: 'wi_snowman', im: 'fest', x: x, y: y, m, big: true, fe: 1 }, Z = G.Z; Z.props.push(p); Z.bkt = null; after(90, () => { const i = Z.props.indexOf(p); if (i >= 0) { Z.props.splice(i, 1); Z.bkt = null; } }); fx('nova', x, y); Snd.play('level'); this.tok(k, ri(12, 18), 'ปั้นตุ๊กตาหิมะสำเร็จ!'); this.add(k, 'act', 5, 15); } return; }
+  if (k === 'songkran') { o.at = G.t + 8; if (this.w >= 20) return; this.w = 20; Snd.play('heal'); UI.toast('เติมน้ำเต็มถัง สาดได้ 20 ครั้ง', '#a0e8ff'); this.hudT = 0; return; }
+  if (k === 'halloween') { this.hide(o, 80); this.add(k, 'act', 1, 3); if (rnd() < .3 && !G.Z.D.safe) { UI.toast('ทริก! ผีฟักทองโผล่ออกมา', '#ffb060'); Snd.play('hit'); for (let i = 0; i < 3; i++) { const e = mkMob(pick(F.mob), x + rnd(-30, 30), y + rnd(-20, 20), { lv, add: 1, hp: .7 }); e.ev = k; e.tgt = P; e.thr[P.id] = 1; G.ents.push(e); fx('summon', e.x, e.y); } } else { fx('collect', x, y); this.tok(k, ri(3, 6), rnd() < .3 ? 'ทรีต! ลูกอมเต็มมือ' : ''); if (rnd() < .06) { S.it.fg_halloween = (S.it.fg_halloween || 0) + 1; UI.loot('fg_halloween', GOODS.fg_halloween.n, '#ffd0a0'); } } return; }
+  if (k === 'cny') { if (o.n === 'cn_env') { this.hide(o, 75); const g = Math.round((50 + S.lv * 22) * rnd(.6, 1.8)); S.gold += g; Snd.play('coin'); fx('collect', x, y); UI.loot('gold', `อั่งเปา +${fmt(g)} ทอง`, '#ffd860'); this.tok(k, ri(1, 4)); this.add(k, 'act', 1, 3); return; } o.at = G.t + 50; UI.toast('จุดแล้ว! ถอยออกมา', '#ffb060'); const Z = G.Z; for (let i = 0; i < 9; i++) after(1.4 + i * .16, () => { if (G.Z !== Z) return; const X = x + rnd(-34, 34), Y = y - rnd(6, 34); fx('boom', X, Y + 12, { sc: .6 }); fburst(X, Y, ['#ff5040', '#ffd040', '#ffffff'], 12, 60); Snd.play('hit', .7); if (i % 3 === 0) for (const e of G.ents) if (e.kind === 'mob' && !e.dead && dist(e, { x, y }) < 100) hurt(P, e, { flat: e.mhp * (e.boss ? .006 : .16), m: 0, basic: 0, sure: 1 }); }); this.tok(k, ri(2, 4)); this.add(k, 'act', 1, 3); return; }
+  if (k === 'easter') { this.hide(o, 75); this.eggs.add(o.n); fx('collect', x, y); Snd.play('item'); this.tok(k, ri(1, 3)); this.add(k, 'act', 1, 3); this.hudT = 0; if (this.eggs.size >= 5) { this.eggs.clear(); fx('levelup', 0, 0, { follow: P }); Snd.play('level'); this.tok(k, 15, 'ครบห้าสี! ได้ไข่มงคลจิ๋ว 15 ใบ'); S.it.fg_easter = (S.it.fg_easter || 0) + 1; UI.loot('fg_easter', GOODS.fg_easter.n, '#ffd0e8'); this.add(k, 'set', 1, 15); } return; }
+  if (k === 'summer' && !this.bar && !(P.combat > 0)) { const auto = S.auto.on; this.bar = { o, t: 0, auto, at: rnd(1.2, 2.2) }; P.cmd = null; P.path = null; festBar(); }
+};
+FE.smash = function () {
+  const b = this.bar; if (!b) return; this.bar = null; festBar(); const o = b.o; if (!o.p || dist(o, P) > 74 || b.t > 7.9 && !b.auto) { o.at = Math.max(o.at, G.t + 4); return; } const q = Math.abs(festNeedle(b.t) - .5) * 2, r = b.auto ? rnd() < .4 ? 0 : 1 : q < .16 ? 0 : q < .45 ? 1 : 2; this.hide(o, 80); setAnim(P, 'attack', .4); fburst(o.x, o.y - 12, ['#ff5068', '#ff90a0', '#58c060', '#ffffff'], 40, 80); Snd.play('hit', 1.2);
+  this.tok('summer', [ri(9, 12), ri(4, 6), 2][r], ['สมบูรณ์แบบ! แตงโมแตกเต็มใบ', 'ดีมาก', 'เฉียดไปนิด'][r]); this.add('summer', 'act', 1, [6, 3, 1][r]);
+};
+/** presents go to AI players with a mark over their heads, or under the big tree */
+FE.deliver = function () {
+  for (const e of G.ents) if (e.kind === 'bot' && !e.party && !e.dead && !(e.gfd > G.t) && dist(e, P) < 44) { e.gfd = G.t + 240; this.give(e.x, e.y); say(e, pick(['ขอบคุณนะ!', 'ว้าว ของขวัญ!', 'Merry Christmas!', 'น่ารักจัง ขอบคุณครับ', 'ดีใจมากกก'])); return; }
+  if (!(this.gt > G.t)) for (const m of G.Z.fmark?.xmas || []) if (Math.hypot(mid(m[0]) - P.x, mid(m[1]) - P.y) < 92) { this.gt = G.t + .5; this.give(mid(m[0]), mid(m[1])); return; }
+};
+FE.give = function (x, y) { this.gift--; this.hudT = 0; fx('collect', x, y - 16); fburst(x, y - 34, ['#ff5060', '#60d080', '#ffe060'], 18, 46); Snd.play('coin'); this.tok('xmas', ri(4, 6)); this.add('xmas', 'act', 1, 4); };
+FE.splash = function () {
+  let b = null, bd = 96; for (const e of G.ents) { if (e === P || e.dead || e.party || e.kind !== 'bot' && !(e.kind === 'mob' && hostile(P, e)) || e.kind === 'bot' && e.wetT > G.t) continue; const d = dist(e, P); if (d < bd) { bd = d; b = e; } } if (!b) return;
+  this.w--; this.hudT = 0; face(P, b); for (let i = 0; i < 16; i++) { const l = rnd(.25, .42); this.pt.push({ x: P.x + rnd(-3, 3), y: P.y - 18, vx: (b.x - P.x) / l + rnd(-24, 24), vy: (b.y - 16 - P.y + 18) / l - 150 * l + rnd(-20, 20), g: 300, t: 0, l, c: pick(['#58c0f8', '#a8e8ff', '#ffffff']), s: i % 3 ? 2 : 3 }); } Snd.play('item', .5);
+  after(.3, () => { if (b.gone) return; fx('chill', b.x, b.y, { sc: .7 }); if (b.kind === 'mob') { if (!b.dead) hurt(P, b, { flat: b.mhp * (b.boss ? .002 : .07), m: 0, basic: 0, sure: 1 }); } else { b.wetT = G.t + 90; if (rnd() < .5) say(b, pick(['เปียกกก!', '555 เอาคืนแน่', 'สุขสันต์วันสงกรานต์!', 'เย็นชื่นใจ', 'ปะแป้งด้วยไหม'])); } }); if (rnd() < (b.kind === 'bot' ? .9 : .3)) this.tok('songkran', b.kind === 'bot' ? ri(1, 3) : 1); this.add('songkran', 'act', b.kind === 'bot' ? 1 : .25, b.kind === 'bot' ? 2 : 0);
+};
+/** loot of festival monsters, and a small share from everything else */
+{ const l0 = lootExtra; lootExtra = function (m) {
+  l0(m); if (!S || !FE.ids.length) return; const k = m.ev || m.d.ev, dr = (1 + (P.b?.dropp || 0) / 100) * (S.gmDrop || 1); for (const q of FE.ids) FE.add(q, 'any');
+  if (!k || !FE.on(k)) { if (rnd() < .1 * dr) drop(m, 'tk_' + pick(FE.ids), 1); return; } if (m.boss) { FE.add(k, 'boss', 1, 40); drop(m, 'tk_' + k, 25); drop(m, 'tk_' + k, 15); drop(m, 'fg_' + k, 2); drop(m, 'fd_' + k, 2); if (rnd() < .12) drop(m, 'costicket', 1); if (rnd() < .12) drop(m, 'fitticket', 1); return; } if (m.sum) return;
+  FE.add(k, 'ev', 1, 1); if (rnd() < .7 * dr) drop(m, 'tk_' + k, ri(1, 2)); if (rnd() < .035 * dr) drop(m, 'fd_' + k, 1); if (rnd() < .018 * dr) drop(m, 'fg_' + k, 1);
+}; }
+/** food gives a bonus for ten minutes, a box gives a surprise */
+FE.use = function (id) {
+  const k = id.slice(3), F = FEST[k]; if (!F || !(S.it[id] > 0)) return; S.it[id]--; if (id.startsWith('fd_')) { S.ffood = { k, t: S.time + 600 }; refresh(); heal(P, P.mhp * .3); Snd.play('heal'); UI.toast(`กิน${F.fd}: ${cardText(F.b).join(' · ')} นาน 10 นาที`, '#ffe0a0'); if (this.on(k)) this.add(k, 'food', 1, 1); return; }
+  const g = Math.round((200 + S.lv * 90) * rnd(.6, 1.6)), L = [['tk_' + k, ri(8, 20)]], put = (q, n, p) => { if (rnd() < p && (GOODS[q] || MATS?.[q])) L.push([q, n]); }; put('costicket', 1, .02); put('fitticket', 1, .02); put('dia', ri(2, 6), .12); put('ore', ri(3, 8), .4); put('crystal', 1, .2); put('fd_' + k, 1, .3); put('chest2', 1, .12); S.gold += g; let s = `${fmt(g)} ทอง`; for (const [q, n] of L) { S.it[q] = (S.it[q] || 0) + n; s += ` · ${goodOf(q).n} x${n}`; }
+  const C = fcos(k); if (C.length && rnd() < .03) { const x = pick(C.filter(c => c.r === 'r').length && rnd() < .8 ? C.filter(c => c.r === 'r') : C); cosGet(x.id); s += ` · ของตกแต่ง ${x.n}!`; Snd.play('level'); } else Snd.play('item'); fx('collect', P.x, P.y); UI.toast(s, 'gold');
+};
+window.XBS.push(s => s.ffood && s.ffood.t > s.time && FEST[s.ffood.k] ? FEST[s.ffood.k].b : {});
+// auto battle also goes for festival things close by
+{ const a0 = autoAI; autoAI = function (dt) { return FE.auto(dt) || a0(dt); }; }
+FE.auto = function (dt) {
+  if (!this.ids.length || S.fauto === false || G.Z.D.mode || G.Z.D.dyn || P.lock > 0 || P.casting || P.combat > 0 || P.tgt && !P.tgt.dead && dist(P, P.tgt) < 200 || this.busy) return false; if (this.bar) { if (P.anim !== 'idle') setAnim(P, 'idle'); return true; } let b = null, bd = G.Z.D.safe ? 150 : 210;
+  for (const o of G.Z.fobj || []) { if (!o.p || o.at > G.t || o.bad > G.t || o.k === 'xmas' && this.gift >= 5 || o.k === 'songkran' && this.w > 4) continue; const d = dist(o, P); if (d < bd) { bd = d; b = o; } } if (this.gift > 0) for (const e of G.ents) if (e.kind === 'bot' && !e.party && !e.dead && !(e.gfd > G.t) && !(e.bad > G.t)) { const d = dist(e, P); if (d < bd) { bd = d; b = e; } }
+  if (!b) return false; b.try = (b.try || 0) + dt; if (P.stuck > 3 || b.try > 9) { b.bad = G.t + 120; b.try = 0; P.stuck = 0; return false; } goTo(P, b, 20, dt); return true;
+};
+/** a tap on a festival thing walks to it */
+{ const p0 = playerCtl; playerCtl = function (dt) { const c = P.cmd; if (c?.t === 'fobj') { if (P.dead || UI.input.x || UI.input.y || !c.o.p) P.cmd = null; else if (!(P.lock > 0) && !P.casting) { if (goTo(P, c.o, 16, dt)) P.cmd = null; return; } } p0(dt); }; const t0 = tap; tap = function (cx, cy, drag) { t0(cx, cy, drag); if (drag || P.dead || P.cmd?.t !== 'move') return; const { x, y } = P.cmd, o = (G.Z.fobj || []).find(o => o.p && Math.abs(o.x - x) < o.p.m.w / 2 + 6 && y < o.y + 12 && y > o.y - o.p.m.h - 6); if (o) { P.cmd = { t: 'fobj', o }; P.path = null; G.manual = G.t + 6; } }; }
+
+// ---------------------------------------------------------------- drawing over the world
+FE.over = function (g) {
+  for (const a of this.fw) { const u = Math.min(1, a.t / .75); if (u >= 1) continue; const y = a.y - a.h * (1 - (1 - u) ** 2); for (let i = 0; i < 6; i++) { g.globalAlpha = 1 - i / 6; g.fillStyle = i ? a.c[2 - (i % 2)] : '#fff'; g.fillRect(Math.round(sx(a.x)) - 1, Math.round(sy(y)) + i * 4, 2, 3); } } g.globalAlpha = 1;
+  if (!this.neoPt?.(g)) for (const a of this.pt) { const u = a.t / a.l; g.globalAlpha = u > .7 ? (1 - u) / .3 : 1; g.fillStyle = a.c; g.fillRect(Math.round(sx(a.x)), Math.round(sy(a.y)), u > .6 ? 1 : a.s, u > .6 ? 1 : a.s); } g.globalAlpha = 1;
+};
+FE.tags = function (txt, z, d) {
+  if (!this.ids.length || G.title || G.Z.D.dyn) return; const g = R.g, mark = (k, x, y, s) => { const b = Math.round(Math.sin(G.t * 4 + x) * 2 * z), c = Math.round(s * d); g.imageSmoothingEnabled = false; drawIc(g, 'tk_' + k, Math.round(x - c / 2), Math.round(y - c + b), c); };
+  for (const o of G.Z.fobj || []) { if (!o.p || o.at > G.t) continue; const w = Math.abs(o.x - P.x) + Math.abs(o.y - P.y); if (w > 420) continue; const x = sx(o.x) * z, y = sy(o.y) * z; mark(o.k, x, y - (o.p.m.h + 3) * z, 17); if (w < 130) txt(FEST[o.k].an.split('และ')[o.n === 'cn_env' ? 1 : 0], x, y + 13 * d, '#ffe9a8', Math.round(10.5 * d)); }
+  if (this.gift > 0) for (const e of G.ents) if (e.kind === 'bot' && !e.party && !e.dead && !(e.gfd > G.t) && dist(e, P) < 380) mark('xmas', sx(e.x) * z, sy(e.y) * z - labTop(e, z, R.d / R.q) - 6 * R.d / R.q, 18);
+};
+const fimg = (g, n, x, y, t = 0, s = 1) => { const m = META.fest[n], im = IMG.fest; if (!m || !im.ok) return; const f = m.f > 1 ? (t * 2.2 | 0) % 2 : 0; g.drawImage(im, m.x + f * m.w * PK, m.y, m.w * PK, m.h * PK, Math.round(x - m.ax * s), Math.round(y - m.ay * s), m.w * s, m.h * s); }, fmob = (g, k, x, y, t, flip) => { const m = META.monsters[MOBS[k].sheet], im = IMG['m_' + MOBS[k].sheet]; if (!m || !im.ok) return; const f = (t * 5 | 0) % 4; g.save(); g.translate(Math.round(x), Math.round(y)); if (flip) g.scale(-1, 1); g.drawImage(im, f * m.w * (m.k || 1), 0, m.w * (m.k || 1), m.h * (m.k || 1), -m.ax, -m.ay, m.w, m.h); g.restore(); };
+/** the picture at the top of the window and on the loading page: the festival at dusk with its landmark, monsters and weather */
+function festScene(g, k, W, H, t) {
+  const F = FEST[k], [c0, c1, c2, c3] = F.col; g.imageSmoothingEnabled = false; const n = 14; for (let i = 0; i < n; i++) { g.fillStyle = mixHex(c0, c1, i / n); g.fillRect(0, Math.floor(i * H * .78 / n), W, Math.ceil(H * .78 / n) + 1); }
+  for (let i = 0; i < 34; i++) { g.globalAlpha = .35 + .5 * Math.abs(Math.sin(t * 1.4 + i)); g.fillStyle = i % 5 ? '#ffffff' : c2; g.fillRect(i * 97 % W, i * 53 % Math.round(H * .5), i % 7 ? 1 : 2, i % 7 ? 1 : 2); } g.globalAlpha = 1; g.fillStyle = mixHex(c0, c1, .55); for (let x = 0; x < W; x += 2) { const h = 16 + Math.sin(x * .021 + 1) * 11 + Math.sin(x * .05) * 5; g.fillRect(x, Math.round(H * .76 - h), 2, h + 4); }
+  const gd = { newyear: '#5c5488', xmas: '#e4ecff', winter: '#d8f0ff', songkran: '#e0c080', halloween: '#40304c', cny: '#7c3438', easter: '#6cb858', summer: '#f0d490' }[k]; g.fillStyle = gd; g.fillRect(0, Math.round(H * .74), W, H); g.fillStyle = mixHex(gd, '#ffffff', .25); g.fillRect(0, Math.round(H * .74), W, 2); g.fillStyle = mixHex(gd, '#201030', .18); for (let i = 0; i < 26; i++) g.fillRect(i * 61 % W, Math.round(H * .77 + i * 37 % (H * .22)), 5 + i % 5, 1);
+  const y = H * .9, mx = W * .5; fimg(g, F.mark, mx, y - 4, t); fimg(g, F.lamp, mx - 92, y - 6, t + .3); fimg(g, F.lamp, mx + 92, y - 6, t); if (W > 420) { fimg(g, F.gate, W * .13, y - 6, t); fimg(g, F.set[2] || F.set[0], W * .86, y - 8, t); } fmob(g, F.boss, mx + 142, y + 4, t, 1); fmob(g, F.mob[0], mx - 62, y + 8, t); fmob(g, F.mob[1], mx - 128, y + 5, t + .4); fimg(g, F.act[0], mx + 60, y + 9, t);
+  const [wc, wn, wm] = F.wx; g.fillStyle = wc; for (let i = 0; i < wn; i++) { const s = 8 + i % 5 * 4, yy = ((i * 71 + (wm === 'up' ? -1 : 1) * t * s * 1.6) % H + H) % H; g.globalAlpha = .75; g.fillRect(Math.round((i * 113 + Math.sin(t + i) * 9 + W) % W), Math.round(yy), i % 4 ? 1 : 2, i % 4 ? 1 : 2); } g.globalAlpha = 1;
+}
+const mixHex = (a, b, f) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - f) + parseInt(b.slice(i, i + 2), 16) * f).toString(16).padStart(2, '0')).join('');
+
+// ---------------------------------------------------------------- the festival window
+const FTH = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'], fdt = t => { const d = new Date(t); return `${d.getDate()} ${FTH[d.getMonth()]} ${d.getFullYear() + 543}`; }, fspan = s => `${fdt(s.a)} ถึง ${fdt(s.e - 1)}`;
+UI.titles.fest = 'เทศกาล';
+const fslot = (id, n) => `<span class="slot fsl">${ic(id, 40)}${n > 1 ? `<em>${n}</em>` : ''}</span>`;
+const FTAB = {
+  main(k, F, m, on) {
+    const d = MOBS[F.boss], b = FB.next() / 1000;
+    return `<section class="fcard"><h4>${F.an}</h4><p>${F.ad}</p><p class="fnote">${{ xmas: `ของขวัญในมือ ${FE.gift}/5`, winter: `หิมะ ${FE.snow}/5`, songkran: `น้ำเหลือ ${FE.w}/20`, easter: `สีที่เก็บแล้ว ${FE.eggs.size}/5` }[k] || 'มองหาไอคอนลอยเหนือของกิจกรรมในแผนที่'}</p></section><div class="fmobs">${[...F.mob, F.boss].map(q => `<div class="${MOBS[q].boss ? 'b' : ''}"><canvas data-fm="${q}" width="110" height="${MOBS[q].boss ? 110 : 110}"></canvas><b>${esc(MOBS[q].n)}</b><small>${MOBS[q].boss ? 'บอสเทศกาล' : 'มอนสเตอร์เทศกาล'}</small></div>`).join('')}</div>
+    ${on ? `<p class="fnote">${esc(d.n)} ตัวถัดไปเกิดในอีก ${Math.floor(b / 60)}:${String(Math.floor(b % 60)).padStart(2, '0')} นาที มอนสเตอร์กิจกรรมมีทุกแผนที่นอกเมือง</p><div class="bsl">${FB.rows() || '<p>บอสรอบนี้ถูกปราบหมดแล้ว</p>'}</div><p class="fnote"></p><label class="chk"><input type="checkbox" data-fest="auto" ${S.fauto === false ? '' : 'checked'}>โหมดออโต้แวะทำกิจกรรมที่อยู่ใกล้ๆ</label>` : ''}`;
+  },
+  shop(k, F, m, on) {
+    const t = S.it['tk_' + k] || 0, own = COSS().own; return `<div class="ftk">${ic('tk_' + k, 32)}<b>${fmt(t)}</b><span>${F.tk}</span></div>${on ? '' : '<p class="fnote">ร้านเปิดเฉพาะช่วงเทศกาล</p>'}<h4>ของตกแต่ง${F.s}</h4><div class="fsh">${fcos(k).map(x => `<div class="fit ${x.r}"><span class="slot">${cosIcon(x.id)}</span><b>${esc(x.n)}</b><small>${CCAT[x.cat]} · ${CRAR[x.r].n}</small><button class="btn gold" data-a="fest:cos:${x.id}" ${on && !own[x.id] && t >= FCP[x.r] ? '' : 'disabled'}>${own[x.id] ? 'มีแล้ว' : ic('tk_' + k, 20) + FCP[x.r]}</button></div>`).join('')}</div>
+    <h4>ของใช้</h4><div class="fsh">${FSH(k).map(([q, n, p, lim], i) => { const b = m.b[q] || 0; return `<div class="fit">${fslot(q, n)}<b>${esc(goodOf(q).n)}</b><small>${lim ? `แลกได้อีก ${lim - b}/${lim}` : `มี ${fmt(S.it[q] || 0)}`}</small><button class="btn gold" data-a="fest:buy:${i}" ${on && t >= p && (!lim || b < lim) ? '' : 'disabled'}>${ic('tk_' + k, 20)}${p}</button></div>`; }).join('')}</div>`;
+  },
+  quest(k, F, m, on) { return `<p class="fnote">ภารกิจเริ่มใหม่ทุกวันหลังเที่ยงคืน</p>${FMIS.map(([q, n, c, tk, pt]) => { const v = Math.min(c, Math.floor(m.q[q] || 0)), d = m.qd.includes(q); return `<div class="frow"><div><b>${esc(n(F))}</b><u><i style="width:${v / c * 100}%"></i></u><small>${v}/${c}</small></div><span class="frw">${ic('tk_' + k, 24)}${tk}</span><button class="btn gold" data-a="fest:q:${q}" ${on && v >= c && !d ? '' : 'disabled'}>${d ? 'รับแล้ว' : 'รับรางวัล'}</button></div>`; }).join('')}`; },
+  goal(k, F, m, on) { const c = fcos(k, 'sr')[0] || fcos(k)[0]; return `<div class="ftk"><b>${fmt(Math.floor(m.pt))}</b><span>คะแนนรอบนี้ ได้จากมอนสเตอร์ บอส กิจกรรม และภารกิจ</span></div>${FMS.map(([p, f], i) => { const d = m.ms.includes(i); return `<div class="frow"><div><b>${fmt(p)} คะแนน</b><u><i style="width:${Math.min(100, m.pt / p * 100)}%"></i></u></div><span class="frs">${f(k).map(([q, n]) => q === 'cos' ? c ? `<span class="slot fsl" title="${esc(c.n)}">${cosIcon(c.id)}</span>` : '' : fslot(q, n)).join('')}</span><button class="btn gold" data-a="fest:ms:${i}" ${on && m.pt >= p && !d ? '' : 'disabled'}>${d ? 'รับแล้ว' : 'รับ'}</button></div>`; }).join('')}`; },
+  cal() { const L = FKEYS.map(k => [k, FE.st(k)]).sort((a, b) => b[1].on - a[1].on || a[1].a - b[1].a); return `<p class="fnote">เปิดเองตามวันจริง ก่อนวันเทศกาล 3 วันจนถึงหลังเทศกาล 3 วัน รวม 7 วัน</p>${L.map(([k, s]) => `<button class="frow fcal${s.on ? ' on' : ''}" data-a="fest:see:${k}" data-f="${k}">${ic('tk_' + k, 32)}<div><b>${FEST[k].n}</b><small>${s.by === 'off' ? 'GM ปิดไว้' : fspan(s)}</small></div><em>${s.on ? 'เปิดอยู่' : s.by === 'off' ? '' : `อีก ${Math.max(1, Math.ceil((s.a - Date.now()) / FDAY))} วัน`}</em></button>`).join('')}`; },
+};
+UI.w_fest = function () {
+  const next = FKEYS.map(k => [k, FE.st(k)]).sort((a, b) => a[1].a - b[1].a)[0][0], k = FE.v = FEST[FE.v] ? FE.v : FE.ids[0] || next, F = FEST[k], on = FE.on(k), s = FE.st(k), m = FE.me(k), t = FE.tab ||= on ? 'main' : 'cal';
+  const T_ = [['main', 'กิจกรรม'], ['shop', 'แลกของ'], ['quest', 'ภารกิจ'], ['goal', 'รางวัลสะสม'], ['cal', 'ปฏิทิน']], bad = { quest: on && FMIS.some(([q, , c]) => (m.q[q] || 0) >= c && !m.qd.includes(q)), goal: on && FMS.some(([p], i) => m.pt >= p && !m.ms.includes(i)) };
+  return `<div class="fhd"><canvas id="festcv" width="480" height="170"></canvas><div><h3>${F.n}</h3><p>${on ? `เริ่มมาแล้ว ${Math.floor((Date.now() - s.a) / FDAY) + 1} วัน เหลืออีก ${FE.left(k)}` : s.by === 'off' ? 'GM ปิดเทศกาลนี้ไว้' : `เปิด ${fspan(s)}`}</p></div>${FE.ids.length > 1 ? `<nav>${FE.ids.map(q => `<button class="${q === k ? 'on' : ''}" data-a="fest:see:${q}" aria-label="${FEST[q].n}">${ic('tk_' + q, 24)}</button>`).join('')}</nav>` : ''}</div><div class="fstabs">${T_.map(([q, n]) => `<button class="${q === t ? 'on' : ''}" data-a="fest:tab:${q}">${n}${bad[q] ? '<s></s>' : ''}</button>`).join('')}</div><div class="fbody">${FTAB[t](k, F, m, on)}</div>`;
+};
+let festRaf = 0;
+UI.after_fest = function () {
+  $('#win').dataset.f = FE.v; cancelAnimationFrame(festRaf); const c = $('#festcv'), t0 = FE.sc0 ??= performance.now(); if (!c) return; const L = [...document.querySelectorAll('#wbody canvas[data-fm]')]; let last = 0;
+  const d = t => { if (!c.isConnected || UI.win !== 'fest') return; festRaf = requestAnimationFrame(d); if (t - last < 60) return; last = t; const u = (t - t0) / 1000; festScene(c.getContext('2d'), FE.v, 480, 170, u); for (const q of L) { const g = q.getContext('2d'), m = META.monsters[MOBS[q.dataset.fm].sheet], im = IMG['m_' + MOBS[q.dataset.fm].sheet]; g.clearRect(0, 0, 110, 110); if (!im.ok) continue; const s = Math.min(1, 108 / m.h, 150 / m.w); g.imageSmoothingEnabled = false; g.save(); g.translate(55, 110 - Math.round((m.h - m.ay) * s) - 4); g.scale(s, s); g.drawImage(im, (u * 5 | 0) % 4 * m.w * (m.k || 1), 0, m.w * (m.k || 1), m.h * (m.k || 1), -m.ax, -m.ay, m.w, m.h); g.restore(); } }; festRaf = requestAnimationFrame(d);
+};
+document.addEventListener('change', e => { if (e.target.dataset?.fest === 'auto') S.fauto = e.target.checked; });
+ACTS.fest = (a, v) => {
+  const k = FE.v, on = FE.on(k), m = FE.me(k), tk = 'tk_' + k, re = () => { refresh(); UI.dirty = 1; FE.hudT = 0; UI.open('fest', true); }, give = L => { let s = ''; for (const [q, n] of L) { if (q === 'cos') { const c = fcos(k, 'sr')[0] || fcos(k)[0]; if (c) { cosGet(c.id); s += (s ? ' · ' : '') + c.n; } continue; } S.it[q] = (S.it[q] || 0) + n; s += (s ? ' · ' : '') + `${goodOf(q).n} x${n}`; } Snd.play('level'); UI.toast('ได้รับ ' + s, 'gold'); save(); };
+  if (a === 'tab') { FE.tab = v; Snd.play('open'); UI.open('fest', true); $('#wbody').scrollTop = 0; return; } if (a === 'see') { FE.v = v; if (FE.on(v) && FE.tab === 'cal') FE.tab = 'main'; else if (!FE.on(v)) FE.tab = 'main'; UI.open('fest', true); $('#wbody').scrollTop = 0; return; } if (!on) return UI.toast('เทศกาลนี้ยังไม่เปิด', '#ff9aa8');
+  if (a === 'buy') { const [q, n, p, lim] = FSH(k)[+v] || [], b = m.b[q] || 0; if (!q || (S.it[tk] || 0) < p || lim && b >= lim) return; S.it[tk] -= p; m.b[q] = b + 1; give([[q, n]]); re(); }
+  if (a === 'cos') { const x = COS[v]; if (!x || x.fs !== k || COSS().own[v] || (S.it[tk] || 0) < FCP[x.r]) return; S.it[tk] -= FCP[x.r]; cosGet(v); Snd.play('level'); UI.toast(`ได้ของตกแต่ง ${x.n}`, 'gold'); save(); re(); }
+  if (a === 'q') { const Q = FMIS.find(q => q[0] === v); if (!Q || (m.q[v] || 0) < Q[2] || m.qd.includes(v)) return; m.qd.push(v); m.pt += Q[4]; give([[tk, Q[3]]]); re(); }
+  if (a === 'ms') { const i = +v, Q = FMS[i]; if (!Q || m.pt < Q[0] || m.ms.includes(i)) return; m.ms.push(i); give(Q[1](k)); re(); }
+};
+// ---------------------------------------------------------------- HUD button and the melon bar
+{ const h0 = UI.hud; UI.hud = function () { h0.call(this); const e = $('#festb'), k = FE.ids[0]; if (!e) return; e.hidden = !k || !!G.Z.D.mode; if (!k || FE.hudT > performance.now()) return; FE.hudT = performance.now() + 4000; const m = FE.me(k), n = { xmas: FE.gift && `${FE.gift}/5`, winter: FE.snow && `${FE.snow}/5`, songkran: FE.w && `น้ำ ${FE.w}`, easter: FE.eggs.size && `${FE.eggs.size}/5` }[k], hot = FMIS.some(([q, , c]) => (m.q[q] || 0) >= c && !m.qd.includes(q)) || FMS.some(([p], i) => m.pt >= p && !m.ms.includes(i)), sg = k + n + hot; if (e.dataset.s === sg) return; e.dataset.s = sg; e.dataset.f = k; e.innerHTML = `${ic('tk_' + k, 32)}<b${n ? '' : ' class="t"'}>${n || FEST[k].s}</b>${hot ? '<s></s>' : ''}`; }; }
+const festNeedle = t => { const u = t * .85 % 2; return u < 1 ? u : 2 - u; };
+function festBar() { let e = $('#fbar'); if (!FE.bar) { e?.remove(); return; } if (!e) { e = document.createElement('button'); e.id = 'fbar'; e.setAttribute('aria-label', 'ทุบแตงโม'); e.innerHTML = '<b>แตะตอนเข็มอยู่ตรงกลาง</b><span><i></i></span><em>ทุบ!</em>'; e.addEventListener('pointerdown', v => { v.preventDefault(); v.stopPropagation(); FE.smash(); }); document.getElementById('hud').append(e); } }
+const festBarMove = () => { const i = $('#fbar i'); if (i) i.style.left = festNeedle(FE.bar.t) * 100 + '%'; };
+addEventListener('keydown', e => { if (FE.bar && e.key === ' ') { e.preventDefault(); e.stopPropagation(); FE.smash(); } }, true);
+
+// ---------------------------------------------------------------- GM: open, close, dates
+const fiso = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }, fpar = v => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(v || ''); return m ? new Date(+m[1], m[2] - 1, +m[3]).getTime() : NaN; };
+window.GMX = window.GMX || {}; GMX.fest = { n: 'เทศกาล', html(b) {
+  const k = GMS.fest ||= FE.ids[0] || 'xmas', s = FE.st(k), now = Date.now(), dn = Math.max(0, Math.floor((now - s.a) / FDAY)), dl = Math.max(1, Math.ceil((s.e - now) / FDAY)), dt = (id, l, v) => `<label class="gf">${l}<input id="${id}" type="date" value="${fiso(v)}"></label>`, nm = (id, l, v) => `<label class="gf">${l}<input id="${id}" type="number" min="0" max="365" value="${v}"></label>`;
+  return `<div class="gmrow">${FKEYS.map(q => { const t = FE.st(q); return `<button class="btn sm${q === k ? ' gold' : ''}" data-a="gm:fsel:${q}">${ic('tk_' + q, 24)}${FEST[q].s}${t.on ? ' (เปิด)' : ''}</button>`; }).join('')}</div>
+  <h4>${FEST[k].n}: ${s.on ? 'เปิดอยู่' : 'ปิดอยู่'}</h4><p>${s.by === 'auto' ? 'ทำงานตามวันจริงอัตโนมัติ' : s.by === 'gm' ? 'GM กำหนดวันเอง' : 'GM ปิดไว้ จะไม่เปิดเองจนกว่าจะเลือกอัตโนมัติ'}${s.by === 'off' ? '' : ` · ${fspan(s)}`}</p>
+  <div class="btns">${b('fon', 'เปิดเลย 7 วัน', 'gold')}${b('foff', 'ปิด')}${b('fauto', 'อัตโนมัติตามวันจริง', s.by === 'auto' ? 'gold' : '')}</div>
+  <h4>ตั้งวันเริ่มและวันหมดอายุ</h4><div class="gr">${dt('g_fa', 'วันเริ่ม', s.on ? s.a : fday0())}${dt('g_fe', 'วันสุดท้าย', s.on ? s.e - 1 : fday0() + 6 * FDAY)}${b('fdate', 'ใช้วันที่นี้')}</div>
+  <div class="gr">${nm('g_fn', 'เริ่มมาแล้ว (วัน)', s.on ? dn : 0)}${nm('g_fl', 'เหลืออีก (วัน)', s.on ? dl : 7)}${b('fdays', 'ใช้จำนวนวันนี้')}</div>
+  <h4>ทดสอบ</h4><div class="btns">${b('fboss', 'เรียกบอสเทศกาล')}${b('ftok', 'เหรียญเทศกาล +500')}${b('fpt', 'คะแนน +500')}${b('fitem', 'ของเทศกาลอย่างละ 10')}${b('fcos', 'ของตกแต่งเทศกาลนี้ครบชุด')}</div><div class="btns">${b('fallon', 'เปิดทุกเทศกาลพร้อมกัน')}${b('fallauto', 'คืนค่าอัตโนมัติทั้งหมด')}</div><p class="dim">เมื่อเปิดหรือปิด เกมจะโหลดใหม่ 1 ครั้งเพื่อจัดของตกแต่งและมอนสเตอร์ทุกแผนที่</p>`;
+} };
+{ const set = (k, a, e) => { FCFG.L[k] = { m: 'on', a, e, d: a + 3 * FDAY }; }, go = t => { FCFG.save(); FE.nx = 0; done(t + (G.Z.D.mode ? ' (จะจัดแผนที่เมื่อออกจากดันเจียน)' : '')); }, K = () => GMS.fest || 'xmas';
+Object.assign(GM, {
+  fsel(k) { GMS.fest = k; UI.open('gm', true); }, fon() { set(K(), fday0(), fday0() + 7 * FDAY); go(`เปิด${FEST[K()].n}`); }, foff() { FCFG.L[K()] = { m: 'off' }; go(`ปิด${FEST[K()].n}`); }, fauto() { delete FCFG.L[K()]; go(`${FEST[K()].n}ทำงานตามวันจริง`); },
+  fdate() { const a = fpar(gv('g_fa')), e = fpar(gv('g_fe')); if (isNaN(a) || isNaN(e)) return UI.toast('เลือกวันที่ให้ครบก่อน', '#ff9aa8'); if (e < a || e + FDAY <= Date.now()) return UI.toast('วันสุดท้ายต้องไม่อยู่ก่อนวันเริ่มหรือก่อนวันนี้', '#ff9aa8'); set(K(), a, new Date(new Date(e).getFullYear(), new Date(e).getMonth(), new Date(e).getDate() + 1).getTime()); go(`ตั้งวัน${FEST[K()].n}แล้ว`); },
+  fdays() { const n = gn(gv('g_fn'), 0, 365), l = gn(gv('g_fl'), 1, 365), d = new Date(), at = q => new Date(d.getFullYear(), d.getMonth(), d.getDate() + q).getTime(); set(K(), at(-n), at(l)); go(`${FEST[K()].n} เริ่มมาแล้ว ${n} วัน เหลือ ${l} วัน`); },
+  fallon() { for (const k of FKEYS) set(k, fday0(), fday0() + 7 * FDAY); go('เปิดทุกเทศกาล'); }, fallauto() { FCFG.L = {}; go('ทุกเทศกาลทำงานตามวันจริง'); },
+  fboss() { const k = K(); if (!FE.on(k)) return UI.toast('เปิดเทศกาลนี้ก่อน', '#ff9aa8'); if (!G.Z.D.mobs?.length || G.Z.D.mode) return UI.toast('เรียกบอสได้ในแผนที่ล่ามอนสเตอร์', '#ff9aa8'); const s = festXY(1, 60, 300) || { x: P.x, y: P.y }; FE.boss(k, s); done('เรียกบอสแล้ว'); },
+  ftok() { S.it['tk_' + K()] = (S.it['tk_' + K()] || 0) + 500; done('เพิ่มเหรียญเทศกาลแล้ว'); }, fpt() { FE.me(K()).pt += 500; done('เพิ่มคะแนนแล้ว'); }, fitem() { for (const p of ['fd_', 'fg_']) S.it[p + K()] = (S.it[p + K()] || 0) + 10; done('เพิ่มของเทศกาลแล้ว'); }, fcos() { for (const x of fcos(K())) cosGet(x.id); done('ได้ของตกแต่งครบชุด'); },
+}); }

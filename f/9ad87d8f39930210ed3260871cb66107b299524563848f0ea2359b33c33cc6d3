@@ -1,0 +1,124 @@
+// The collection book and the titles: everything the hero has ever met is counted here; full pages give small lasting bonuses.
+'use strict';
+/** one place that hears about every deed: TRK('kill'), TRK('win_tow') ... The season missions and the titles read it. */
+const CXS = () => { const c = S.cx ||= {}; c.n ||= {}; c.got ||= {}; c.t ||= {}; c.g ||= {}; return c; };
+const TRK_L = [], TRK = (k, n = 1) => { if (!S || G.title || G.trial) return; const c = CXS(); c.n[k] = (c.n[k] || 0) + n; for (const f of TRK_L) f(k, n); };
+const cxN = k => S.cx?.n?.[k] || 0;
+const BST = { ...COSBT, goldp: 'ทองที่ได้ +%%', dropp: 'โอกาสดรอป +%%', xpp: 'EXP +%%', def: 'DEF +%', defp: 'DEF +%%', allstat: 'ทุกสเตตัส +%', spdp: 'ความเร็วเดิน +%%' };
+const bsT = b => Object.entries(b).map(([k, v]) => (BST[k] || k.toUpperCase() + ' +%').replace('%', v)).join(' · ');
+/** relics are found by treasure hunting, happenings on the open maps: both lists are filled by their own files */
+const RELICS = {}, HAPS = {};
+const CXK = {
+  mob: { n: 'มอนสเตอร์', i: 'ui_quest', d: 'ล้มได้ตัวแรกจะบันทึก', L: () => Object.keys(MOBS).filter(k => !MOBS[k].boss && !MOBS[k].ev && zoneOfMob(k)), has: k => S.book[k] > 0, q: k => S.book[k] || 0, nm: k => MOBS[k].n, sub: k => 'Lv.' + MOBS[k].lv, b: { atkp: 1, matkp: 1 } },
+  boss: { n: 'บอส', i: 'ui_boss', d: 'ล้มบอสบนแผนที่หรือในห้องบอสโลก', L: () => Object.keys(MOBS).filter(k => MOBS[k].boss && !MOBS[k].ev && (zoneOfMob(k) || WBOSS[k] || S.book[k])), has: k => S.book[k] > 0 || S.modes.boss.win[k] > 0, q: k => Math.max(S.book[k] || 0, S.modes.boss.win[k] || 0), nm: k => MOBS[k].n, sub: k => 'Lv.' + MOBS[k].lv, b: { atkp: 1, matkp: 1, hpp: 1 } },
+  evm: { n: 'มอนสเตอร์เทศกาล', i: 'mn_fest', d: 'พบบนแผนที่ในช่วงเทศกาล', L: () => Object.keys(MOBS).filter(k => MOBS[k].ev && !MOBS[k].boss), has: k => S.book[k] > 0, q: k => S.book[k] || 0, nm: k => MOBS[k].n, sub: k => FEST[MOBS[k].ev]?.s || FEST[MOBS[k].ev]?.n || '', b: { dropp: 1 } },
+  evb: { n: 'บอสเทศกาล', i: 'ui_boss', d: 'บอสที่เกิดเฉพาะช่วงเทศกาล', L: () => Object.keys(MOBS).filter(k => MOBS[k].ev && MOBS[k].boss), has: k => S.book[k] > 0, q: k => S.book[k] || 0, nm: k => MOBS[k].n, sub: k => FEST[MOBS[k].ev]?.s || FEST[MOBS[k].ev]?.n || '', b: { atkp: 1, matkp: 1 } },
+  card: { n: 'การ์ด', i: 'card', d: 'การ์ดที่เคยได้', L: () => Object.keys(CARDS), has: k => cardFound(S, k), q: k => S.cards[k] || 0, nm: k => CARDS[k].n, b: { dropp: 1 } },
+  pet: { n: 'สัตว์เลี้ยง', i: 'petegg', d: 'สัตว์เลี้ยงที่มี', L: () => PIDS, has: k => !!PTS().own[k], nm: k => PETS[k].n, b: { hpp: 1 } },
+  cos: { n: 'ของตกแต่ง', i: 'costicket', d: 'ของตกแต่งที่มี', L: () => COSL.map(x => x.id), has: k => !!COSS().own[k], nm: k => COS[k].n, b: { spp: 2 } },
+  fit: { n: 'ชุดของตกแต่ง', i: 'mn_costume', d: 'ชุดจากตู้ชุด นับรวมทุกตัวละครในไอดี', L: () => Object.keys(FITS), has: k => !!FIT.s().own[k], nm: k => FITS[k].n, sub: k => fitC(FITS[k].cls), b: { spp: 1, hpp: 1 } },
+  leg: { n: 'พลังตำนาน', i: 'ui_legend', d: 'พลังของในตำนานที่สายอาชีพนี้ใช้ได้', L: () => legsOf(S.cls).map(g => g.id), has: k => !!S.leg?.seen?.[k], nm: k => LEG[k].n, b: { crit: 1 } },
+  map: { n: 'แผนที่', i: 'ui_map', d: 'แผนที่ที่ค้นพบ', L: () => ZORDER, has: k => S.open.includes(k), nm: k => ZONES[k].n, sub: k => zoneLv(k), b: { spdp: 1, xpp: 1 } },
+  rel: { n: 'วัตถุโบราณ', i: 'relic1', d: 'พบในห้องลับของการล่าสมบัติ', L: () => Object.keys(RELICS), has: k => S.hunt?.rel?.[k] > 0, q: k => S.hunt?.rel?.[k] || 0, nm: k => RELICS[k].n, b: { goldp: 2, dropp: 1 } },
+  hap: { n: 'เหตุการณ์', i: 'ui_hap', d: 'เหตุการณ์สุ่มบนแผนที่ที่เคยเจอ', L: () => Object.keys(HAPS), has: k => S.hap?.seen?.[k] > 0, q: k => S.hap?.seen?.[k] || 0, nm: k => HAPS[k].n, b: { xpp: 1 } },
+};
+const CXT = [.25, .5, .75, 1], cxC = {};
+/** what the first tap on a found picture gives, by page; cards, costumes and monsters pay by their rank */
+const CXG = {
+  mob: k => MOBS[k].lv >= 70 ? { crystal: 1 } : MOBS[k].lv >= 36 ? { optstone: 1 } : { ore: 3 }, boss: () => ({ dia: 3, awaken: 1 }), evm: () => ({ crystal: 2 }), evb: () => ({ dia: 5, awaken: 1 }), card: k => ({ dia: [1, 2, 3, 6][CARDS[k].rar] }),
+  pet: k => ({ dia: { r: 1, sr: 3, ssr: 8 }[PETS[k].r] || 1, petfood: 3 }), cos: k => ({ dia: { r: 1, sr: 2, ssr: 6 }[COS[k].r] }), fit: () => ({ dia: 50, clothbit: 20 }), leg: () => ({ lgcore: 1 }), map: () => ({ runedust: 5 }), rel: () => ({ dia: 5 }), hap: () => ({ dia: 2 }),
+};
+/** [found, all, pictures with something to take, page rewards to take], counted at most once a second */
+const cxNum = k => { const c = cxC[k]; if (c && c.s === S && performance.now() - c.t < 1000) return c.v; const c1 = CXS(), L = CXK[k].L(), H = L.filter(CXK[k].has), G_ = c1.g[k] || {}, n = L.length; let m = 0; for (let g = c1.got[k] || 0; n && g < 4 && H.length >= Math.ceil(n * CXT[g]); g++) m++; const v = [H.length, n, H.reduce((a, x) => a + !G_[x], 0), m]; cxC[k] = { s: S, t: performance.now(), v }; return v; };
+const cxAll = () => Object.keys(CXK).reduce((a, k) => a + cxNum(k)[2] + cxNum(k)[3], 0), cxReady = () => cxAll() > 0, cxGift = i => ({ dia: [2, 4, 8, 20][i], chest3: i > 1 ? i - 1 : 0, chest2: i < 2 ? i + 1 : 0, costicket: [0, 0, 1, 2][i], fitticket: [0, 0, 1, 2][i] });
+/** takes everything on one page into the pile R; returns how many */
+const cxTake = (k, R, one) => { const c = CXS(), G_ = c.g[k] ||= {}; let n = 0; const add = o => { for (const i in o) R[i] = (R[i] || 0) + o[i]; n++; }; if (one !== 0) for (const x of one ? [one] : CXK[k].L()) if (CXK[k].L().includes(x) && CXK[k].has(x) && !G_[x]) { G_[x] = 1; add(CXG[k](x)); } delete cxC[k]; if (!one) for (let m = cxNum(k)[3]; m > 0; m--) { add(cxGift(c.got[k] || 0)); c.got[k] = (c.got[k] || 0) + 1; } delete cxC[k]; return n; };
+const cxLoot = o => Object.entries(o).filter(x => x[1] > 0).map(([i, n]) => `${goodOf(i).n} x${fmt(n)}`).join(' · ');
+const cxPct = () => { let a = 0, n = 0; for (const k in CXK) { const [x, y] = cxNum(k); if (y) { a += x / y; n++; } } return n ? a / n : 0; };
+
+// ---------------------------------------------------------------- titles: [name, what to do, have, need, bonus, grade 0-3]
+const bossW = () => Object.values(S.modes.boss.win).reduce((a, v) => a + v, 0), sum = o => Object.values(o || {}).reduce((a, v) => a + (+v || 0), 0);
+const TTL = {
+  new: ['นักเดินทางหน้าใหม่', 'ถึง Lv.10', () => S.lv, 10, { hpp: 1 }, 0], adv: ['นักผจญภัย', 'ถึง Lv.50', () => S.lv, 50, { hpp: 2 }, 1], vet: ['ผู้กล้าแห่งอรุณา', 'ถึง Lv.90', () => S.lv, 90, { hpp: 3 }, 2], max: ['ตำนานอรุณา', `ถึง Lv.${MAXLV}`, () => S.lv, MAXLV, { allstat: 5 }, 3],
+  k1: ['มือปราบ', 'ล้มมอน 1,000 ตัว', () => S.kills, 1000, { atkp: 1, matkp: 1 }, 0], k2: ['ผู้กวาดล้าง', 'ล้มมอน 10,000 ตัว', () => S.kills, 10000, { atkp: 2, matkp: 2 }, 1], k3: ['พายุสังหาร', 'ล้มมอน 50,000 ตัว', () => S.kills, 50000, { atkp: 3, matkp: 3 }, 3],
+  b1: ['นักล่าบอส', 'ล้มบอส 20 ตัว', () => S.bossK, 20, { atkp: 1, matkp: 1 }, 1], b2: ['ผู้สยบราชัน', 'ล้มบอส 200 ตัว', () => S.bossK, 200, { atkp: 2, matkp: 2, hpp: 1 }, 2], wb: ['ปราการของโลก', 'ชนะห้องบอสโลก 30 ครั้ง', bossW, 30, { hpp: 4 }, 2],
+  slime: ['เพื่อนไม่คบของวุ้น', 'ล้มวุ้นรวม 500 ตัว', () => Object.keys(S.book).reduce((a, k) => a + (/slime/.test(k) ? S.book[k] : 0), 0), 500, { hpreg: 10 }, 0],
+  map1: ['นักเดินทาง', 'ค้นพบ 25 แผนที่', () => S.open.length, 25, { spdp: 2 }, 0], map2: ['นักทำแผนที่', 'ค้นพบ 60 แผนที่', () => S.open.length, 60, { spdp: 3 }, 1], map3: ['ผู้เดินรอบโลก', 'ค้นพบทุกแผนที่', () => S.open.length, () => ZORDER.length, { spdp: 5, xpp: 2 }, 3],
+  tow1: ['ผู้ปีนหอ', 'หอคอยชั้น 20', () => S.modes.tow.best, 20, { hpp: 2 }, 1], tow2: ['เจ้าหอคอย', 'หอคอยชั้น 60', () => S.modes.tow.best, 60, { atkp: 2, matkp: 2 }, 2], inf: ['ผู้หลงมิติ', 'ดันเจียนไร้สิ้นสุดชั้น 20', () => S.modes.inf.best, 20, { spp: 5 }, 1],
+  pvp1: ['นักสู้ลานประลอง', 'ชนะลานประลอง 20 ครั้ง', () => S.modes.pvp.w, 20, { crit: 2 }, 1], pvp2: ['ราชันสังเวียน', 'ชนะลานประลอง 150 ครั้ง', () => S.modes.pvp.w, 150, { crit: 4, flee: 5 }, 2],
+  nem: ['ผู้ไร้คู่ปรับ', 'ชนะคู่ปรับ 10 ครั้ง', () => S.nem?.kill || 0, 10, { atkp: 2, matkp: 2 }, 2], mate: ['เพื่อนตาย', 'ความผูกพันคู่หู 600', () => Math.max(0, ...Object.values(S.mate?.by || {}).map(r => r.p || 0)), 600, { hpp: 2, hpreg: 10 }, 1],
+  card1: ['นักสะสมการ์ด', 'มีการ์ด 30 ใบ', () => cxNum('card')[0], 30, { dropp: 2 }, 1], card2: ['ปรมาจารย์การ์ด', 'มีการ์ด 100 ใบ', () => cxNum('card')[0], 100, { dropp: 4 }, 3], pet: ['คนรักสัตว์', 'มีสัตว์เลี้ยง 20 ตัว', () => cxNum('pet')[0], 20, { hpp: 2 }, 1], cos: ['ดาวเด่นแฟชั่น', 'มีของตกแต่ง 60 ชิ้น', () => cxNum('cos')[0], 60, { spp: 4 }, 1], leg: ['ผู้ถือตำนาน', 'พบพลังตำนาน 6 แบบ', () => cxNum('leg')[0], 6, { atkp: 2, matkp: 2 }, 2],
+  gold: ['เศรษฐีหน้าใหม่', 'ถือทอง 1 ล้าน', () => S.gold, 1e6, { goldp: 3 }, 1], gold2: ['ราชาพ่อค้า', 'ถือทอง 20 ล้าน', () => S.gold, 2e7, { goldp: 6 }, 3], up: ['มือค้อนเทวดา', 'ตีบวกสำเร็จ 100 ครั้ง', () => cxN('up'), 100, { defp: 3 }, 1], chest: ['จมูกไวเรื่องหีบ', 'เปิดหีบบนแผนที่ 50 ใบ', () => cxN('chest'), 50, { goldp: 3 }, 0],
+  hap1: ['คนชอบยุ่ง', 'พบเหตุการณ์สุ่ม 15 ครั้ง', () => sum(S.hap?.seen), 15, { xpp: 2 }, 0], hap2: ['ผู้เปลี่ยนชะตา', 'พบเหตุการณ์สุ่ม 100 ครั้ง', () => sum(S.hap?.seen), 100, { xpp: 5 }, 2], kind: ['หัวใจทองคำ', 'ช่วยคนในเหตุการณ์ 20 ครั้ง', () => S.hap?.kind || 0, 20, { hpreg: 15, hpp: 1 }, 1], dark: ['คนใจดำ', 'เลือกทางร้ายในเหตุการณ์ 10 ครั้ง', () => S.hap?.dark || 0, 10, { crit: 3 }, 1],
+  inv1: ['ผู้พิทักษ์เมือง', 'ป้องกันเมืองสำเร็จ 3 ครั้ง', () => S.inv?.win || 0, 3, { defp: 4 }, 1], inv2: ['กำแพงมีชีวิต', 'ป้องกันเมืองสำเร็จ 25 ครั้ง', () => S.inv?.win || 0, 25, { defp: 6, hpp: 3 }, 3], hunt1: ['นักขุดสมบัติ', 'เปิดห้องลับ 5 ห้อง', () => S.hunt?.done || 0, 5, { goldp: 3 }, 1], hunt2: ['นักโบราณคดี', 'พบวัตถุโบราณครบ', () => cxNum('rel')[0], () => Object.keys(RELICS).length || 12, { goldp: 5, dropp: 3 }, 3],
+  tb1: ['ผู้ท้าทายขีดจำกัด', 'ชนะบอสท้าทายระดับ 8', () => S.tb?.top || 0, 8, { atkp: 2, matkp: 2 }, 2], tb2: ['ผู้ไร้เงื่อนไข', 'ชนะบอสท้าทายระดับ 20', () => S.tb?.top || 0, 20, { atkp: 4, matkp: 4 }, 3], all: ['สารานุกรมเดินได้', 'สมุดสะสมรวม 80%', () => Math.floor(cxPct() * 100), 80, { allstat: 4 }, 3],
+};
+const TTC = ['#d8d0ec', '#7fd0ff', '#ffb0f0', '#ffd860'], ttNeed = k => typeof TTL[k][3] === 'function' ? TTL[k][3]() : TTL[k][3], ttHas = k => !!S.cx?.t?.[k], ttNow = () => TTL[S.cx?.on] && ttHas(S.cx.on) ? S.cx.on : null;
+/** gives every title whose condition has just been met */
+function ttCheck() { const c = CXS(), L = []; for (const k in TTL) if (!c.t[k] && TTL[k][3] !== undefined) { let v = 0; try { v = TTL[k][2](); } catch (e) { continue; } if (v >= ttNeed(k)) L.push(k); } if (L.length > 2) { for (const k of L) c.t[k] = Date.now(); c.on ??= L[0]; UI.toast(`ได้ฉายาใหม่ ${L.length} อัน ดูที่สมุดสะสม`, 'gold'); refresh(); save(); } else L.forEach(ttGive); }
+function ttGive(k) { const c = CXS(); if (c.t[k] || !TTL[k]) return; c.t[k] = Date.now(); c.on ??= k; UI.toast(`ได้ฉายา "${TTL[k][0]}"`, TTC[TTL[k][5]]); UI.sys(`★ ${S.name} ได้รับฉายา "${TTL[k][0]}"`); refresh(); UI.dirty = 1; save(); }
+(window.XBS ||= []).push(s => { const t = {}, c = s.cx; if (!c) return t; const add = (b, m = 1) => { for (const k in b) t[k] = (t[k] || 0) + b[k] * m; }; for (const k in c.got || {}) if (CXK[k]) add(CXK[k].b, c.got[k]); if (TTL[c.on] && c.t?.[c.on]) add(TTL[c.on][4]); return t; });
+/** the title an AI player wears: about one in five, always the same one for the same player */
+const ttBot = q => { const h = (q.i * 7919 + 13) % 100; if (h > 21) return null; const L = q.lv >= 100 ? ['vet', 'b2', 'tow2', 'map3', 'pvp2', 'wb', 'k3'] : q.lv >= 50 ? ['adv', 'k2', 'b1', 'map2', 'pvp1', 'tow1', 'card1', 'pet'] : ['new', 'k1', 'map1', 'slime', 'chest', 'hap1']; return L[h % L.length]; };
+{
+  const k0 = kill; kill = function (m, src) { const n = S?.kills, b = S?.bossK; k0(m, src); if (S && S.kills > n) { TRK('kill'); if (S.bossK > b) TRK('boss'); if (m.ev || m.d?.ev) TRK('fest'); } };
+  const e0 = endMode; endMode = function (t, good, ...a) { if (M && !M.duel) { TRK('mode'); TRK('mode_' + M.k); if (good) TRK('win_' + M.k); } return e0.call(this, t, good, ...a); };
+  const r0 = rfTry; rfTry = function (it) { const r = r0(it); if (r !== null) TRK('forge'); if (r === 'ok') TRK('up'); return r; };
+  const c0 = chests; chests = function () { const L = G.Z.treasure, n = L?.length ? L.reduce((a, c) => a + (c.at > G.t ? 1 : 0), 0) : 0; c0(); if (n || L?.length) { const d = L.reduce((a, c) => a + (c.at > G.t ? 1 : 0), 0) - n; if (d > 0) TRK('chest', d); } };
+  const q0 = claim; claim = function () { const a = S.q, b = S.bounty; q0(); if (S.q !== a || b && !S.bounty) TRK('quest'); };
+  const z0 = enterZone; enterZone = function (id, ...a) { const n = S?.open?.length; z0(id, ...a); if (S && !G.title && !ZONES[id]?.dyn) { TRK('zone'); if (S.open.length > n) TRK('newmap'); } };
+  let hf = 0; const t0 = tickHalf; tickHalf = function (e) { t0(e); if (e === P && !G.title && !G.trial && S && ++hf % 6 === 0) { ttCheck(); if (hf % 120 === 0) TRK('min'); } };
+  // a title is one line above the name; a phone shows only the hero's own
+  const l0 = SIM.layout; SIM.layout = function (d) { l0.call(this, d); const mob = isMob(), sm = Math.round(10 * d); let n = 0; for (const e of G.ents) { if (!e.hero) continue; e.pT = null; if (S.cx?.hide || !e.pN || mob && e !== P || n > 9) continue; const k = e === P ? ttNow() : e.rec ? ttBot(e.rec) : null; if (k) { e.pT = this.text(TTL[k][0], TTC[TTL[k][5]], sm, 600, d); n++; } } };
+  const p0 = SIM.plate; SIM.plate = function (g, e, x, y) { p0.call(this, g, e, x, y); const t = e.pT; if (t && e.pN) { const u = 1 / R.q, X = x - t.width * u / 2, Y = y - headUp(e) * R.z - (e.nfH || 0) - (t.height + 11 * R.d) * u; u === 1 ? g.drawImage(t, Math.round(X), Math.round(Y)) : g.drawImage(t, X, Y, t.width * u, t.height * u); } };
+  const h0 = UI.hud; UI.hud = function () { h0.call(this); if (!S || G.title) return; const e = $('#n_codex'); if (e && (this.cxT = (this.cxT || 0) + 1) % 10 === 1) e.hidden = !cxReady(); };
+}
+UI.titles.codex = 'สมุดสะสม';
+/** pages with a filter of their own: the choices and which one an entry belongs to */
+const CXF = { card: ['ใส่ส่วนไหน', () => SLOTS, k => CARDS[k].slot], cos: ['ประเภท', () => CCAT, k => COS[k].cat], fit: ['คลาส', () => Object.fromEntries([...new Set(Object.values(FITS).map(f => f.cls))].map(c => [c, fitC(c)])), k => FITS[k].cls] };
+/** what an entry does, and where to look for one that is missing */
+const CXD = { card: k => CARDS[k].d, cos: k => cbT(COS[k].b), fit: k => cbT(FITS[k].b), pet: k => PETS[k].d, leg: k => LEG[k].d, rel: k => RELICS[k].d || '' };
+const cxTile = (v, k) => {
+  const X = CXK[v], y = X.has(k), r = y && !CXS().g[v]?.[k], q = y && X.q ? X.q(k) : 0, sub = v === 'card' ? 'ใส่: ' + SLOTS[CARDS[k].slot] : v === 'cos' ? CCAT[COS[k].cat] + ' · ' + CRAR[COS[k].r].n : X.sub ? X.sub(k) : '', d = CXD[v]?.(k) || '', gift = Object.entries(CXG[v](k));
+  const pic = v === 'card' ? `<canvas class="cxc" data-k="${k}" width="144" height="208"></canvas>` : MOBS[k] ? MUI.mob(k) : v === 'pet' ? `<canvas data-cpet="${k}" width="64" height="64"></canvas>` : v === 'cos' ? cosIcon(k, 48) : v === 'fit' ? FIT.pic(k) : v === 'rel' ? ic(k, 48) : ic(v === 'leg' ? 'ui_legend' : v === 'map' ? 'ui_map' : X.i, 48);
+  const btn = r ? `<span class="btn gold">${gift.map(([i, n]) => ic(goodOf(i).ic || i, 20) + n).join(' ')} รับ</span>` : y ? '<span class="cxy">รับแล้ว</span>' : ({ card: MOBS[k], cos: 1, pet: 1 })[v] ? `<button class="btn" data-a="cdx:buy:${k}">ซื้อในตลาด</button>` : v === 'fit' ? `<button class="btn" data-a="fit:go:${FITS[k].cls}">ไปที่ตู้ชุด</button>` : '<span class="cxy no">ยังไม่พบ</span>';
+  return `<article class="t-${v} ${y ? 'y' : 'n'}${r ? ' rd' : ''}" data-x="${k}"><button class="cxp" data-a="cdx:tap:${k}" aria-label="${esc(X.nm(k))}${r ? ' แตะเพื่อรับของ' : ''}">${pic}${r ? '<i class="cxr">รับ</i>' : ''}</button><b>${esc(v === 'card' ? MOBS[k]?.n || X.nm(k) : X.nm(k))}</b>${sub ? `<small class="u">${sub}${q > 1 ? ` · ${fmt(q)}` : ''}</small>` : ''}${d ? `<small class="d">${esc(d)}</small>` : ''}${btn}</article>`;
+};
+/** the part above the pictures; drawn again after each reward without touching the pictures */
+UI.cxHead = function (v) {
+  const c = CXS(), tot = {}; for (const k in c.got) if (CXK[k]) for (const b in CXK[k].b) tot[b] = (tot[b] || 0) + CXK[k].b[b] * c.got[k];
+  const all = cxAll(), tn = Object.keys(TTL).filter(ttHas).length, tab = (k, t, n, r) => `<button class="${k === v ? 'on' : ''}" data-a="cdx:cat:${k}">${t} <small>${n}</small>${r ? '<i></i>' : ''}</button>`; let o = `<div class="cxb"><span>โบนัสถาวรจากสมุด: <b>${Object.keys(tot).length ? bsT(tot) : 'ยังไม่มี'}</b></span><button class="btn ${all ? 'gold' : ''}" data-a="cdx:all" ${all ? '' : 'disabled'}>รับทั้งหมด${all ? ` (${fmt(all)})` : ''}</button></div>
+<div class="cxk">${Object.entries(CXK).filter(([k]) => cxNum(k)[1]).map(([k, x]) => { const [a, n, m, g] = cxNum(k); return tab(k, x.n, a + '/' + n, m + g); }).join('')}${tab('ttl', 'ฉายา', tn + '/' + Object.keys(TTL).length)}</div>`;
+  if (v === 'ttl') return o; const [a, n, m, r] = cxNum(v), X = CXK[v], g = c.got[v] || 0, nx = g < 4 ? Math.ceil(n * CXT[g]) : n, F = CXF[v], f = this.cxf, L = X.L(), chip = (k, t, q) => `<button class="${f === k ? 'on' : ''}" data-a="cdx:f:${k}">${t} <small>${q}</small></button>`;
+  return `${o}<div class="cxm"><span>${g > 3 ? 'ได้โบนัสครบทุกขั้นแล้ว' : `สะสมครบ ${nx} ได้ <b>${bsT(X.b)}</b> และ${esc(cxLoot(cxGift(g)))}`}</span>${MUI.bar(a / Math.max(1, nx))}<button class="btn ${r ? 'gold' : ''}" data-a="cdx:claim:${v}" ${r ? '' : 'disabled'}>${g > 3 ? 'ครบ' : r ? 'รับ' : `${a}/${nx}`}</button></div>
+<div class="cxs">${F ? `<span>${F[0]}</span>` : ''}${chip('', 'ทั้งหมด', n)}${chip('rd', 'รับได้', m)}${F ? Object.entries(F[1]()).map(([k, t]) => [k, t, L.filter(x => F[2](x) === k).length]).filter(x => x[2]).map(x => chip(...x)).join('') : chip('y', 'มีแล้ว', a) + chip('n', 'ยังไม่มี', n - a)}</div>`;
+};
+UI.w_codex = function () {
+  this.cxf ||= ''; const c = CXS(), v = this.cxv = CXK[this.cxv] && cxNum(this.cxv)[1] || this.cxv === 'ttl' ? this.cxv : 'card', h = `<div id="cxhd">${this.cxHead(v)}</div>`;
+  if (v === 'ttl') {
+    ttCheck(); const on = ttNow(), L = Object.keys(TTL).filter(k => TTL[k][3] !== undefined || ttHas(k)).sort((a, b) => (ttHas(b) ? 1 : 0) - (ttHas(a) ? 1 : 0)), n = L.filter(ttHas).length;
+    return `${h}<div class="cxh"><span>ฉายาที่ใส่<b style="color:${on ? TTC[TTL[on][5]] : '#a89cb8'}">${on ? TTL[on][0] : 'ไม่ได้ใส่'}</b></span><span>มีแล้ว<b>${n}/${L.length}</b></span><button class="btn" data-a="cdx:hide">ฉายาบนแผนที่: ${c.hide ? 'ซ่อน' : 'แสดง'}</button></div><div class="cxt">${L.map(k => { const T_ = TTL[k], y = ttHas(k), v = y ? 0 : T_[2](), m = T_[3] === undefined ? 1 : ttNeed(k); return `<button class="${y ? 'y' : ''}${on === k ? ' on' : ''}" data-a="cdx:wear:${k}" ${y ? '' : 'disabled'}><b style="color:${y ? TTC[T_[5]] : ''}">${T_[0]}</b><small>${T_[1]}</small><small class="cb">${bsT(T_[4])}</small>${y ? `<u>${on === k ? 'ใส่อยู่ แตะเพื่อถอด' : 'แตะเพื่อใส่'}</u>` : `${MUI.bar(v / m)}<small>${fmt(Math.min(v, m))}/${fmt(m)}</small>`}</button>`; }).join('')}</div>`;
+  }
+  const X = CXK[v], f = this.cxf, G_ = c.g[v] || {}, L = X.L().filter(k => !f || (f === 'rd' ? X.has(k) && !G_[k] : f === 'y' ? X.has(k) : f === 'n' ? !X.has(k) : CXF[v]?.[2](k) === f));
+  return `${h}<div class="cxg">${L.map(k => cxTile(v, k)).join('') || '<p class="dim">ยังไม่มีรายการในหมวดนี้</p>'}</div>`;
+};
+/** pictures are drawn when they come into view */
+let cxIO = null;
+const cxPaint = c => {
+  if (c.dataset.k) { const k = c.dataset.k, g = c.getContext('2d'), d = () => { g.clearRect(0, 0, c.width, c.height); drawCard(g, k, 0, 0, 2); }, im = MOBS[k] && IMG['m_' + MOBS[k].sheet]; if (!MOBS[k]) return; d(); if (im && !im.ok) im.ready?.then(() => requestAnimationFrame(d)); return; }
+  const p = c.dataset.cpet, s = p ? PETS[p].sheet : MOBS[c.dataset.m].sheet, m = META.monsters[s], im = IMG['m_' + s]; if (!m) return;
+  const d = () => { const g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.clearRect(0, 0, 64, 64); if (p) { const z = Math.min(1, 62 / m.w, 60 / m.h); g.save(); g.translate(32, 62); g.scale(z, z); drawPet(g, p, m.ax - m.w / 2, m.ay - m.h + 1, 1, 0, 0, 0, 0); g.restore(); } else { const b = m.b || CARD_BB[c.dataset.m] || [m.ax - 20, m.ay - 40, 40, 40], z0 = Math.min(124 / b[2], 124 / b[3]), z = z0 >= 1 ? Math.min(3, Math.floor(z0)) : z0, w = Math.round(b[2] * z), h = Math.round(b[3] * z); c.width = c.height = 128; g.imageSmoothingEnabled = z < 1; g.drawImage(im, b[0], b[1], b[2], b[3], Math.round(64 - w / 2), 126 - h, w, h); } }; im.ok ? d() : im.ready?.then(d);
+};
+UI.after_codex = () => { const L = document.querySelectorAll('#wbody .cxg canvas'); cxIO?.disconnect(); if (!('IntersectionObserver' in window)) return L.forEach(cxPaint); cxIO = new IntersectionObserver(E => { for (const e of E) if (e.isIntersecting) { cxIO.unobserve(e.target); cxPaint(e.target); } }, { root: $('#wbody'), rootMargin: '240px' }); L.forEach(c => cxIO.observe(c)); };
+ACTS.cdx = (a, k) => {
+  const c = CXS(), v = UI.cxv, got = (R, n, t) => { if (!n) return; grant({ it: R }); refresh(); Snd.play(t ? 'level' : 'pick'); UI.toast(t || 'ได้ ' + cxLoot(R), 'gold'); };
+  if (a === 'cat') { UI.cxv = k; UI.cxf = ''; Snd.play('open'); } else if (a === 'f') UI.cxf = k || ''; else if (a === 'hide') { c.hide ^= 1; save(); } else if (a === 'wear') { if (ttHas(k)) { c.on = c.on === k ? '' : k; Snd.play('equip'); refresh(); save(); } }
+  else if (a === 'buy') { const n = v === 'card' ? CARDS[k].n : v === 'cos' ? COS[k].n : PETS[k].n; Object.assign(MKU, { tab: 'buy', pg: 0, see: null, det: 0, f: { ...MKU0, q: n, cat: v } }); Snd.play('open'); return UI.open('market'); }
+  else if (a === 'tap') { // the first tap takes the reward, later ones show the thing itself
+    if (!CXK[v]) return; const y = CXK[v].has(k), R = {}, n = y ? cxTake(v, R, k) : 0; if (n) { got(R, n); const t = document.querySelector(`#wbody [data-x="${k}"]`), o = $('#cxhd'); if (o) { const q = [...o.querySelectorAll('.cxk,.cxs')].map(x => x.scrollLeft); o.innerHTML = UI.cxHead(v); o.querySelectorAll('.cxk,.cxs').forEach((x, i) => x.scrollLeft = q[i]); } if (t) { t.classList.remove('rd'); t.querySelector('.cxr')?.remove(); t.querySelector('span.btn').outerHTML = '<span class="cxy">รับแล้ว</span>'; } return; }
+    if (v === 'card' && MOBS[k]) { UI.open('cards'); ACTS.cardsel(k); } else if (v === 'fit' && y) FIT.view(k); return;
+  }
+  else if (a === 'claim') { const R = {}, n = cxTake(k, R, 0); got(R, n, `${CXK[k].n} ได้โบนัสถาวร ${bsT(CXK[k].b)}${n > 1 ? ` ${n} ขั้น` : ''}`); }
+  else if (a === 'all') { const R = {}; let n = 0; for (const x in CXK) n += cxTake(x, R); got(R, n, `รับของแล้ว ${fmt(n)} รายการ`); if (n) UI.sys('สมุดสะสม: ได้ ' + cxLoot(R)); }
+  UI.open('codex', true); if (a === 'cat' || a === 'f') { $('#wbody').scrollTop = 0; document.querySelector('.cxk .on')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }
+};

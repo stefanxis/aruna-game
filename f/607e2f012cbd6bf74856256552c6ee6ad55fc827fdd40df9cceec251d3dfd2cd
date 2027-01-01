@@ -1,0 +1,62 @@
+// Stones of return: one stands in every town. Touch it and a fall or a return scroll brings the hero back there.
+// Also: auto battle using the scroll, the way stones of world 3, and what world 3 asks of a hero (mission page).
+'use strict';
+NPCART.savestone = [104, 152, 52, 146];
+const HOMES = () => Object.keys(ZONES).filter(z => ZONES[z].safe && !ZONES[z].dyn && !ZONES[z].mode);
+for (const z of HOMES()) NPCS['save_' + z] = { n: 'หินจุดเกิด', role: ZONES[z].n, art: 'savestone', stone: z, say: `แตะเพื่อจดจำ${ZONES[z].n}เป็นจุดเกิด ม้วนคัมภีร์กลับเมืองและการฟื้นที่เมืองจะพามาที่นี่`, act: ['sethome:' + z, 'ตั้งเป็นจุดเกิด'] };
+/** puts the stone on free ground a few steps from where people arrive */
+function addStone(Z, id) {
+  const k = 'save_' + id; if (!NPCS[k] || Z.npcs.some(n => n.k === k)) return; const cx = cell(Z.start.x), cy = cell(Z.start.y), ok = (x, y) => { for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const i = (y + b) * Z.W + x + a; if (x + a < 1 || y + b < 1 || x + a > Z.W - 2 || y + b > Z.H - 2 || Z.solid[i]) return false; } return Z.reach[y * Z.W + x] && !Z.npcs.some(n => Math.hypot(cell(n.x) - x, cell(n.y) - y) < 3.5) && !Z.portals.some(p => Math.hypot(cell(p.x) - x, cell(p.y) - y) < 5); };
+  let b = null, bd = 1e9; for (let y = -12; y <= 12; y++) for (let x = -12; x <= 12; x++) { const d = Math.abs(Math.hypot(x, y * 1.2) - 4.2) + (x > 0 ? 0 : .4) + (Math.abs(x) < 2 ? 3 : 0); if (d < bd && ok(cx + x, cy + y)) { bd = d; b = [cx + x, cy + y]; } } if (b) Z.npcs.push({ k, x: mid(b[0]), y: mid(b[1]) });
+}
+{ const g0 = getZone; getZone = function (id) { const Z = g0(id); if (Z && !Z.w3 && Z.npcs && !Z.stone && Z.D.safe && !Z.D.mode) { Z.stone = 1; addStone(Z, id); } return Z; }; }
+ACTS.sethome = z => { if (!ZONES[z]?.safe) return; S.home = z; Snd.play('levelup'); fx('heal', 0, 0, { follow: P }); UI.close(); UI.toast(`ตั้ง${ZONES[z].n}เป็นจุดเกิดแล้ว`, 'gold'); save(); homeTxt(); };
+/** names the town on the button of the death window and in the scroll's description */
+function homeTxt() { const b = document.querySelector('#death [data-a="revive:town"]'), n = ZONES[homeOf()].n; if (b) b.textContent = 'กลับ' + n; GOODS.scroll.d = `วาร์ปกลับจุดเกิดทันที (${n}) ตั้งจุดเกิดได้ที่หินจุดเกิดในทุกเมือง`; }
+{ const d0 = UI.death; UI.death = function (on) { if (on) homeTxt(); d0.call(this, on); }; const o0 = UI.open; UI.open = function (w, k) { if (w === 'bag' || w === 'shop') homeTxt(); return o0.call(this, w, k); };
+  const t0 = UI.talk; UI.talk = function (n, a) { const z = NPCS[n.k]?.stone; if (z && !a) NPCS[n.k].act = S.home === z || !S.home && z === 'town' ? null : ['sethome:' + z, 'ตั้งเป็นจุดเกิด']; t0.call(this, n, a); if (z && !a && !NPCS[n.k].act) { const w = this.w_npc; this.w_npc = () => w().replace(/<p>[^<]*<\/p>/, '<p>ที่นี่เป็นจุดเกิดของคุณอยู่แล้ว</p>'); this.open('npc', true); } }; }
+// ---------------------------------------------------------------- the way stones of world 3
+const W3W = {
+  fee: () => 1000 + S.lv * 20, list: () => ['suncity', ...W3.R.map(z => 'v_' + z)], open: z => z === 'suncity' || S.open.includes(z), stone: () => G.zone === 'suncity' ? 'sun_warp' : G.zone + '_warp',
+  can() { return worldOf(G.zone) === 3 && !!ZONES[G.zone].safe && !P.dead; },
+  go(z) { if (!this.can() || z === G.zone) return false; if (!this.open(z)) { UI.toast('ต้องเดินไปถึงหมู่บ้านนี้ก่อนหนึ่งครั้ง', '#ff9aa8'); return false; } const f = this.fee(); if (S.gold < f) { UI.toast('ทองไม่พอ', '#ff9aa8'); return false; } S.gold -= f; UI.close(); Snd.play('portal'); UI.fade(() => enterZone(z)); UI.dirty = 1; return true; },
+  /** the stone nearest to a point of the land, in tiles */
+  near(p, all) { let b = null, d = 1e9; for (const z of this.list()) if (all || this.open(z)) { const s = z === 'suncity' ? W3.C : W3.V[z.slice(2)], l = Math.hypot(p.x / T - s[0], p.y / T - s[1]); if (l < d) { d = l; b = z; } } return [b, d]; },
+};
+UI.titles.w3warp = 'หินนำทาง';
+UI.w_w3warp = function () {
+  const at = W3W.can(), f = W3W.fee(); return `<p>เลือกหมู่บ้านปลายทาง ค่าเดินทาง <b class="gold">${fmt(f)}</b> ทอง</p>${at ? '' : '<p class="dim">ใช้ได้ที่หินนำทางในเมืองหลวงและหมู่บ้านของโลก 3</p>'}${W3W.list().map(z => { const r = z === 'suncity' ? null : ZONES[z.slice(2)], o = W3W.open(z), h = z === G.zone; return `<div class="row${o ? '' : ' off'}"><div><b>${esc(ZONES[z].n)}</b><small>${r ? `${esc(r.n)} Lv.${r.lvl.join('–')}` : 'เมืองหลวง ร้านค้าและตู้สุ่มครบ'}</small></div>${h ? '<span class="lv">อยู่ที่นี่</span>' : `<button class="btn${o ? ' gold' : ''}" data-a="w3go:${z}" ${o && at && S.gold >= f ? '' : 'disabled'}>${o ? 'วาร์ป' : 'ยังไม่เคยไป'}</button>`}</div>`; }).join('')}`;
+};
+ACTS.w3go = z => { W3W.go(z); };
+// ---------------------------------------------------------------- what world 3 asks for, on top of the mission page
+{
+  const q0 = UI.w_quest; UI.w_quest = function () {
+    const h = q0.call(this); if (S.w3) return h; if (S.lv < 100 && !S.open.some(z => /^(ink|thorn)/.test(z))) return h; const L = w3Need(), all = L.every(o => o.ok), n = L.filter(o => o.ok).length;
+    return `<div class="w3q"><h3>เส้นทางสู่โลก 3 <b class="gold">${n}/${L.length}</b></h3><p>${all ? 'ผ่านครบแล้ว เดินเข้าซุ้มประตูหลังบัลลังก์กุหลาบได้เลย' : 'แผ่นดินกว้าง 10 เขต เขตละ 10 กิโลเมตร เดินถึงกันหมด เปิด PK ตลอดเวลา'}</p>${L.map(o => `<div class="row${o.ok ? ' ok' : ''}"><div><b>${o.ok ? '✓ ' : ''}${esc(o.n)}</b><small>${o.k ? `${esc(ZONES[zoneOfMob(o.k)].n)} Lv.${MOBS[o.k].lv}` : `ตอนนี้ Lv.${S.lv}`}</small></div>${o.ok || !o.k ? `<span class="lv">${fmt(o.v)}/${o.c}</span>` : `<button class="btn" data-a="mzgo:${zoneOfMob(o.k)}">ดูแผนที่</button>`}</div>`).join('')}${all ? '<div class="btns"><button class="btn gold" data-a="walk:suncity">เดินทางไปโลก 3</button></div>' : ''}</div>` + h;
+  };
+  ACTS.mzgo = z => { UI.mz = z; UI.mt = 'world'; UI.open('map'); };
+  const e0 = enterZone; enterZone = function (id, ...a) { const r = e0(id, ...a); if (ZONES[id]?.w3 && S && !G.title && !S.w3) { S.w3 = 1; UI.sys('★ เปิดโลก 3 แล้ว เข้าออกได้ตลอด'); UI.toast('โลก 3 เปิด PK ตลอดเวลา เมืองหลวงและหมู่บ้านเป็นเขตปลอดภัย', '#ff9a8a'); save(); } return r; };
+}
+// ---------------------------------------------------------------- auto battle: the scroll home and the way stones
+const AUTOH = {
+  t: 0,
+  /** a scroll in the bag, or bought on the spot when auto buying is on */
+  scroll() { if (S.it.scroll > 0) return true; const n = 3; if (S.auto.buy === false || S.gold < GOODS.scroll.p * n * 4) return false; S.gold -= GOODS.scroll.p * n; S.it.scroll = (S.it.scroll || 0) + n; return true; },
+  ok() { return S.auto.scr !== false && !P.dead && !G.Z.D.mode && !G.Z.D.dyn && !(this.t > G.t) && !(P.pkT > G.t) && !(M && !M.leaving) && G.zone !== homeOf(); },
+  home(why) { if (!this.ok() || !this.scroll()) return false; this.t = G.t + 60; S.it.scroll--; P.tgt = null; P.path = null; UI.toast(`ออโต้ใช้ม้วนกลับ${ZONES[homeOf()].n}: ${why}`, '#7fe8a0'); UI.fade(() => enterZone(homeOf())); UI.dirty = 1; return true; },
+  /** a point of the open land a map id stands for */
+  at: z => ZONES[z].safe ? W3E.start(z) : huntSpot(z),
+  /** a shorter way than walking? true when a scroll or a way stone was used, or the hero walks up to one */
+  way(z, dt) {
+    if (z === G.zone || P.dead) return false; const w = worldOf(z), h = homeOf(), here = worldOf(G.zone);
+    if (here === 3) {
+      const p = w === 3 ? this.at(z) : W3E.start('suncity'), d = Math.hypot(P.x - p.x, P.y - p.y) / T;
+      if (W3W.can()) { const [b, l] = W3W.near(p); if (b && b !== G.zone && d - l > 140 && S.gold >= W3W.fee() * 2) { const n = G.ents.find(e => e.kind === 'npc' && e.k === W3W.stone()); if (n && !goTo(P, n, 44, dt)) return true; return W3W.go(b); } return false; }
+      if (d < 260 || !this.ok()) return false; if (w !== 3) return this.home('เดินทางไกล'); if (worldOf(h) !== 3) return false; const [, l] = W3W.near(p); return d - l > 200 && this.home('เดินทางไกล');
+    }
+    if (!this.ok()) return false; return hops(G.zone, z) - (h === z ? 0 : hops(h, z)) > 2 && this.home('ทางลัดไป' + ZONES[z].n);
+  },
+};
+{
+  const a0 = autoTravel; autoTravel = function (z, dt) { return AUTOH.way(z, dt) || a0(z, dt); };
+}

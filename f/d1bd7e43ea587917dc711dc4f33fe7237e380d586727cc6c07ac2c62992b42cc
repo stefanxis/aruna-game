@@ -1,0 +1,19 @@
+// The three draw machines in the capital: tap one (or its name) and the hero walks up to it and the draw opens. Pictures and frames: tools/gen_mach.py
+'use strict';
+const MACH = {
+  N: { fit: ['ตู้ไพ่', 'สุ่มชุดของตกแต่ง'], cos: ['ตู้แคปซูล', 'สุ่มปีก หมวก ออร่า'], pet: ['ตู้ฟักไข่', 'สุ่มสัตว์เลี้ยง'] },
+  /** in a row on the map, xs in tiles; the ground they stand on is closed from end to end */
+  put(K, xs, y) {
+    const Z = K.Z; Z.mach = Object.keys(this.N).map((k, i) => { const m = META.mach['mach_' + k], o = { k, x: Math.round(xs[i] * 32 + 16), y: y * 32 + 24, m }; Z.props.push({ n: 'mach_' + k, im: 'mach', x: o.x, y: o.y, m, big: true, cx: Math.round(xs[i]), cy: y, o: {} }); Z.lights.push({ x: o.x, y: o.y - m.h * .6, r: m.lr, c: m.light, night: 1 }); return o; });
+    for (let x = Math.floor(xs[0] - .4); x <= Math.ceil(xs[2] + .4); x++) { Z.solid[K.ix(x, y)] = 1; for (let j = -3; j < 3; j++) Z.keep[K.ix(x, y + j)] = 1; }
+  },
+  /** picture for a window: middle of the foot at x,y, one picture pixel per pixel */
+  draw(g, k, x, y, t) { const m = META.mach['mach_' + k], im = IMG.mach, w = m.w * 2, h = m.h * 2; if (im.ok) g.drawImage(im, Math.floor(t * m.fps) % m.f * w, m.y, w, h, Math.round(x - m.ax * 2), Math.round(y - m.ay * 2), w, h); },
+  at(x, y) { return (G.Z.mach || []).find(o => Math.abs(o.x - x) < 36 && y < o.y + 14 && y > o.y - o.m.h - 14); },
+  open(o) { face(P, o); setAnim(P, 'idle'); if (o.k === 'pet') return UI.open('hatch'); UI.open(o.k === 'fit' ? 'fitg' : 'gacha'); },
+  tags(z, d) { const g = R.g; for (const o of G.Z.mach || []) { const x = sx(o.x) * z, y = (sy(o.y) - o.m.ay - 2) * z; if (x < -90 || y < -20 || x > R.cv.width + 90 || y > R.cv.height + 60) continue; const N = this.N[o.k]; npcTag(g, o.tag ||= { name: N[0] }, x, y, d, Math.hypot(o.x - P.x, o.y - P.y) < 150 && N[1]); } },
+};
+{ const p0 = playerCtl; playerCtl = function (dt) { const c = P.cmd; if (c?.t !== 'mach') return p0(dt); if (P.dead || UI.input.x || UI.input.y) { P.cmd = null; return p0(dt); } if (!(P.lock > 0) && !P.casting && goTo(P, { x: c.o.x, y: c.o.y + 20 }, 18, dt)) { P.cmd = null; MACH.open(c.o); } };
+  const t0 = tap; tap = function (cx, cy, drag) { t0(cx, cy, drag); if (drag || P.dead || P.cmd?.t !== 'move') return; const o = MACH.at(P.cmd.x, P.cmd.y); if (o) { P.cmd = { t: 'mach', o }; P.path = null; G.manual = G.t + 6; } };
+  const g0 = FE.tags; FE.tags = function (txt, z, d) { g0.call(this, txt, z, d); if (!G.title) MACH.tags(z, d); }; }
+window.MACH = MACH;

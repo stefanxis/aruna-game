@@ -1,0 +1,72 @@
+// Bag: tapping an item opens a small card beside it; costumes are put on right in the bag; items can be locked.
+'use strict';
+const IPOP = document.createElement('div'); IPOP.id = 'ipop'; IPOP.hidden = true; document.getElementById('win').append(IPOP);
+const STN = { atk: 'ATK', matk: 'MATK', hp: 'HP', def: 'DEF', mdef: 'MDEF', crit: 'CRIT', flee: 'FLEE', spdp: 'ความเร็วเดิน' }, rd1 = v => typeof v === 'number' ? Math.round(v * 10) / 10 : v;
+const ipCell = (n, v, c = '', d = '') => `<div class="${c}"><span>${n}</span><b>${v}${d}</b></div>`, dArrow = d => fmt(Math.abs(rd1(d))) === '0' ? '' : `<i class="${d > 0 ? 'up' : 'dn'}">${d > 0 ? '▲' : '▼'}${fmt(Math.abs(rd1(d)))}</i>`;
+/** the open card: gear, goods, card or rune */
+const popKey = () => UI.sel && find$(UI.sel) ? 'sel:' + UI.sel : UI.useK && S.it[UI.useK] > 0 ? 'use:' + UI.useK : UI.bpk && S.cards[UI.bpk] > 0 ? 'bpc:' + UI.bpk : UI.bpr && RS(S).L.some(r => r.id === UI.bpr) ? 'bpr:' + UI.bpr : '';
+function popHtml() {
+  const it = UI.sel && find$(UI.sel), X = '<button class="ipx" data-a="ipx" aria-label="ปิด"></button>', B = (a, n, c = '') => `<button class="btn ${c}" data-a="${a}">${n}</button>`;
+  if (it) {
+    const eq = S.eq[it.s] === it, o = eq ? null : S.eq[it.s], g = gearStat(it), h = o ? gearStat(o) : {}, bad = TIER_LV[it.t] > S.lv, C = it.cards || [], a = it.af && afOf(it), R = (it.rk || []).filter(Boolean), w = R.length && irWord(it);
+    return `${X}<h3 style="color:${RAR[it.r].c}">${it.up ? `+${it.up} ` : ''}${itemName(it)}</h3><p>${RAR[it.r].n}, ${SLOTS[it.s]} <span class="${bad ? 'bad' : ''}">Lv.${TIER_LV[it.t]}${bad ? ' เลเวลยังไม่ถึง' : ''}</span>${eq ? ' · สวมอยู่' : ''}</p><div class="ips">${ipCell('พลัง', fmt(itemPowerX(it)), 'w', o ? dArrow(itemPowerX(it) - itemPowerX(o)) : '')}${Object.entries(g).map(([k, v]) => ipCell(STN[k] || k, fmt(rd1(v)) + (k === 'spdp' ? '%' : ''), '', o ? dArrow(v - (h[k] || 0)) : '')).join('')}${[...it.o, ...(it.x || [])].filter(q => OPTS[q[0]]).map(q => ipCell(OPTS[q[0]][0], `+${rd1(q[1])}${OPTS[q[0]][1]}`, 'o')).join('')}</div>${a ? `<p class="ipa">${esc(a[1])} ขั้น ${it.af[2]}: ${a[2](it.af[2])}${it.af[0] !== S.cls ? ' (คนละอาชีพ)' : ''}</p>` : ''}${it.slots ? `<p>ช่องการ์ด ${C.length}/${it.slots}${C.length ? ' ' + C.map(c => esc((CARDS[c]?.n || c).replace(/^การ์ด/, ''))).join(', ') : ''}</p>` : ''}${R.length ? `<p>${it.rk.map(q => q ? ic(stoneK(...q), 22) : '').join('')} ${w ? `<b class="gold">${w[2]}</b> ` : ''}${irText(irBonus(it))}</p>` : ''}
+      <div class="ipb">${eq ? B('unequip:' + it.s, 'ถอด', 'gold') : B('equip:' + it.id, 'สวมใส่', 'gold')}${eq ? '' : B('sell:' + it.id, 'ขาย ' + fmt(sellPrice(it)))}${B('ipf:up', 'ตีบวก')}${B('ipf:roll', 'รีออปชัน')}${B('ipf:engr', 'รูน')}${B('ilock:' + it.id, it.lock ? 'ปลดล็อก' : 'ล็อก')}${it.slots ? B('ipf:card', 'ใส่การ์ด') : ''}</div>`;
+  }
+  if (UI.useK) { const k = UI.useK, g = goodOf(k), u = GOODS[k] && (GOODS[k].hp || GOODS[k].sp || /chest|scroll|^fd_|^fg_|^pet/.test(k)); return `${X}<h3>${esc(g.n)}</h3><p>มี ${fmt(S.it[k])} ชิ้น</p><p>${esc(g.d || 'วัตถุดิบจากมอนสเตอร์ ขายให้พ่อค้าได้')}</p>${k === 'warp' ? `<div class="ipb">${B('open:map', 'เปิดแผนที่', 'gold')}</div>` : u || k === 'costicket' || k === 'fitticket' ? `<div class="ipb">${/^chest/.test(k) ? B('douse:' + k, 'เปิด 1 หีบ', S.it[k] > 1 ? '' : 'gold') + (S.it[k] > 1 ? B('chall:' + k, `เปิดทั้งหมด ${fmt(S.it[k])}`, 'gold') : '') : u ? B('douse:' + k, 'ใช้', 'gold') : k === 'fitticket' ? B('open:fitg', 'ไปที่ตู้ชุด', 'gold') : B('open:gacha', 'ไปที่ตู้ของตกแต่ง', 'gold')}</div>` : ''}`; }
+  if (UI.bpk) { const k = UI.bpk, C = CARDS[k], m = MOBS[k], z = cardZones(k).map(z => ZONES[z].n); return `${X}<div class="ipk">${cardIc(k, 2)}<div><h3>${esc(C.n)}</h3><p class="w">ใส่${SLOTS[C.slot]}</p>${cardText(C.b).map(t => `<p class="cf">${esc(t)}</p>`).join('')}<p>ดรอปจาก ${esc(m.n)} Lv.${m.lv}${z.length ? ' ที่' + esc(z[0]) : ''} มี ${S.cards[k]} ใบ</p></div></div><div class="ipb">${B('cardgo:' + k, 'ใส่การ์ด', 'gold')}${B('cgbook:' + k, 'ข้อมูลมอนสเตอร์')}</div>`; }
+  const r = RS(S).L.find(r => r.id === UI.bpr), on = RS(S).on.includes(r.id); return `${X}<h3 style="color:${REL[r.e].c}">รูน${REL[r.e].n} · ${RTR[r.k][0]}</h3><p>ขั้น ${r.l + 1}${r.p ? ' +' + r.p : ''}</p><div class="ips">${ipCell(RTR[r.k][1], '+' + rVal(r), 'w o')}</div><div class="ipb">${on ? '' : B('bron:' + r.id, 'ใส่รูน', 'gold')}${B('rsel:' + r.id, 'ไปหน้ารูน')}</div>`;
+}
+function popPlace() {
+  if (IPOP.hidden) return; const w = VIEW.el, z = +getComputedStyle(w).zoom || 1, W = w.getBoundingClientRect(), b = $('#wbody').getBoundingClientRect(), a = [...w.querySelectorAll(`#wbody [data-a="${popKey()}"]`)].find(e => { const r = e.getBoundingClientRect(); return r.bottom > b.top + 10 && r.top < b.bottom - 10; }), pw = IPOP.offsetWidth, bx = w.clientLeft, L = v => (v - W.left) / z - bx, T_ = v => (v - W.top) / z - w.clientTop, ww = w.clientWidth, wh = w.clientHeight; IPOP.style.maxHeight = wh - 60 + 'px'; const ph = IPOP.offsetHeight;
+  if (!a) { IPOP.style.left = (ww - pw) / 2 + 'px'; IPOP.style.top = Math.max(50, wh - ph - 8) + 'px'; return; }
+  const r = a.getBoundingClientRect(), l = L(r.left), t = T_(r.top), rr = L(r.right), bt = T_(r.bottom), lim = 48, fitR = rr + 6 + pw < ww - 4, fitL = l - 6 - pw > 4; let x, y;
+  if (bt + 5 + ph < wh - 4) { x = clamp(rr - pw, 6, ww - pw - 6); y = bt + 5; } else if (t - 5 - ph > lim) { x = clamp(rr - pw, 6, ww - pw - 6); y = t - 5 - ph; } else { x = fitR ? rr + 6 : fitL ? l - 6 - pw : clamp(rr - pw, 6, ww - pw - 6); y = clamp(t - ph / 2, lim, Math.max(lim, wh - ph - 6)); }
+  IPOP.style.left = x + 'px'; IPOP.style.top = y + 'px';
+}
+function popShow() { const on = UI.win === 'bag' && !!popKey() && !VIEW.el.classList.contains('min'); IPOP.hidden = !on; if (!on) return; const sc = IPOP.scrollTop; IPOP.innerHTML = popHtml(); IPOP.scrollTop = sc; popPlace(); }
+/** a picture of the card; scale 1 for a slot, 2 for the card itself */
+const cardIc = (k, s) => `<canvas class="cdi" data-ck="${k}" width="${72 * s}" height="${104 * s}"></canvas>`;
+function cardPaint(n = 0) { let wait = 0; document.querySelectorAll('canvas.cdi:not([data-ok])').forEach(c => { const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); if (drawCard(g, c.dataset.ck, 0, 0, c.width / 72)) c.dataset.ok = 1; else wait = 1; }); if (wait && n < 40) setTimeout(cardPaint, 150, n + 1); }
+const popOff = () => { UI.sel = UI.useK = UI.bpk = UI.bpr = null; };
+{ const b0 = UI.w_bag; UI.w_bag = function () {
+  const d = document.createElement('div'); d.innerHTML = b0.call(this); d.querySelector('.invw .det')?.remove(); const on = COSS().on, own = Object.keys(S.costume?.own || {}).filter(k => S.costume.own[k] > 0 && COS[k]);
+  d.querySelectorAll('.dcol .cs').forEach((e, i) => { const n = DOLL.flat().filter(k => k[0] === ':')[i].slice(1); e.dataset.a = n === 'wing' ? 'gwing:line:cos' : on[n] && COS[on[n]] ? 'bcos:' + on[n] : 'btab:cos'; });
+  if (this.bt === 'cos') { const L = [...d.querySelectorAll('.inv [data-a="open:costume"]')]; L.forEach((e, i) => { const x = COS[own[i]]; if (!x) return; e.dataset.a = 'bcos:' + x.id; e.setAttribute('aria-label', x.n); e.title = x.n; if (on[x.cat] === x.id) { e.classList.add('won'); e.insertAdjacentHTML('beforeend', '<em>ใส่อยู่</em>'); } }); const g = d.querySelector('.inv'); L.filter(e => e.classList.contains('won')).reverse().forEach(e => g.prepend(e)); }
+  if (this.bt === 'card') { const K = Object.keys(S.cards).filter(k => S.cards[k] > 0 && CARDS[k]); d.querySelectorAll('.inv [data-a="open:cards"]').forEach((e, i) => { e.dataset.a = 'bpc:' + K[i]; e.classList.add('cds'); e.querySelector('.ic')?.remove(); e.insertAdjacentHTML('afterbegin', cardIc(K[i], 1)); });
+    const w = d.querySelector('.bfoot .wide'); if (w) w.outerHTML = `<div class="cdf"><button class="btn" data-a="open:cards">สมุดการ์ด</button><button class="btn gold" data-a="cardgo">ใส่การ์ด</button></div>`; }
+  d.querySelectorAll('.inv [data-a^="rsel:"]').forEach(e => { e.dataset.a = e.dataset.a.replace('rsel', 'bpr'); }); const k = popKey(); if (k) d.querySelectorAll(`.inv [data-a="${k}"]`).forEach(e => e.classList.add('sel'));
+  for (const i of S.bag) if (i.lock) d.querySelector(`.inv [data-a="sel:${i.id}"]`)?.insertAdjacentHTML('beforeend', '<i class="lkm" aria-label="ล็อกอยู่"></i>'); return d.innerHTML;
+}; }
+{ const o0 = UI.open, c0 = UI.close; UI.open = function (w, keep) { if (w === 'bag' && !keep) popOff(); const iv = keep && w === 'bag' && this.win === 'bag' ? document.querySelector('.invw .inv')?.scrollTop : 0; o0.call(this, w, keep); if (iv) { const e = document.querySelector('.invw .inv'); if (e) e.scrollTop = iv; } popShow(); cardPaint(); }; UI.close = function () { IPOP.hidden = true; c0.call(this); }; }
+const bagRe = () => UI.open('bag', true), bagSel = f => v => { const k = popKey(); popOff(); f(v); if (popKey() === k) popOff(); bagRe(); }, inBag = () => UI.win === 'bag';
+Object.assign(ACTS, {
+  ipx: () => { popOff(); bagRe(); }, use: bagSel(k => { UI.useK = k; }), bpc: bagSel(k => { UI.bpk = k; }), bpr: bagSel(k => { UI.bpr = +k; }),
+  ipf: t => { UI.ft = t; RO.lock.clear(); RO.n = null; UI.open('smith'); },
+  bcos: id => { const c = COSS(), x = COS[id]; if (!x || !c.own[id]) return; if (x.cat === 'wing') { popOff(); UI.gwq = id; return ACTS.gwing('line', 'cos'); } if (c.on[x.cat] === id) { delete c.on[x.cat]; UI.toast('ถอด' + x.n); } else { c.on[x.cat] = id; UI.toast('ใส่' + x.n + 'แล้ว', 'gold'); } Snd.play('equip'); refresh(); save(); popOff(); bagRe(); },
+  bron: id => { ACTS.ron(id); popOff(); UI.open('bag', true); },
+  ilock: id => { const it = find$(+id); if (!it) return; it.lock = it.lock ? 0 : 1; Snd.play('lock'); save(); UI.toast(it.lock ? 'ล็อกแล้ว จะไม่ถูกขายหรือหลอม' : 'ปลดล็อกแล้ว'); UI.open(UI.win, true); },
+});
+// ---- forge: a tab for cards
+FT.push(['card', 'การ์ด', 'card']);
+FORGE.card = function (s) {
+  const C = s.cards || [], full = C.length >= s.slots, L = Object.keys(S.cards).filter(k => S.cards[k] > 0 && CARDS[k]?.slot === s.s).sort((a, b) => (b === UI.cgk) - (a === UI.cgk) || CARDS[b].rar - CARDS[a].rar), row = (k, b) => `<div class="cdr${k === UI.cgk ? ' on' : ''}">${cardIc(k, 1)}<span><b>${esc(CARDS[k].n)}${b ? ' x' + S.cards[k] : ''}</b><small>${esc(cardText(CARDS[k].b).join(' · '))}</small></span>${b ? `<button class="btn gold" data-a="socket:${s.id}:${k}" ${full ? 'disabled' : ''}>ใส่</button>` : '<em>ใส่แล้ว</em>'}</div>`;
+  return `<p class="cdh">ช่องการ์ด ${C.length}/${s.slots} · ใส่แล้วถอดไม่ได้</p>${C.filter(k => CARDS[k]).map(k => row(k, 0)).join('')}${L.map(k => row(k, 1)).join('') || `<p class="dim">ยังไม่มีการ์ดที่ใส่ช่อง${SLOTS[s.s]}ได้</p>`}`;
+};
+ACTS.cardgo = k => { UI.cgk = CARDS[k] ? k : null; UI.ft = 'card'; const A = [...Object.values(S.eq), ...S.bag].filter(i => i && i.slots > (i.cards?.length || 0)), f = i => Object.keys(S.cards).some(c => S.cards[c] > 0 && CARDS[c]?.slot === i.s), t = k ? A.find(i => i.s === CARDS[k].slot) : A.find(f); if (k && !t) { UI.toast(`ยังไม่มี${SLOTS[CARDS[k].slot]}ที่มีช่องการ์ดว่าง`, '#ff9aa8'); } UI.useK = UI.bpk = null; if (t) UI.sel = t.id; UI.open('smith'); };
+// tapping the same item again closes its card; wearing an item closes it too
+window.OVR = Object.assign(window.OVR || {}, {
+  sel: (b, c, f) => { if (inBag()) { const same = UI.sel === +b; popOff(); if (same) return bagRe(); } f(b, c); }, use: b => bagSel(k => { UI.useK = k; })(b),
+  equip: (b, c, f) => { f(b, c); if (S.bag.every(i => i.id !== +b) && inBag()) { popOff(); bagRe(); } }, unequip: (b, c, f) => { f(b, c); if (inBag()) { popOff(); bagRe(); } }, socket: (b, c, f) => { f(b, c); UI.cgk = null; if (UI.win === 'smith') UI.open('smith', true); },
+});
+
+/** open every chest of a kind at once, up to the free room in the bag, then show what came out */
+ACTS.chall = k => {
+  const had = S.it[k] || 0, room = bagCap() - S.bag.length; if (!had) return; if (room < 1) return UI.toast('กระเป๋าเต็ม ขายของด้อยก่อน', '#ff9aa8');
+  const L = [], n = Math.min(had, room), quiet = UI.toast; UI.toast = () => {};
+  try { for (let i = 0; i < n; i++) { const it = mkItem(S.lv, k === 'chest3' ? 3 : k === 'chest2' ? 2 : rnd() < .5 ? 1 : 2); S.it[k]--; L.push(it); addItem(it); rarCheer(it); } } finally { UI.toast = quiet; }
+  L.sort((a, b) => b.r - a.r || itemPowerX(b) - itemPowerX(a)); popOff(); UI.dirty = 1; save(); Snd.play(L[0].r > 2 ? 'chest2' : 'chest'); UI.chr = { k, L, left: S.it[k] }; UI.open('chres');
+};
+UI.titles.chres = 'ผลการเปิดหีบ';
+UI.w_chres = () => { const c = UI.chr; if (!c) return ''; const N = RAR.map((r, i) => [r, c.L.filter(x => x.r === i).length]).filter(x => x[1]).reverse(), L = c.L.filter(x => find$(x.id));
+  return `<p>เปิด${esc(GOODS[c.k].n)} ${fmt(c.L.length)} หีบ ได้ ${N.map(([r, n]) => `<b style="color:${r.c}">${r.n} ${n}</b>`).join(' · ')}</p>${c.left ? `<p class="bad">กระเป๋าเต็ม เหลืออีก ${fmt(c.left)} หีบ ขายของด้อยแล้วกดเปิดต่อได้</p>` : ''}<div class="grid inv chg">${L.map(i => UI.item(i, 'chsee:' + i.id)).join('')}</div><div class="btns"><button class="btn gold" data-a="open:bag">ไปที่กระเป๋า</button>${c.left ? `<button class="btn" data-a="chall:${c.k}">เปิดต่อ</button>` : ''}</div>`; };
+ACTS.chsee = b => { popOff(); UI.open('bag'); UI.sel = +b; bagRe(); };

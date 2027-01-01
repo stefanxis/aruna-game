@@ -1,0 +1,33 @@
+// The menu in six groups with one shown at a time. What a beginner does not need yet stays dim until its level. Windows themselves are never locked here.
+'use strict';
+const MNV = {
+  G: [['หลัก', 'bag char skill ptree job quest daily map codex'], ['เสริมพลัง', 'smith gwing star rune legend cards dummy market exch'], ['แต่งตัว', 'fitw fitg costume nfr gacha pet hatch mount'], ['ผจญภัย', 'dungeon rooms wanted arena boss tboss brush dsum inv hunt fish season fest'], ['สังคม', 'party guild gwar mate nem'], ['ระบบ', 'auto set']].map(([n, l]) => [n, l.split(' ')]),
+  LV: { daily: 3, party: 3, dummy: 3, fitw: 3, costume: 3, nfr: 5, job: 5, ptree: 10, codex: 5, smith: 5, cards: 5, fitg: 5, gacha: 5, pet: 5, arena: 5, season: 5, fish: 5, dungeon: 8, mate: 8, hunt: 8, market: 10, exch: 10, hatch: 10, boss: 10, inv: 10, guild: 10, rooms: 12, wanted: 10, rune: 15, mount: 15, tboss: 15, brush: 15, dsum: 10, nem: 15, legend: 20, gwing: 3, star: 100, gwar: 20 },
+  tab: 0,
+  /** the best character of the account counts, so a second one starts with everything the first had */
+  top() { if (S.gm) return 999; if (this.oS !== S || this.oA !== ACC.cur) { this.oS = S; this.oA = ACC.cur; this.oL = Math.max(0, ...ACC.chars().map(o => o?.lv || 0)); } /* the saves are read once, not twice a second */ return Math.max(S.lv, this.oL); },
+  open(k) { return (this.LV[k] || 1) <= this.lv; },
+  dot(k) { const d = document.getElementById('n_' + k); return this.open(k) && (!!S.mnew?.[k] || !!d && !d.hidden); },
+  /** every key of the menu, also ones added later without a group */
+  keys(i) { const all = MENU.map(m => m[0]).filter(k => UI['w_' + k]); return i === 5 ? [...this.G[5][1], ...all.filter(k => !this.G.some(g => g[1].includes(k)))] : this.G[i][1].filter(k => all.includes(k)); },
+  tabs() { return this.G.map(([n], i) => `<button class="nvt${i === this.tab ? ' on' : ''}" data-a="mtab:${i}">${n}${this.keys(i).some(k => this.dot(k)) ? '<s></s>' : ''}</button>`).join(''); },
+  /** desktop: the buttons of the page stay, only the group changes */
+  pc() {
+    const m = document.getElementById('menu'); if (!m) return; const on = this.keys(this.tab); let t = m.querySelector('.mtt'); if (!t) { t = document.createElement('div'); t.className = 'mtt'; m.prepend(t); }
+    const h = this.tabs(); if (t._h !== h) t.innerHTML = t._h = h;
+    for (const b of m.querySelectorAll(':scope>button')) { const k = b.dataset.k ||= b.dataset.a.slice(5), i = on.indexOf(k), o = this.open(k); b.hidden = i < 0; if (i < 0) continue; b.style.order = i + 1; b.classList.toggle('lkd', !o); b.dataset.a = o ? 'open:' + k : 'mlock:' + k; b.classList.toggle('mnn', !!S.mnew?.[k]); if (o) delete b.dataset.lv; else b.dataset.lv = 'Lv.' + this.LV[k]; }
+  },
+  tick() {
+    if (!S || G.title) return; const v = this.top(); if (this.s !== S) { this.s = S; this.lv = v; this.tab = 0; }
+    if (v > this.lv) { const L = MENU.filter(m => this.LV[m[0]] > this.lv && this.LV[m[0]] <= v && UI['w_' + m[0]]); this.lv = v; if (L.length && L.length < 12 && !S.gm) { for (const m of L) (S.mnew ||= {})[m[0]] = 1; UI.toast('เปิดเมนูใหม่: ' + L.slice(0, 3).map(m => m[1]).join(' ') + (L.length > 3 ? ` และอีก ${L.length - 3}` : ''), 'gold'); } }
+    this.lv = v; if (onPC()) this.pc(); const e = document.getElementById('n_menu'); if (e && S.mnew && Object.keys(S.mnew).length) e.hidden = false;
+  },
+};
+ACTS.mtab = i => { MNV.tab = +i; Snd.play('open'); if (UI.win === 'menu') UI.open('menu', true); MNV.pc(); };
+ACTS.mlock = k => UI.toast(`${MENU.find(m => m[0] === k)[1]} เปิดเมื่อถึง Lv.${MNV.LV[k]}`);
+UI.w_menu = function () {
+  MNV.lv = MNV.top(); const N = Object.fromEntries(MENU.map(m => [m[0], m])), b = (a, i, n, dot) => `<button data-a="${a}">${ic(i, 40)}<b>${n}</b>${dot ? '<s></s>' : ''}</button>`;
+  return `<div class="mpu"><span>${ic('gold', 22)}${fmt(S.gold)}</span><span>${ic('dia', 22)}${fmt(S.it.dia || 0)}</span><span>${ic('ui_gear', 22)}${fmt(power())}</span></div><div class="mtt">${MNV.tabs()}</div><div class="mnu">${MNV.keys(MNV.tab).map(k => MNV.open(k) ? b('open:' + k, MIC(N[k]), N[k][1], MNV.dot(k)) : `<button class="lkd" data-a="mlock:${k}">${ic(MIC(N[k]), 40)}<b>${N[k][1]}</b><em>Lv.${MNV.LV[k]}</em></button>`).join('')}${MNV.tab === 5 ? b('zoom:1', 'ui_map', 'ซูมเข้า') + b('zoom:-1', 'ui_map', 'ซูมออก') + b('hud:b', 'ui_skill', HUDF().b ? 'แสดงปุ่มสกิล' : 'ซ่อนปุ่มสกิล') + (S.gm ? b('open:gm', 'ui_star', 'GM') : '') : ''}</div>`;
+};
+{ const o0 = UI.open; UI.open = function (w, keep) { if (!keep && S?.mnew?.[w]) { delete S.mnew[w]; } return o0.call(this, w, keep); }; }
+setInterval(() => MNV.tick(), 500);

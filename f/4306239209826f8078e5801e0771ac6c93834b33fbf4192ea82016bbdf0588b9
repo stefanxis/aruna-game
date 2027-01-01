@@ -1,0 +1,62 @@
+// The pictures and the advice on the loading screens: one picture at a time, each melting into the next. While a festival runs its own picture is shown; snow and sea maps have one too. Add a scene: assets/load/<name>(s).webp upright, <name>w(s).webp wide, lines in css/load.css, and the name here.
+'use strict';
+/** days of the eight festivals [month from 0, day]; js/festival.js takes them from here, because the first loading page is up long before it */
+const FDAY = 864e5, easterOf = y => { const a = y % 19, b = y / 100 | 0, c = y % 100, d = b >> 2, e = b % 4, f = (b + 8) / 25 | 0, g = (b - f + 1) / 3 | 0, h = (19 * a + b - d - g + 15) % 30, i = c >> 2, k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = (a + 11 * h + 22 * l) / 451 | 0, n = h + l - 7 * m + 114; return [(n / 31 | 0) - 1, n % 31 + 1]; };
+/** first day of the lunar year; the browser's own Chinese calendar is used past the table */
+const LNY = { 2025: [0, 29], 2026: [1, 17], 2027: [1, 6], 2028: [0, 26], 2029: [1, 13], 2030: [1, 3], 2031: [0, 23], 2032: [1, 11], 2033: [0, 31], 2034: [1, 19], 2035: [1, 8], 2036: [0, 28], 2037: [1, 15], 2038: [1, 4], 2039: [0, 24], 2040: [1, 12] };
+const lnyOf = y => LNY[y] || (() => { try { const f = new Intl.DateTimeFormat('en-u-ca-chinese', { month: 'numeric', day: 'numeric' }); for (let i = 20; i < 53; i++) { const d = new Date(y, 0, i, 12), p = f.formatToParts(d); if (p.find(q => q.type === 'month')?.value === '1' && p.find(q => q.type === 'day')?.value === '1') return [d.getMonth(), d.getDate()]; } } catch { } return [1, 5]; })();
+const FDATE = { newyear: () => [0, 1], xmas: () => [11, 25], winter: () => [0, 15], songkran: () => [3, 13], halloween: () => [9, 31], cny: lnyOf, easter: easterOf, summer: () => [5, 21] };
+/** window of a festival round: from 3 days before to 3 days after */
+function festDays(k, now = Date.now()) { const y0 = new Date(now).getFullYear(); for (const y of [y0 - 1, y0, y0 + 1, y0 + 2]) { const [m, d] = FDATE[k](y), e = new Date(y, m, d + 4).getTime(); if (e > now) return { a: new Date(y, m, d - 3).getTime(), d: new Date(y, m, d).getTime(), e }; } }
+const LBG = {
+  L: null, i: null, th: { snow: 'winter', snowtown: 'winter', icecave: 'winter', aurora: 'winter', beach: 'summer', port: 'summer', coral: 'summer' }, base: ['b0', 'b1', 'b2'],
+  /** festivals running now (the GM can switch them), the nearest day first */
+  fest(now = Date.now()) { let C = {}; try { C = JSON.parse(localStorage.getItem('aruna_fest') || '{}') || {}; } catch (e) { } return Object.keys(FDATE).map(k => { const c = C[k], w = festDays(k, now); return c?.m === 'on' && c.e > now ? [k, c.a <= now, c.d || c.a] : [k, c?.m !== 'off' && w.a <= now, w.d]; }).filter(q => q[1]).sort((a, b) => Math.abs(a[2] - now) - Math.abs(b[2] - now)).map(q => q[0]); },
+  /** the pictures that suit this moment and this map */
+  set(theme) { const f = this.fest(); return f.length ? f : this.th[theme] ? [this.th[theme]] : this.base; },
+  next(k) { return this.L[(this.L.indexOf(k) + 1) % this.L.length]; },
+  at: 0, box: null, im: {}, wide: null, on: 0, bag: [],
+  /** address of picture i; the stylesheet picks the upright or the wide one */
+  url(i, small) { const e = document.createElement('div'); e.className = 'lbg ' + i; e.style.display = 'none'; e.innerHTML = '<i></i>'; document.body.append(e); const u = getComputedStyle(small ? e : e.firstChild).backgroundImage.replace(/^url\(["']?|["']?\)$/g, ''); e.remove(); return u; },
+  /** picture i, fetched and decoded before anybody sees it */
+  get(i) { return this.im[i] ||= (() => { const m = new Image(), o = { m, ok: 0 }; m.alt = ''; m.src = this.url(i); o.p = m.decode().then(() => { o.ok = 1; }, () => { delete this.im[i]; }); return o; })(); },
+  /** one picture at a time: the new one fades in above the old one, which leaves afterwards */
+  put(i) { const m = this.im[i].m, old = [...this.box.children].filter(e => e !== m); this.i = i; this.at = performance.now(); m.classList.remove('in'); this.box.append(m); void m.offsetWidth; m.classList.add('in'); setTimeout(() => { if (this.i === i) for (const e of old) e.remove(); }, 1500); },
+  /** puts the scene behind a loading page. The same elements travel from page to page, so nothing starts over */
+  mount(host, theme) {
+    this.theme = theme;    const w = innerWidth > innerHeight; this.L = this.set(theme); if (this.wide !== w) { this.wide = w; this.im = {}; this.i = null; this.box?.remove(); this.box = null; }
+    if (!this.box) { this.box = document.createElement('div'); this.box.className = 'lbs'; const f = this.L !== this.base, i = this.first = this.L[f ? 0 : Math.floor(Math.random() * this.L.length)]; this.box.style.backgroundImage = `url("${this.url(i, 1)}")`; }
+    const off = this.i && !this.L.includes(this.i); if (this.box.parentNode !== host || off) { if (this.box.parentNode !== host) host.prepend(this.box); if (this.i && (off || performance.now() - this.at > 2500)) { const k = this.next(this.i); if (k !== this.i && this.im[k]?.ok) { this.box.replaceChildren(this.im[k].m); this.im[k].m.classList.add('in'); this.i = k; } else if (off) { this.box.replaceChildren(); this.box.style.backgroundImage = `url("${this.url(k, 1)}")`; this.i = null; } this.at = performance.now(); } }
+    this.host = host; if (!this.on) { this.on = 1; this.tick(); }
+  },
+  /** every few seconds the next picture and the next line of advice, as long as a loading page is open */
+  tick() {
+    if (!this.host?.isConnected || this.host.classList.contains('off')) { this.on = 0; return; } if (this.wide !== innerWidth > innerHeight) this.mount(this.host, this.theme); const k = this.i ? this.next(this.i) : this.L.includes(this.first) ? this.first : this.L[0], o = this.get(k), now = performance.now();
+    if (o.ok && k !== this.i && (!this.i || !this.L.includes(this.i) || now - this.at > 4500)) this.put(k); const t = this.host.querySelector('.lb-t'); if (t && !(now - t._at < 4200)) this.say(t, now); setTimeout(() => this.tick(), 120);
+  },
+  say(t, now = performance.now()) { const first = !t._at; t._at = now; if (!this.bag.length) this.bag = LTIPS.map((v, i) => i).sort(() => Math.random() - .5); const v = LTIPS[this.bag.pop()], set = () => { t.textContent = v; t.classList.remove('out'); }; if (first) set(); else { t.classList.add('out'); setTimeout(set, 380); } },
+  /** the start-up page melts away instead of blinking off */
+  done() { const e = document.getElementById('load'); if (!e) return; e.classList.add('off'); e.id = 'load_'; setTimeout(() => e.remove(), 520); },
+  /** once the game runs, the pictures not seen yet are fetched, so a map change never waits for one */
+  warm() { for (const k of this.set() === this.base ? [...this.base, 'winter', 'summer'] : this.set()) this.get(k); } };
+/** advice on both loading pages, in random order, none twice before all have been seen */
+const LTIPS = [
+  'ยืนใกล้น้ำแล้วกดปุ่มตกปลา ปลาที่ได้เอาไปทำอาหารเพิ่มพลังได้ 20 นาที', 'สัตว์ขี่ช่วยให้เดินทางเร็วขึ้น และลงให้เองเมื่อเริ่มสู้', 'ชุดแต่ละชุดมีเอฟเฟกต์โจมตีเป็นของตัวเอง', 'โหมดรอดคนสุดท้ายอยู่ในลานประลอง ทุกคนเริ่มด้วยอุปกรณ์เท่ากัน',
+  'เดินด้วย WASD ลูกศร คลิกพื้น หรือลากนิ้วบนจอ', 'กด F หรือปุ่ม AUTO ตัวละครจะล่ามอนสเตอร์ เก็บของ และกินยาเอง', 'กดสกิลด้วยเลข 1–8 หรือแตะปุ่มสกิลบนจอ', 'กด Q กินยา HP กด E กินยา SP', 'ซูมด้วยลูกกลิ้งเมาส์ ปุ่ม + − หรือจีบนิ้วบนจอ',
+  'วงสีแดงบนพื้นคือท่าใหญ่ของบอส เดินออกให้ทันก่อนระเบิด', 'สวมอุปกรณ์ขั้นเดียวกันครบ 6 ชิ้น ได้พลังพิเศษประจำเซ็ต ดูได้ที่กระเป๋า', 'กด Shift หรือปุ่มรองเท้าเพื่อพุ่งหลบ ช่วงที่พุ่งไม่โดนอะไรเลย', 'พุ่งหลบวงแดงตอนใกล้ระเบิด เวลาจะช้าลงและการโจมตีต่อไปแรงขึ้น 50%', 'ตั้งค่าออโต้ได้ละเอียด ทั้งสกิลที่ใช้ เวลากินยา และของที่เก็บ', 'Job Lv.40 เลือกอาชีพขั้นที่ 2 ได้ 1 จาก 2 สาย', 'Base Lv.70 และ Job Lv.50 เปลี่ยนเป็นอาชีพขั้นสูงได้', 'สกิลบางท่าต้องอัปสกิลก่อนหน้าให้ครบตามเส้นในผังก่อน',
+  'ไม่รู้จะอัปอะไร ใช้สายสำเร็จรูปในหน้าสกิลได้ มีครบทุกอาชีพ', 'ทุกสกิลติดคริติคอลได้ ยิ่งอัตราคริติคอลสูงตัวเลขดาเมจสีแดงยิ่งออกบ่อย', 'ตัวเลขสีเหลืองคือดาเมจรวมของสกิลที่ตีหลายครั้ง', 'นักธนูใช้ลูกธนูทุกครั้งที่ยิง ซื้อติดตัวไว้หลายธาตุ แล้วแตะในกระเป๋าเพื่อเปลี่ยน', 'ธาตุที่ชนะทางทำดาเมจได้มากขึ้น ดูธาตุของมอนสเตอร์ได้ที่สมุดการ์ด',
+  'มอนสเตอร์ทุกตัวมีการ์ด ใส่ในอุปกรณ์ที่มีช่อง สะสมครบชุดได้โบนัสถาวร', 'รูนและออปชันเสริมทำให้ของชิ้นเดิมแรงขึ้นได้อีกมาก', 'บอสเกิดตามเวลาจริง ออกไปแผนที่อื่นแล้วเวลาก็ยังเดินต่อ', 'ดูเวลาเกิดบอสทุกแผนที่ได้ในหน้าแผนที่โลก', 'บอสเลือดเยอะมาก ชวนเพื่อนร่วมตี้ไปช่วยกันตีจะเร็วกว่ามาก',
+  'พาสัตว์เลี้ยงออกมา มันจะเดินเก็บของที่ตกพื้นให้เอง', 'ให้ขนมสัตว์เลี้ยงเพื่อเพิ่มเลเวล ยิ่งเลเวลสูงค่าสถานะที่ได้ก็ยิ่งมาก', 'หีบในกระเป๋ากดเปิดทั้งหมดได้ในครั้งเดียว', 'หีบสมบัติในแผนที่เปิดแล้วเติมใหม่ทุก 8 นาที', 'กระเป๋าเต็มไหม เลือกขายหลายชิ้นหรือขายทั้งหมดพร้อมกันได้',
+  'เควสรายวันมี 5 ข้อ ทำครบแลกตั๋วกาชาหรือไข่สัตว์เลี้ยงได้ในร้านตรา', 'ราคาในตลาดกลางขึ้นลงทุก 30 นาที ดูกราฟก่อนซื้อขายจะคุ้มกว่า', 'พ่อค้าเร่ราเชนแวะมาแค่ 7 นาที บอทมาแย่งซื้อด้วย เห็นแล้วรีบไป', 'กด Tab หรือปุ่มกราฟเพื่อดูผู้เล่นในแผนที่ และสถิติในกิลด์วอร์หรือลานประลอง', 'เดธแมตช์เปิดตลอดเวลา ล้มแล้วเกิดใหม่ใน 3 วินาที',
+  'เข้ากิลด์แล้วร่วมสงครามกิลด์ได้ มีให้เล่น 5 โหมด', 'หอคอยไร้สิ้นสุดให้เลือกพรระหว่างทาง และแข่งอันดับกันทุกสัปดาห์', 'โลกที่ 2 เปิดให้เข้าเมื่อถึง Lv.80 นอกเมืองผู้เล่นโจมตีกันได้ ระวังตัวด้วย', 'ลานหุ่นซ้อมใช้ลองสกิลและวัดดาเมจต่อวินาทีได้', 'สีของประตูวาร์ปบอกได้ว่าจะพาไปแผนที่ธีมไหน',
+  'ออโต้ล่าเฉพาะแผนที่ที่ยืนอยู่ อยากให้ทำเควสเองให้เปิดหน้าเควสแล้วกดเริ่ม', 'ปุ่มลัด B กระเป๋า C ตัวละคร K สกิล J ภารกิจ M แผนที่ P ปาร์ตี้', 'กด O ดูการ์ด G เวิลด์บอส V ลานประลอง N ดันเจียน', 'สร้างได้ 6 ตัวละคร ลองเล่นหลายอาชีพได้เลย', 'ชุดแฟชั่นเปลี่ยนหน้าตาโดยไม่กระทบอุปกรณ์ที่ใส่อยู่'];
+document.querySelector('#load .lb-c').insertAdjacentHTML('beforeend', '<p class="lb-t" aria-live="off"></p>'); LBG.mount(document.getElementById('load'));
+/** "tap to enter": waits under the loading screen, so its picture is ready when loading ends. A festival keeps its own picture here too. Coming back from the game or the skill room goes past it once. */
+const TAPIN = { skip() { try { sessionStorage.aruna_in = 1; } catch (e) { } },
+  init() {
+    try { if (sessionStorage.aruna_in) { delete sessionStorage.aruna_in; return; } } catch (e) { }
+    const e = document.createElement('button'); e.id = 'tapin'; e.type = 'button'; e.innerHTML = `<div class="lbg ${LBG.fest()[0] || 'tp'}"><i></i></div><b>ตำนานอรุณา</b><span>แตะเพื่อเข้าเกม</span>`;
+    e.onclick = v => { v.stopPropagation(); if (document.getElementById('load') || e.classList.contains('out')) return; e.classList.add('out'); try { Snd.init(); Snd.play('click'); } catch (x) { } setTimeout(() => e.remove(), 380); };
+    document.body.append(e);
+  } };
+TAPIN.init();

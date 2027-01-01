@@ -1,0 +1,95 @@
+// One map at a time: a loading page while the next map's own pictures arrive, and boss clocks that run on real time.
+// Bosses in other maps are plain numbers (time of birth, health, place). Nothing is simulated there, so many maps cost no more than one.
+'use strict';
+// ---------------------------------------------------------------- boss clocks
+const BC = {
+  /** every field boss: [boss, map] */
+  all() { return this._a ||= Object.keys(ZONES).filter(z => ZONES[z].boss && !ZONES[z].dyn && MOBS[ZONES[z].boss]).map(z => [ZONES[z].boss, z]).filter((a, i, L) => L.findIndex(b => b[0] === a[0]) === i); },
+  w: {}, at: 0, own: null,
+  /** milliseconds until a fallen field boss returns: 30 minutes for the first, five more for each stronger one, never two alike */
+  every(k) { if (!this._e) { this._e = {}; this.all().map(b => b[0]).sort((a, b) => MOBS[a].lv - MOBS[b].lv || (a < b ? -1 : 1)).forEach((b, i) => this._e[b] = (30 + i * 5) * 6e4); } return this._e[k] || 18e5; },
+  /** a character has just come in: turn the clock times back into game time */
+  load() { this.own = S; this.slot = undefined; ANN.q = []; this.w = {}; const W = LIVE.get(); if (S.bc) { if (!Object.keys(W.bc).length) W.bc = S.bc; delete S.bc; } if (S.fb) { if (!W.fb.r && S.fb.L) W.fb = S.fb; delete S.fb; } const B = W.bc; for (const k in B) if (!MOBS[k] || !B[k] || typeof B[k] !== 'object') delete B[k]; for (const [k] of this.all()) { const E = this.every(k); B[k] ||= rnd() < .5 ? { hp: 1, t: Date.now(), ft: Date.now() + LIVE.next(6, 40) } : { t: Date.now(), at: Date.now() + rnd(6e4, E) }; if (B[k].at > Date.now() + E) B[k].at = Date.now() + E; } },
+  live: () => G.Z.D.dyn || !G.Z.D.boss ? null : G.ents.find(e => e.kind === 'mob' && e.k === G.Z.D.boss && !e.add && !e.dead && !e.gone),
+  /** remember how the boss of this map stands right now */
+  note() { const b = this.live(), B = LIVE.get().bc; if (b && b.mil) B[b.k] = LIVE.note(b, B[b.k]); },
+  tick() {
+    const now = Date.now(); if (now - this.at < 1000) return; this.at = now; if (this.own !== S) this.load(); const B = LIVE.get().bc, born = [];
+    for (const [k, z] of this.all()) {
+      const g = G.bossAt[k]; if (g !== undefined && g !== this.w[k]) B[k] = { t: now, at: now + (g - G.t) * 1000 }; // killed here, or a GM changed the time
+      const o = B[k] ||= { hp: 1, t: now }, here = z === G.zone && !G.title;
+      if (here && !o.at) { delete this.w[k]; delete G.bossAt[k]; continue; }
+      if (here && o.at <= now) { if (!this.live()) this.w[k] = G.bossAt[k] = G.t - 1; else { B[k] = { hp: 1, t: now }; delete this.w[k]; delete G.bossAt[k]; } continue; } // this map's own respawner brings it in and tells
+      if (!here) LIVE.adv(o, now, (e, t) => { if (e === 'kill' && LIVE.sum) LIVE.sum.kill++; if (now - t > 5000) return; if (e === 'born') born.push([k, z]); else UI.sys(`⚔ ${MOBS[k].n} ที่ ${ZONES[z].n} ถูกผู้เล่น AI ปราบแล้ว เกิดใหม่ในอีก ${this.every(k) / 6e4} นาที`); }, this.every(k));
+      if (o.at > now) this.w[k] = G.bossAt[k] = G.t + (o.at - now) / 1000; else { delete this.w[k]; delete G.bossAt[k]; }
+    }
+    this.note(); if (born.length > 2) { UI.sys(`☠ บอสเกิดใหม่ ${born.length} ตัว: ${born.map(([k, z]) => `${MOBS[k].n} (${ZONES[z].n})`).join(', ')}`); this.pop(born[0][0], born[0][1], `และอีก ${born.length - 1} ตัว`); } else for (const [k, z] of born) this.come(k, z);
+    if (typeof wbOpen !== 'function') return; const s = wbNow(now), nm = k => `${MOBS[k].n} Lv.${MOBS[k].lv}`;
+    if (s !== this.slot) { this.warn = 0; this.slot = s; const k = WB_LIST.find(wbOpen); if (k) { UI.sys(`☠ บอสโลก ${nm(k)} เกิดแล้ว ห้องเปิด ${Math.ceil(wbTime(k) / 60)} นาที เข้าได้ที่เมนูบอสโลก`); ANN.add({ c: 'world', i: 'ui_boss', h: 'บอสโลกเกิดแล้ว', t: nm(k), a: 'open:boss', b: 'ไปสู้' }); } }
+    else if (!this.warn && WB_SLOT - now % WB_SLOT < 6e4) { this.warn = 1; const k = WB_LIST.find(k => wbLeft(k, s + 1) === 0); if (k) UI.sys(`☠ อีก 1 นาที บอสโลก ${nm(k)} จะเกิด`); }
+  },
+  come(k, z) { UI.sys(`☠ ${MOBS[k].n} Lv.${MOBS[k].lv} เกิดแล้วที่ ${ZONES[z].n}`); this.pop(k, z); },
+  pop(k, z, more) {
+    ANN.add({ c: 'world', i: 'ui_boss', h: MOBS[k].n + (z ? ' เกิดแล้ว' : ' เปิดให้ท้าทาย'), t: (z ? `${ZONES[z].n} · Lv.${MOBS[k].lv}` : 'ห้องบอสโลก') + (more ? ' ' + more : ''), a: z ? 'bossgo:' + z : 'open:boss', b: 'ดู' });
+  },
+  /** what the clock says about a boss, for lists */
+  say(k, z) { const l = (G.bossAt[k] || 0) - G.t; if (l > 0) return `<em class="no">เกิดใน ${l >= 3600 ? `${Math.floor(l / 3600)}:${String(Math.floor(l / 60) % 60).padStart(2, '0')}` : Math.floor(l / 60)}:${String(Math.floor(l % 60)).padStart(2, '0')}</em>`; const b = z === G.zone && this.live(), h = b ? b.hp / b.mhp : this.hp(k); const f = LIVE.get().bc[k]?.f; return `<em class="${f ? 'no' : 'ok'}">${f ? 'กำลังถูกผู้เล่น AI รุม' : 'อยู่ในแผนที่'} · HP ${Math.ceil(h * 100)}%</em>`; },
+  hp: k => LIVE.hpAt(LIVE.get().bc[k]),
+};
+/** big notices at the top of the screen, one after another; during a match or a dungeon they wait */
+const ANN = {
+  q: [], el: null,
+  add(o) { if (S.bossn === 0 || G.title || G.fast && !ZL.w8) return; o.at = Date.now(); this.q.push(o); if (this.q.length > 6) this.q.shift(); this.run(); },
+  run() { if (this.el || this.tm) return; this.q = this.q.filter(o => Date.now() - o.at < 3e5); if (!this.q.length) return; if (G.title || G.halt || UI.win || G.Z.D.mode || document.hidden) { this.tm = setTimeout(() => { this.tm = 0; this.run(); }, 1500); return; }
+    const o = this.q.shift(), e = this.el = document.createElement('div'); e.id = 'ann'; e.className = o.c; e.setAttribute('role', 'status'); e.innerHTML = `${ic(o.i, 40)}<span><b>${esc(o.h)}</b><small>${esc(o.t)}</small></span><button class="btn gold" data-a="${o.a}">${o.b}</button><button class="annx" aria-label="ปิด">×</button>`; document.body.append(e); Snd.play('dark', .6);
+    let tm = 0; const end = () => { if (this.el !== e) return; clearTimeout(tm); this.el = null; e.remove(); this.tm = setTimeout(() => { this.tm = 0; this.run(); }, 400); }; e.addEventListener('click', ev => { if (ev.target.closest('button')) return setTimeout(end); e.classList.toggle('open'); clearTimeout(tm); tm = setTimeout(end, 7000); }); tm = setTimeout(end, 8000); },
+};
+ACTS.bossgo = z => { UI.mz = z; UI.open('map'); };
+const bossCome = (k, z) => BC.come(k, z);
+{
+  const e0 = enterZone, c0 = clearWorld;
+  clearWorld = function () {
+    const Z = G.Z; if (Z && S && P && !G.title && BC.own === S && BC.zone && ZONES[BC.zone] === Z.D && !Z.D.dyn) { BC.note(); LIVE.snap(BC.zone); const k = Z.D.boss, o = k && LIVE.get().bc[k], now = Date.now(); if (o && !o.at) { LIVE.adv(o, now, e => { if (e === 'kill' && LIVE.sum) LIVE.sum.kill++; }, BC.every(k)); if (o.at > now) BC.w[k] = G.bossAt[k] = G.t + (o.at - now) / 1000; } }
+    c0();
+  };
+  enterZone = function (id, from, at) {
+    if (S && !G.title && BC.own !== S) { BC.zone = null; BC.load(); } const old = G.Z; const z1 = G.zone; if (!G.title) { BC.at = 0; BC.tick(); }
+    // clearWorld runs inside, after G.zone has already changed: it needs the name of the map being left
+    BC.zone = old && ZONES[z1] === old.D ? z1 : null; LIVE.busy++; try { e0(id, from, at); } finally { LIVE.busy--; BC.zone = null; } const Z = G.Z, D = Z.D;
+    if (!G.title && !D.dyn) {
+      const el = LIVE.back(id), b = BC.live(), o = b && LIVE.get().bc[b.k]; if (o && !o.at) LIVE.place(b, o); ZL.el_ = el; LIVE.write();
+    }
+    if (old && old !== Z) { old.chunks?.clear(); old.pgrid = null; } ZL.trim(); if (!G.title && !G.fast && !document.hidden /* nobody sees the page, and its timers crawl in a hidden tab */ && !(typeof FE !== 'undefined' && FE.busy)) ZL.show(Z);
+  };
+  const u0 = update; update = function (dt) { if (!G.title && S && P) try { BC.tick(); } catch (e) { if (!BC.err) { BC.err = 1; console.error(e); } } u0(dt); };
+}
+
+// ---------------------------------------------------------------- the loading page
+const ZL = {
+  el: null, tok: 0, vis: [], phone: Math.min(innerWidth, innerHeight) < 560,
+  /** the sheets this map needs now, nothing more */
+  need(Z) { const K = new Set(['tiles']); for (const p of Z.props) K.add(p.im || 'props' + p.m.s); for (const e of G.ents) if (e.hero) { K.add(heroKey(e)); const q = fitKey(e); if (q) K.add(q); } else if (e.kind === 'npc') K.add('n_' + npcImg(e.k)); else if (e.d?.sheet && META.monsters[e.d.sheet]) K.add('m_' + e.d.sheet); if (Z.D.boss && MOBS[Z.D.boss]) K.add('m_' + MOBS[Z.D.boss].sheet); if (Z.fobj?.length) K.add('fest'); const on = S.pets?.on; if (on && PETS[on]) K.add('m_' + PETS[on].sheet); for (const f of Z.fx) if (META.vfx[f.n]) K.add(vkey(f.n, META.vfx[f.n])); return [...K].filter(k => k !== 'm_undefined'); },
+  /** pictures of monsters met several maps ago leave the memory; they come back from the pack when needed */
+  trim() { const Z = G.Z; this.vis = this.vis.filter(v => v[0] !== Z.id); this.vis.push([Z.id, new Set([...(Z.D.mobs || []), Z.D.boss].filter(k => MOBS[k]).map(k => 'm_' + MOBS[k].sheet))]); while (this.vis.length > (this.phone ? 3 : 6)) this.vis.shift(); const keep = new Set(this.vis.flatMap(v => [...v[1]])); for (const e of G.ents) if (e.d?.sheet) keep.add('m_' + e.d.sheet); for (const k of Object.keys(IMGS)) if (k[0] === 'm' && k[1] === '_' && !keep.has(k) && !/^m_(pet_|falcon|min_|b_ev|ev_)/.test(k) && IMGS[k].ok && (IMGS[k].src || IMGS[k].img)) { delete IMGS[k]; window.KEEP?.drop(k); for (const id of [...WHITE.keys()]) if (id.startsWith(k + '#')) WHITE.delete(id); } const ps = new Set(Z.props.map(p => 'props' + p.m.s)); if (this.phone) for (let i = 0; i < META.propSheets; i++) if (!ps.has('props' + i) && IMGS['props' + i]?.ok) { delete IMGS['props' + i]; window.KEEP?.drop('props' + i); } for (const [k, z] of ZC) { if (ZC.size <= (this.phone ? 3 : 6)) break; if (z !== Z) ZC.delete(k); } },
+  /** the map is already busy when the page opens: a few seconds of life pass behind it, the player standing still */
+  async warm(t) {
+    if (G.title || G.Z.D.dyn || !S) return; const Z = G.Z, A = S.auto.on, st = S.time, day = G.day, n = this.el_ < 5 ? 24 : 75, pos = [P.x, P.y, P.hp, P.mp], np = P.noport;
+    for (let i = 0; i < n && this.tok === t && G.Z === Z && !document.hidden;) { const t0 = performance.now(); S.auto.on = false; G.fast = this.w8 = 1; try { while (i < n && performance.now() - t0 < 14 && G.Z === Z) { i++; P.inv = 2; P.noport = 9; P.lock = Math.max(P.lock, .1); P.want = null; update(1 / 30); [P.x, P.y, P.hp, P.mp] = pos; } } catch (e) { console.error(e); i = n; } finally { G.fast = this.w8 = 0; S.auto.on = A; } await new Promise(r => setTimeout(r)); }
+    P.lock = 0; P.noport = np; P.inv = 2; S.time = st; for (const e of G.ents) if (e.kind === 'mob' && e.tgt === P) { e.tgt = null; e.thr = {}; }
+  },
+  async show(Z) {
+    const t = ++this.tok, D = Z.D; if (!this.el) this.h0 = G.halt || 0; G.halt = 1; const pg = this.pg ||= (() => { const e = document.createElement('div'); e.id = 'zload'; e.innerHTML = '<div class="zl-c"><div class="zl-h"></div><p class="zl-t lb-t"></p></div>'; return e; })(), el = this.el = pg; clearTimeout(this.bye); el.classList.remove('off'); el.querySelector('.zl-h').innerHTML = `<small>${D.dyn ? '' : 'กำลังเดินทางไป'}</small><h2>${esc(D.n)}</h2><p>${esc(D.lv || (D.lvl ? 'Lv.' + D.lvl.join('–') : D.safe ? 'เมืองปลอดภัย' : ''))}</p><canvas class="zl-r" width="260" height="56"></canvas><div class="zl-b"><i></i></div><span class="zl-p">0%</span>`; if (!el.isConnected) { document.body.append(el); el.querySelector('.lb-t')._at = 0; } LBG.mount(el, D.theme);
+    const L = this.need(Z), t0 = performance.now(), bar = el.querySelector('.zl-b i'), tx = el.querySelector('.zl-p'), cv = el.querySelector('.zl-r'), g = (fineCv(cv, 3), cv.getContext('2d')), pk = petOut() ? S.pets.on : null, hk = heroKey(S); let n = 0, v = 0, dead = 0;
+    const run = now => { if (dead || this.tok !== t) return; requestAnimationFrame(run); const s = (now - t0) / 1000, goal = Math.min(n / L.length, .12 + s / .5); v += (goal - v) * .3; bar.style.width = v * 100 + '%'; tx.textContent = Math.round(v * 100) + '%'; g.imageSmoothingEnabled = false; g.clearRect(0, 0, 260, 56); const x = 34 + v * 190; const im = IMG[hk]; if (im.ok) { const i = Math.floor(Math.max(0, s) * 11) % 6; if (HSHEET[hk.slice(2)]) blit(g, im, bigFrame(hk, 'walk', 's', i), Math.round(x), 54); else g.drawImage(im, i * 64, (ROW.walk + 1) * 64, 64, 64, Math.round(x - 32), 5, 64, 64); } if (pk) drawPet(g, pk, x - 34, 54, 1, 1, s); }; requestAnimationFrame(run);
+    await Promise.race([Promise.all(L.map(k => Promise.resolve(IMG[k].ready).then(() => { n++; }))), new Promise(r => setTimeout(r, 9000))]); if (this.tok !== t) return; n = L.length; await new Promise(r => setTimeout(r, Math.max(0, 650 - (performance.now() - t0)))); if (this.tok !== t) return;
+    await this.warm(t); if (this.tok !== t) return;
+    try { R.snap = 1; render(0); } catch (e) { console.error(e); } this.el = null; G.halt = typeof FE !== 'undefined' && FE.busy ? 1 : 0; el.classList.add('off'); this.bye = setTimeout(() => { dead = 1; el.remove(); }, 480);
+  },
+};
+
+// ---------------------------------------------------------------- list of every field boss
+UI.titles.bosst = 'บอสทุกแผนที่'; UI.w_bosst = function () { return `<p class="dim">เวลาเดินตามจริงแม้อยู่แผนที่อื่นหรือปิดเกมไป บอสที่ยังไม่ตายจะอยู่ที่เดิมและค่อยๆ ฟื้น HP เมื่อไม่มีใครตี</p><label class="ck"><input type="checkbox" data-c="bossn" ${S.bossn === 0 ? '' : 'checked'}>แจ้งเตือนทุกครั้งที่บอสเกิด</label><div class="bsl">${FB.rows()}${[...BC.all()].sort((a, b) => MOBS[a[0]].lv - MOBS[b[0]].lv).map(([k, z]) => `<button data-a="bossgo:${z}"><b>${MOBS[k].n}</b><small>Lv.${MOBS[k].lv} · ${S.open.includes(z) ? ZONES[z].n : 'ยังไม่ค้นพบแผนที่'} · เกิดใหม่หลังตาย ${BC.every(k) / 6e4} นาที</small><span data-bk="${k}" data-bz="${z}">${BC.say(k, z)}</span></button>`).join('')}</div>`; };
+setInterval(() => { if (!G.title && UI.win === 'bosst') document.querySelectorAll('#wbody [data-bk]').forEach(e => { const h = BC.say(e.dataset.bk, e.dataset.bz); if (e._h !== h) e.innerHTML = e._h = h; }); }, 1000);
+document.addEventListener('change', e => { if (e.target.dataset?.c === 'bossn' && S) { S.bossn = e.target.checked ? 1 : 0; save(); } });
+{ const b = '<button class="btn blue" data-a="open:bosst">เวลาเกิดบอสทุกแผนที่</button>', m0 = UI.w_map; UI.w_map = function () { return m0.call(this) + `<div class="btns">${b}</div>`; }; }
+Object.assign(window, { BC, ZL, ANN, FB });

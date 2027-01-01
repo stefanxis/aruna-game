@@ -1,0 +1,98 @@
+// Loader, RNG, audio synth.
+const $ = s => document.querySelector(s), TAU = Math.PI * 2, clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t;
+const rnd = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a), ri = (a, b) => Math.floor(rnd(a, b + 1)), pick = a => a[Math.floor(Math.random() * a.length)];
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), fmt = n => Math.floor(n).toLocaleString('en-US');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+function RNG(s) { return () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const mkCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+// Sheets load on first use (there are several hundred); an unloaded image simply draws nothing for a moment.
+const WHITE = new Map(), BLANK = mkCanvas(1, 1), IMGS = {};
+const DIRS = { h: 'heroes/', m: 'monsters/', n: 'npc/', v: 'vfx/', w: 'vfx2/', x: 'vfx3/', y: 'mounts/' }, FIXED = { tiles: 'world/tileset', ...Object.fromEntries([...Array(META.propSheets)].map((_, i) => ['props' + i, 'world/props' + i])), fest: 'world/fest', fish: 'ui/fish', mach: 'world/mach', worldmap: 'world/worldmap', worldmap2: 'world/worldmap2', worldmap3: 'world/worldmap3', icons: 'ui/icons', items: 'ui/items', skillicons: 'ui/skillicons', digits: 'ui/digits', critburst: 'ui/critburst', runes: 'ui/runes', anvil: 'ui/anvil', hammer: 'ui/hammer', forge: 'ui/forge', frames: 'ui/frames' };
+/** the web build ships sheets in a few pack files, fetched when a sheet inside is first needed */
+// a dropped request is tried again until it arrives: a sheet that failed once must never stay blank for the rest of the game
+const PACKS = {}, loadPack = n => PACKS[n] ||= new Promise(r => {
+  let k = 0; const go = () => { const s = document.createElement('script'); s.src = `packs/${window.PACKFILE?.[n] || n}.js`; s.onload = () => { if (k > 2) netNote(''); if (/^(ui|costume)\d*$/.test(n)) cssArt(); r(); }; s.onerror = () => { s.remove(); if (++k === 3) netNote('โหลดภาพไม่สำเร็จ กำลังลองใหม่ ถ้านานเกินไปให้เปิดหน้าเกมใหม่'); setTimeout(go, Math.min(8000, 400 * 2 ** k)); }; document.head.append(s); }; go();
+});
+const netNote = t => { const e = $('#load span'); if (e) e.textContent = t || 'กำลังโหลดสไปรต์'; else if (t && typeof UI !== 'undefined') UI.toast(t, '#ffb060'); };
+/** icons, frames and buttons drawn by the style sheets use the picture the game itself has loaded, so they can neither go missing nor come from an older version */
+function cssArt() {
+  if (!window.PACK) return; const walk = L => { for (const r of L) { if (r.cssRules && !r.selectorText) { walk(r.cssRules); continue; } const st = r.style; if (!st) continue;
+    for (const p of ['background-image', 'border-image-source']) { const m = /assets\/(\w+\/[\w-]+)(?:\.[0-9a-f]{8})?\.(png|webp)/.exec(st.getPropertyValue(p)); if (!m) continue; const u = `assets/${m[1]}.${m[2]}`; if (PACK[u]) st.setProperty(p, `url(${PACK[u]})`, st.getPropertyPriority(p)); else if (window.PACKIDX?.[u] && !cssArt[u]) { cssArt[u] = 1; loadPack(PACKIDX[u]); } } } };
+  for (const c of document.styleSheets) try { walk(c.cssRules); } catch (e) { }
+}
+function sheet(k) {
+  const p = (FIXED[k] || DIRS[k[0]] + k.slice(2)) + (k === 'items' ? '.webp' : '.png'), i = new Image();
+  i.ready = new Promise(r => { i.onload = () => { const f = () => { if (i.ok) return; i.ok = 1; r(); }; const d = () => { if (!i.ok) (i.decode ? i.decode() : Promise.resolve()).then(f, f); }; window.KEEP && k[0] !== 'h' && KEEP.kind.test(k) ? KEEP.take(k, i).then(y => y ? f() : d(), d) : d(); setTimeout(f, 3000); }; /* drawn only once it is unpacked */ let n = 0; i.onerror = () => { if (++n < 4 && !/^data:/.test(i.src)) return setTimeout(() => { i.src = asset(`assets/${p}`) + '?r=' + n; }, 500 * n); IMGS[k] = BLANK; r(); }; });
+  const u = `assets/${p}`, n = window.PACKIDX?.[u]; if (n === undefined || PACK[u]) i.src = asset(u); else loadPack(n).then(() => { i.src = asset(u); }); return IMGS[k] = i;
+}
+const IMG = new Proxy(IMGS, { get: (o, k) => { const i = o[k]; if (i) { i.u = performance.now(); return i; } return (typeof k === 'string' ? HSHEET[k.slice(2, -2)] && k[0] === 'h' ? IMG[k.slice(0, -2)] : sheet(k) : undefined); } });
+/** sheet key of an effect: every style lives in its own folder */
+const vkey = (n, m) => (m && m.neo ? m.neo === 2 ? 'x_' : 'w_' : 'v_') + n;
+const preload = keys => Promise.all(keys.map(k => IMG[k].ready));
+const BOOT_VFX = ['slash', 'hit', 'crit', 'claw', 'circle', 'levelup', 'poof', 'portal', 'collect', 'respawn', 'heal'];
+function loadAll(onp) {
+  const L = [...Object.keys(FIXED).filter(k => !/^props[1-9]/.test(k)), ...META.npc.map(n => 'n_' + n), ...BOOT_VFX.map(v => vkey(v, META.vfx[v]))]; for (const c in CLASSES) if (!HSHEET[c + '_m']) L.push(`h_${c}_m_0`, `h_${c}_f_0`);
+  let d = 0; return Promise.all(L.map(k => (IMG[k].ready || Promise.resolve()).then(() => onp(++d / L.length)))).then(() => { preload(Object.keys(HSHEET).filter(k => !k.includes('-')).map(k => 'h_' + k)); }); // the big hero sheets follow in the background
+}
+/** a flat-coloured silhouette of a sheet, for hit flashes and status tints */
+function tinted(key, col) {
+  const id = key + col; let c = WHITE.get(id); if (c) return c;
+  const im = IMG[key]; if (!im.ok) return im; if (WHITE.size > 60) WHITE.delete(WHITE.keys().next().value); c = mkCanvas(im.width, im.height); const g = c.getContext('2d'); g.drawImage(im, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = col; g.fillRect(0, 0, c.width, c.height);
+  WHITE.set(id, c); return c;
+}
+/** every effect of the game, mixed from the recordings: [name, speed, loudness, delay, {o: start, d: length, lp, hp}]. The same recording at another speed, cut or filter is another sound */
+const SFX = {
+  // fighting
+  slash: [['sword', 1, 1]], hit: [['punch', 1.15, .8], ['arrow', 1.1, .35, 0, { o: .07 }]], bash: [['punch', .9, 1], ['earth', 1.7, .4, .02, { d: .22 }]], crit: [['sword', .85, 1], ['punch', .8, .9, .03]], hurt: [['punch', .72, .9, 0, { lp: 2600 }]], bow: [['wind', 2.1, .5, 0, { d: .25 }], ['arrow', 1.5, .7, .07]],
+  mdie: [['punch', .6, .8], ['necro', 1.7, .4, .03, { o: 2.3, d: .4 }]], die: [['dark', .75, 1], ['error', .6, .5, .1]], boss: [['blast', .7, 1], ['necro', .7, .8, .3, { o: 1.7, d: 1.8 }]],
+  // elements
+  fire: [['fire', 1.05, 1]], ice: [['ice', 1.1, 1, 0, { o: .08 }]], earth: [['earth', 1, 1]], wind: [['wind', 1.1, 1]], thunder: [['bolt', 1, 1]], boom: [['blast', 1.1, 1, 0, { d: 1 }], ['fire', .9, .5]],
+  holy: [['light', 1.15, 1, 0, { o: .3 }]], dark: [['dark', 1.1, 1, 0, { d: 1 }]], poison: [['bubble', .8, .9], ['bubble', 1.1, .7, .13], ['dark', 1.5, .5, 0, { d: .45, lp: 1600 }]], ghost: [['necro', 1.1, .8, 0, { o: 2, d: .8 }], ['warp', .7, .5, 0, { o: .1, d: .7 }]], magic: [['beam', 1.15, 1, 0, { d: .7 }]],
+  // help
+  heal: [['cure', 1.1, 1, 0, { o: .1 }]], buff: [['cure', 1.45, .6, 0, { o: .12, d: .6 }], ['heal', .62, .45, 0, { d: .6 }]], summon: [['necro', 1.15, 1, 0, { o: 1.6, d: 1.1 }]], drink: [['bubble', .9, .8], ['bubble', 1.15, .8, .16], ['bubble', 1.4, .7, .3]], song: [['cure', .9, .8, 0, { o: .1 }], ['up', .75, .4, .12]],
+  // the interface
+  click: [['click', 1, 1]], equip: [['equip', 1, 1]], chest: [['x_chest', 1, 1]], chest2: [['x_chest2', 1, 1]], lock: [['latch', 1.1, 1, 0, { o: .3 }]],
+  // the smithy and points, made by code too
+  forge: [['x_fok', 1, 1]], fgo: [['x_bellow', 1, 1]], ham1: [['x_ham1', 1, 1]], ham2: [['x_ham2', 1, 1]], ham3: [['x_ham3', 1, 1]], fbig: [['x_fbig', 1, 1]], fno: [['x_fno', 1, 1]], fdown: [['x_fdown', 1, 1]], fsafe: [['x_fsafe', 1, 1]], froll: [['x_froll', 1, 1]], chisel: [['x_chisel', 1, 1]], fset: [['x_set', 1, 1]], fuse: [['x_fuse', 1, 1]],
+  stat: [['x_stat', 1, 1]], stat5: [['x_stat5', 1, 1]], learn: [['x_learn', 1, 1]],
+  open: [['bag', 1, 1]], close: [['bag', 1.3, .7, 0, { d: .3 }]], coin: [['coin', 1, 1, 0, { o: .36, d: .5 }]], item: [['x_item', 1, 1]], collect: [['bag', 1.4, 1, 0, { d: .25 }]], pick: [['x_tap', 1, 1]],
+  // made by code in js/sfxgen.js: the gacha, tapping an item, picking one up, opening a chest. gcharge breaks open together with the capsule
+  gcoin: [['x_coin', 1, 1]], gcrank: [['x_crank', 1, 1]], gdrop: [['x_drop', 1, 1]], grise: [['x_rise', 1, 1]], gcharge: [['x_charge', 1, 1]], gopen: [['x_pop', 1, 1]], gburst: [['x_burst', 1, 1]], gflip: [['x_flip', 1, 1]], got0: [['x_got0', 1, 1]], got1: [['x_got1', 1, 1]], got2: [['x_got2', 1, 1]], cdin: [['x_deck', 1, 1]], cdshuf: [['x_riffle', 1, 1]], cdwhirl: [['x_whirl', 1, 1]], cdscat: [['x_scatter', 1, 1]], swrev0: [['x_rev0', 1, 1]], swrev1: [['x_rev1', 1, 1]], cdwin: [['x_crown', 1, 1]],
+  quest: [['win', 1.1, 1]], level: [['up', 1, 1], ['light', .9, .4, .1, { o: .2 }], ['cure', 1.2, .5, .3, { o: .1 }]], fail: [['error', 1, 1, 0, { d: .6 }]], portal: [['warp', 1, 1, 0, { o: .08 }]],
+},
+/** loudness of each: fights stay under the music, news stands out */
+SFXV = { cdin: .4, cdshuf: .5, cdwhirl: .4, cdscat: .6, swrev0: .3, swrev1: .36, cdwin: .45, lock: 0.381, fgo: 0.295, ham1: 1.09, ham2: 1.09, ham3: 1.29, fbig: 0.603, fno: 0.591, fdown: 0.84, fsafe: 0.597, froll: 0.579, chisel: 0.793, fset: 0.378, fuse: 0.48, stat: 0.454, stat5: 0.216, learn: 0.349, chest2: 0.615, gcoin: 0.33, gburst: 0.952, pick: 1.1, gcrank: 0.743, gdrop: 0.738, grise: 0.176, gcharge: 0.404, gopen: 1.04, gflip: 0.385, got0: 0.228, got1: 0.338, got2: 0.705, summon: 0.485, drink: 0.328, equip: 0.323, chest: 0.342, forge: 0.419, slash: 0.395, hit: 0.428, bash: 0.354, crit: 0.408, hurt: 0.35, bow: 0.522, mdie: 0.35, die: 0.661, boss: 1.16, fire: 0.475, ice: 0.492, earth: 0.561, wind: 0.505, thunder: 0.579, boom: 0.978, holy: 0.563, dark: 0.525, poison: 0.382, ghost: 0.506, magic: 0.536, heal: 0.489, buff: 0.581, song: 0.426, click: 0.212, open: 0.343, close: 0.402, coin: 0.392, item: 0.195, collect: 0.351, quest: 0.58, level: 0.698, fail: 0.507, portal: 0.503 }, SFXUI = new Set(['click', 'open', 'close', 'coin', 'item', 'collect', 'quest', 'level', 'fail', 'portal', 'equip', 'chest', 'forge', 'drink', 'pick', 'lock', 'fgo', 'ham1', 'ham2', 'ham3', 'fbig', 'fno', 'fdown', 'fsafe', 'froll', 'chisel', 'fset', 'fuse', 'stat', 'stat5', 'learn', 'chest2', 'gcoin', 'gburst', 'gcrank', 'gdrop', 'grise', 'gcharge', 'gopen', 'gflip', 'got0', 'got1', 'got2', 'swc', 'swsew', 'swpull', 'swrev0', 'swrev1', 'swrun', 'swflap', 'boss', 'die']), ELSND = { fire: 'fire', water: 'ice', earth: 'earth', wind: 'wind', holy: 'holy', dark: 'dark', ghost: 'ghost', poison: 'poison' };
+const Snd = {
+  ctx: null, n: 0, vol: .5, mus: .35, last: {},
+  init() { if (this.ctx) { this.ctx.resume?.(); this.mw = 0; this.music(); return; } try { const A = this.ctx = new (window.AudioContext || webkitAudioContext)(); this.m = A.createGain(); this.m.gain.value = this.vol; const c = A.createDynamicsCompressor(); c.threshold.value = -14; c.ratio.value = 6; c.attack.value = .002; c.release.value = .15; this.m.connect(c).connect(A.destination); } catch (e) { this.ctx = null; } this.mw = 0; this.music(); },
+  /** B: the recordings of js/sfxdata.js, decoded while the game loads, so the first tap already sounds */
+  B: {}, V: [],
+  load() { const O = new (window.OfflineAudioContext || webkitOfflineAudioContext)(1, 1, 44100); SGEN.make(this.B); for (const k in SFXD) { const b = atob(SFXD[k]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); O.decodeAudioData(u.buffer, d => { this.B[k] = d; }, () => { }); } },
+  /** one recording: speed (and with it pitch), loudness, delay, then {o: start inside it, d: length, lp / hp: filter in Hz} */
+  one([k, r, v, at = 0, x = {}], m, sp) {
+    const A = this.ctx, b = this.B[k]; if (!b) return; const s = A.currentTime + at, n = A.createBufferSource(), g = A.createGain(), o = x.o || 0, q = r * sp, d = Math.min((b.duration - o) / q, x.d || 9), f = Math.min(d * .6, .12); n.buffer = b; n.playbackRate.value = q;
+    g.gain.setValueAtTime(o ? 0 : v * m, s); if (o) g.gain.linearRampToValueAtTime(v * m, s + .006); g.gain.setValueAtTime(v * m, s + d - f); g.gain.linearRampToValueAtTime(0, s + d); let c = n;
+    for (const t of ['lp', 'hp']) if (x[t]) { const l = A.createBiquadFilter(); l.type = t === 'lp' ? 'lowpass' : 'highpass'; l.frequency.value = x[t]; c.connect(l); c = l; }
+    c.connect(g).connect(this.m); n.start(s, o); n.stop(s + d + .02); this.V.push(n); n.onended = () => { this.V = this.V.filter(y => y !== n); };
+  },
+  /** a point added: each quick press after another sounds one note higher */
+  point(n) { const t = performance.now(); this.pi = t - (this.pt || 0) < 900 ? Math.min((this.pi || 0) + 1, 9) : 0; this.pt = t; this.play(n, 1, 2 ** ([0, 2, 4, 7, 9, 12, 14, 16, 19, 21][this.pi] / 12)); },
+  play(n, k = 1, pit = 1) {
+    const L = SFX[n]; if (!L || !this.ctx || !this.vol || document.hidden || G.fast) return; const now = this.ctx.currentTime; if (now - (this.last[n] || -1) < .07 || this.V.length > 18 && !SFXUI.has(n)) return; this.last[n] = now; this.n++;
+    const sp = SFXUI.has(n) ? pit : .94 + Math.random() * .12; for (const l of L) this.one(l, k * (SFXV[n] ?? 1), sp);
+  },
+  setVol(a, b) { this.vol = a; this.mus = b; if (this.ctx) this.m.gain.value = a; this.music(); },
+  /** a boss close by: its song comes in quickly and leaves a few seconds after the fight */
+  bossOn() { const b = UI.boss, n = performance.now(); if (G.title || !P || P.dead) return this.bw = this.bT = 0; if (b && !b.dead && !b.gone && dist(b, P) < 460) { this.bw ||= n; if (n - this.bw > 400) this.bT = n; } else this.bw = 0; return this.bT && n - this.bT < 5000; },
+  /** the music, played over and over by one <audio id="bgm" loop> in index.html: a phone lets only an element that was started by a tap change its song later on */
+  cur: null, at: {}, music() {
+    const a = document.getElementById('bgm'), n = performance.now(); if (!a) return; const on = this.ctx && this.mus > 0 && !document.hidden; let v = clamp(this.mus, 0, 1) ** .6;
+    this.main ||= a.getAttribute('src'); this.cur ||= this.main; const boss = this.ctx && this.bossOn(), want = this.ctx ? window.MUS?.song(boss) || this.main : this.main;
+    if (want === this.cur) this.sw = 0; else { this.sw ||= n; const k = 1 - (n - this.sw) / 700; if (k > 0 && on && !a.paused) v *= k; else { // faded out: change the song; the song of a map goes on where a boss broke in
+      this.at = boss ? { [this.cur]: a.currentTime } : this.at; const t = boss ? 0 : this.at[want]; if (!boss) this.at = {}; this.cur = want; this.sw = 0; this.mw = 0; a.src = want; if (t) a.addEventListener('loadedmetadata', () => { if (this.cur === want) a.currentTime = t; }, { once: true }); } }
+    a.volume = v; if (!on) { if (!a.paused) a.pause(); return; } if (!a.paused || this.mw > n) return; this.mw = n + 1500; a.play()?.catch(() => { });
+  },
+  tick() { this.music(); },
+};
+Snd.load();
+document.addEventListener('visibilitychange', () => { Snd.mw = 0; Snd.music(); }); // quiet in the background, back where it was on return
