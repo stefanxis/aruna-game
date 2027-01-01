@@ -17,3 +17,5 @@
 .nw_fitm{background-image:url(../assets/news/fitm.webp)}
 .nw_week{background-image:url(../assets/news/week.webp)}
 .nw_near{background-image:url(../assets/news/near.webp)}
+.nw_spd{background-image:url(../assets/news/spd.webp)}
+.nw_zoom{background-image:url(../assets/news/zoom.webp)}

@@ -53,7 +53,7 @@ function vfxName(n) {
   return k.mob || k.cnt ? 'summon' : k.kind === 'heal' ? 'heal' : ['buff', 'stance', 'song'].includes(k.kind) ? 'guard' : k.kind === 'melee' ? 'crit' : FX_EL[k.el] || 'hit';
 }
 const sfx = (n, x, y, o) => { const v = vfxName(n); return v ? fx(v, x, y, o) : null; };
-const seen = (x, y) => !G.fast && Math.abs(x - P.x) < 520 && Math.abs(y - P.y) < 360;
+const seen = (x, y) => !G.fast && Math.abs(x - P.x) < Math.max(520, R.w / 2 + 60) && Math.abs(y - P.y) < Math.max(360, R.h / 2 + 60);
 /** draw sheet n so that it fills radius r: one sheet, a slightly scaled one, or a centre plus a ring of copies */
 function cover(n, x, y, r, o = {}) {
   const v = vfxName(n), m = v && META.vfx[v]; if (!m || !seen(x, y)) return [m && o.life ? fx(v, x, y, o) : null]; const q = 2 * r / (m.cw || m.w); if (q <= 1.15) return [fx(v, x, y, o)]; if (q <= 1.75) return [fx(v, x, y, { ...o, sc: Math.round(q * 4) / 4 })];
