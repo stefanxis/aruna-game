@@ -1,0 +1,23 @@
+// Nearly there: the one goal closest to being reached, as a second line in the quest chip. A tap opens its page.
+'use strict';
+const NEAR = {
+  at: 0, cur: null, MIN: .5,
+  /** [how near 0..1, words, where a tap leads] */
+  list() {
+    const L = [], lv = S.lv, open = k => lv >= (MNV.LV[k] || 1), add = (v, n, t, a, k = 1) => { if (v < n && v / n >= this.MIN) L.push([v / n * k, t, a]); };
+    if (open('job')) { if (canJobUp().length) L.push([2, 'เปลี่ยนอาชีพได้แล้ว', 'open:job']); else if (S.job < 3) { const n = S.job ? 50 : 40; add(S.jlv, n, `อีก ${n - S.jlv} Job Lv. เปลี่ยนอาชีพได้`, 'open:job', S.job && lv < 70 ? lv / 70 : 1); } }
+    const n = gsCount(S.eq); for (const t in n) if (TIER_LV[t] >= lv - 15) { const k = [2, 4, 6].find(q => q > n[t]); if (k && n[t] > 1) add(n[t], k, `อีก ${k - n[t]} ชิ้น ครบเซ็ต${TIER_N[t]} ${k} ชิ้น`, 'open:gset'); }
+    if (open('daily')) for (const q of DLY.s().L) if (!q.got) { const v = q.t === 'mat' ? S.it[q.k] || 0 : q.v; add(v, q.n, `${DQ[q.t].t(q)} ${fmt(v)}/${fmt(q.n)}`, 'near:daily'); }
+    if (open('hunt') && !S.hunt?.map) add(S.it.mapbit || 0, 4, `อีก ${4 - (S.it.mapbit || 0)} ชิ้น ได้แผนที่สมบัติ`, 'open:hunt');
+    if (open('season')) { const s = SEA.s(), i = SEA.lv(s); if (i < SEAN) add(s.pt % SEAP, SEAP, `อีก ${SEAP - s.pt % SEAP} แต้ม ซีซันขั้น ${i + 1}`, 'open:season'); }
+    if (open('codex')) for (const k in TTL) { const T = TTL[k], m = T[3] === undefined || ttHas(k) ? 0 : ttNeed(k); if (!(m > 1) || T[1].startsWith('ถึง Lv.')) continue; /* the level has a line of its own */ let v = 0; try { v = T[2]() || 0; } catch (e) { continue; } if (v / m >= .7) add(v, m, `ฉายา "${T[0]}" ${fmt(v)}/${fmt(m)}`, 'near:title'); }
+    if (lv < MAXLV) { const v = S.xp / needBase(lv); add(v, 1, `อีก ${Math.max(1, Math.ceil((1 - v) * 100))}% ขึ้น Lv.${lv + 1}`, 'open:char', .95); }
+    return L.sort((a, b) => b[0] - a[0]);
+  },
+  html() { const c = this.cur; return c ? `<i class="ng" data-a="${c[2]}"><u style="width:${Math.min(100, c[0] * 100) | 0}%"></u>${esc(c[1])}</i>` : ''; },
+  tick() { const now = performance.now(); if (now < this.at) return; this.at = now + 3000; this.cur = S.near === false || M ? null : this.list()[0] || null; },
+};
+{
+  const h0 = UI.hud; UI.hud = function () { h0.call(this); if (!S || G.title) return; if (NEAR.who !== S) { NEAR.who = S; NEAR.at = 0; } NEAR.tick(); const q = $('#quest'), e = q.querySelector('.ng'), h = NEAR.html(); if (h === (e ? NEAR.h : '')) return; NEAR.h = h; e?.remove(); if (h) q.insertAdjacentHTML('beforeend', h); };
+}
+ACTS.near = k => { if (k === 'daily') { (UI.tabs ||= {}).daily = 'q'; UI.open('daily'); } else { UI.cxv = 'ttl'; UI.open('codex'); } };

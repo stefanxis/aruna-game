@@ -1,0 +1,34 @@
+// The rule of the week: one twist for everybody, a new one every Monday, eight in turn. Shown in "what to do today".
+'use strict';
+const WKR = {
+  /** n name, d what it does, i icon, room = dungeons (else maps), el = elements it touches, boss = field bosses only; hp atk = monsters, b = what a kill pays on top in percent */
+  L: [
+    { n: 'ดันเจี้ยนมืด', i: 'mn_dungeon', room: 1, hp: 1, atk: 1.15, b: { goldp: 40, xpp: 30 }, d: 'ในดันเจี้ยนมืดลง มอนโจมตีแรงขึ้น 15% แต่ให้ทอง +40% EXP +30% และดันเจี้ยนไอเทมแรงก์ A ขึ้นไปมีโอกาส 50% ได้อุปกรณ์เพิ่ม 1 ชิ้น' },
+    { n: 'เปลวเพลิงโหม', i: 'mn_rune', el: ['fire'] }, { n: 'บอสคลั่ง', i: 'mn_tboss', boss: 1, hp: 1.3, atk: 1.15, b: { dropp: 50, goldp: 50 }, d: 'บอสประจำแผนที่ HP +30% โจมตี +15% แต่ดรอปอุปกรณ์เพิ่ม 1 ชิ้น ทองและโอกาสดรอป +50%' },
+    { n: 'กระแสน้ำเชี่ยว', i: 'mn_rune', el: ['water'] }, { n: 'ตื่นทอง', i: 'gold', hp: 1, atk: 1.1, b: { goldp: 40 }, d: 'มอนนอกเมืองโจมตีแรงขึ้น 10% แต่ให้ทอง +40%' },
+    { n: 'แผ่นดินสะเทือน', i: 'mn_rune', el: ['earth'] }, { n: 'กองทัพเงา', i: 'mn_rune', el: ['dark', 'undead', 'ghost'] }, { n: 'พายุคลั่ง', i: 'mn_rune', el: ['wind'] },
+  ].map(r => r.el ? { hp: 1.2, atk: 1.2, b: { dropp: 60, xpp: 20 }, d: `มอนธาตุ${r.el.map(e => EL_TH[e]).join(' ')} HP และโจมตี +20% แต่โอกาสดรอป +60% และ EXP +20%`, ...r } : r),
+  ROOM: ['item', 'inf', 'tow', 'rr'], of(w = weekKey()) { return this.L[w % this.L.length]; },
+  dark() { return !G.trial && !!M && this.ROOM.includes(M.k) && !!this.of().room; },
+  /** is this monster under the rule, where it stands now? */
+  on(e) { const r = this.of(), D = G.Z?.D; return !!D && !G.trial && e.kind === 'mob' && e.team === 2 && (r.room ? this.dark() : !D.dyn && !e.ev && !e.d.ev && !e.d.wb && (r.boss ? !!e.boss : r.el ? r.el.includes(e.el) : !e.boss)); },
+  /** where to go for it */
+  go() {
+    const r = this.of(); if (r.room) return 'open:dungeon'; if (r.boss) return 'open:bosst'; const k = fieldMobs().filter(k => { const m = MOBS[k]; return !m.boss && !m.ev && (!r.el || r.el.includes(m.el)) && canEnter(zoneOfMob(k)); }).sort((a, b) => Math.abs(MOBS[a].lv - S.lv) - Math.abs(MOBS[b].lv - S.lv))[0]; return k ? 'bossgo:' + zoneOfMob(k) : 'open:map';
+  },
+  html() { const r = this.of(), d = Math.floor(weekLeft() / 864e5); return `<div class="card wkr"><h3>${ic(r.i, 30)}กติกาสัปดาห์นี้: ${r.n}</h3><p>${r.d}</p><p class="dim">${d ? `เหลืออีก ${d} วัน` : 'วันสุดท้ายแล้ว'} · สัปดาห์หน้า: ${this.of(weekKey() + 1).n}</p><button class="btn gold" data-a="${this.go()}">ไป</button></div>`; },
+  /** said once to each hero when a new week begins */
+  tell() { if (!S || G.title || G.trial || M || S.lv < 5 || S.wkr === weekKey()) return; S.wkr = weekKey(); const r = this.of(); ANN.add({ c: 'world', i: r.i, h: 'กติกาสัปดาห์นี้: ' + r.n, t: 'ดูรายละเอียดในเควสรายวัน', a: 'wkr', b: 'ดู' }); UI.sys(`★ กติกาสัปดาห์นี้ "${r.n}": ${r.d}`); },
+};
+{
+  const m0 = mkMob; mkMob = function (k, x, y, o) { const e = m0(k, x, y, o); if (WKR.on(e)) { const r = WKR.of(); e.wkr = 1; e.hp = e.mhp = Math.round(e.mhp * r.hp); e.atk *= r.atk; if (e.matk) e.matk *= r.atk; } return e; };
+  // the kill reads gold, drops and EXP from the hero's bonuses, so they are higher while it is counted
+  let busy = 0; const k0 = kill; kill = function (m, src) { const b = P.b; if (!m.wkr || m.dead || busy || !b) return k0(m, src); const q = WKR.of().b; busy = 1; for (const k in q) b[k] = (b[k] || 0) + q[k]; try { k0(m, src); } finally { busy = 0; for (const k in q) P.b[k] -= q[k]; } };
+  (window.XBS ||= []).push(s => busy && s === S ? WKR.of().b : {}); // a level gained by that very kill builds the bonuses anew
+  const l0 = lootExtra; lootExtra = function (m) { l0(m); if (m.wkr && m.boss && WKR.of().boss) drop(m, 'gear', mkItem(m.lv, 1 + (rnd() < .45) + (rnd() < .22) + (rnd() < .1))); };
+  const r0 = enterRoom; enterRoom = function (o, H) { return r0(WKR.dark() ? { ...o, dark: Math.max(o.dark || 0, .8) } : o, H); };
+  const i0 = itemReward; itemReward = function (k, t, rk, d = 0) { const r = i0(k, t, rk, d); if (WKR.of().room && 'SA'.includes(rk) && rnd() < .5) (r.gear ||= []).push(DDF.item(ILV[t] + 6, d)); return r; };
+  const t0 = DLY.todayUI; DLY.todayUI = function () { return WKR.html() + t0.call(this); };
+}
+ACTS.wkr = () => { (UI.tabs ||= {}).daily = 'td'; UI.open('daily'); };
+setInterval(() => WKR.tell(), 5000);

@@ -108,3 +108,7 @@
 .fcb.paladin_idol_m{background-image:url(../assets/cards/paladin_idol_m.webp),url(../assets/cards/paladin_idol_ms.webp)}.fcb.paladin_idol_f{background-image:url(../assets/cards/paladin_idol_f.webp),url(../assets/cards/paladin_idol_fs.webp)}
 .fcs.mystic_school_m{background-image:url(../assets/cards/mystic_school_ms.webp)}.fcs.mystic_school_f{background-image:url(../assets/cards/mystic_school_fs.webp)}
 .fcb.mystic_school_m{background-image:url(../assets/cards/mystic_school_m.webp),url(../assets/cards/mystic_school_ms.webp)}.fcb.mystic_school_f{background-image:url(../assets/cards/mystic_school_f.webp),url(../assets/cards/mystic_school_fs.webp)}
+.fcs.mage_butler_m{background-image:url(../assets/cards/mage_butler_ms.webp)}.fcs.mage_butler_f{background-image:url(../assets/cards/mage_butler_fs.webp)}
+.fcb.mage_butler_m{background-image:url(../assets/cards/mage_butler_m.webp),url(../assets/cards/mage_butler_ms.webp)}.fcb.mage_butler_f{background-image:url(../assets/cards/mage_butler_f.webp),url(../assets/cards/mage_butler_fs.webp)}
+.fcs.mage_summer_m{background-image:url(../assets/cards/mage_summer_ms.webp)}.fcs.mage_summer_f{background-image:url(../assets/cards/mage_summer_fs.webp)}
+.fcb.mage_summer_m{background-image:url(../assets/cards/mage_summer_m.webp),url(../assets/cards/mage_summer_ms.webp)}.fcb.mage_summer_f{background-image:url(../assets/cards/mage_summer_f.webp),url(../assets/cards/mage_summer_fs.webp)}
