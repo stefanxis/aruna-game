@@ -9,3 +9,4 @@
 .nw_hunt{background-image:url(../assets/news/hunt.webp)}
 .nw_dun{background-image:url(../assets/news/dun.webp)}
 .nw_news{background-image:url(../assets/news/news.webp)}
+.nw_fits{background-image:url(../assets/news/fits.webp)}
