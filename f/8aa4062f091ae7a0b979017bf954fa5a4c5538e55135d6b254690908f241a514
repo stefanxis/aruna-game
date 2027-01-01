@@ -6,10 +6,9 @@
 #quest .ng{position:relative;display:block;font-style:normal;font-size:12px;line-height:18px;margin-top:2px;padding-bottom:3px;color:#9af0e0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#quest .ng u{position:absolute;left:0;bottom:0;height:2px;background:#58d8c8}.mob #quest .ng{font-size:11px;line-height:15px;margin-top:0}
 #hud:has(.ng) :is(#party,#f_q){margin-top:23px}.mob #hud:has(.ng) #party{margin-top:20px}:is(.pc.inmode,.pc.hq) #hud:has(.ng) :is(#party,#f_q),.mob #hud:has(#modehud:not([hidden])) #party{margin-top:0}
 .wkr{margin-bottom:10px}.wkr h3{display:flex;align-items:center;gap:6px;margin:0 0 4px}.wkr p{margin:0 0 6px}
-.nw_sfxs{background-image:url(../assets/news/sfxs.webp)}
-.nw_fitn{background-image:url(../assets/news/fitn.webp)}
 .nw_fit8{background-image:url(../assets/news/fit8.webp)}
 .nw_petsm{background-image:url(../assets/news/petsm.webp)}
 .nw_set7{background-image:url(../assets/news/set7.webp)}
 .nw_aca7{background-image:url(../assets/news/aca7.webp)}
 .nw_nolk{background-image:url(../assets/news/nolk.webp)}
+.nw_sela{background-image:url(../assets/news/sela.webp)}

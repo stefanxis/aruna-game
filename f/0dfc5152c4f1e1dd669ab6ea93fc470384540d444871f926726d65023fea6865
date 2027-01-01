@@ -3,7 +3,7 @@
 GOODS.bagscroll = { n: 'คัมภีร์ขยายกระเป๋า', d: `เพิ่มช่องอุปกรณ์ 10 ช่อง ใช้ได้ ${BAGX} ครั้งต่อตัวละคร`, p: 25000 };
 GOODS.classscroll = { n: 'คัมภีร์เปลี่ยนคลาส', d: 'เปลี่ยนเป็นคลาสอื่น ต้องมีเลเวล 50 และ Job 50 ของยังอยู่ครบ แต่เลเวล สเตตัส และสกิลเริ่มใหม่', p: 150000 };
 // ---------------------------------------------------------------- selling many at once
-const junkP = k => !GOODS[k] && goodOf(k).s || 0, MS = { on: 0, s: new Set(), ask: 0 };
+const junkP = k => !GOODS[k] && goodOf(k).s || 0, MS = { on: 0, s: new Set(), ask: 0, L: [] /* every key on the open tab that can be sold */ };
 /** gear that "select all" takes: see keepG in loadout.js */
 const msFree = i => !keepG(i);
 /** what the shop pays. A key is a letter and an id: g gear, i goods, c card, r rune, o costume, p pet */
@@ -32,22 +32,24 @@ ACTS.shsell = (key, all) => {
   MS.sure = ''; const g = shopVal(key, n), nm = MK.lname({ g: { k: key.slice(1), it: find$(+key.slice(1)) }, i: { k: key.slice(1), g: key.slice(1) }, c: { c: key.slice(1) }, r: { ru: RS(S).L.find(r => r.id === +key.slice(1)) }, o: { co: key.slice(1) }, p: { pe: { id: key.slice(1), ...PTS().own[key.slice(1)] } } }[key[0]]); shopTake(key, n); S.gold += g; Snd.play('coin'); UI.toast(`ขาย ${nm}${n > 1 ? ` x${fmt(n)}` : ''} ได้ ${fmt(g)} ทอง`, 'gold'); if (!shopHave(key)) popOff(); UI.dirty = 1; save(); UI.open(UI.win, true);
 };
 const shBtn = key => { const h = shopHave(key), B = (a, t) => `<button class="btn${MS.sure === key + a ? ' gold' : ''}" data-a="shsell:${key}${a ? ':1' : ''}">${MS.sure === key + a ? 'ยืนยัน ' : ''}${t}</button>`; return h ? `<div class="ipb">${B('', `ขาย 1 ได้ ${fmt(shopVal(key))}`)}${h > 1 ? B('1', `ขายหมด ${fmt(h)} ได้ ${fmt(shopVal(key, h))}`) : ''}</div>` : ''; };
+/** the choice as one word: a confirmation only counts for the very things it was asked for */
+const msKey = () => 'ms' + [...MS.s].join();
 Object.assign(ACTS, {
   msgo: () => { popOff(); MS.on = 1; MS.ask = 0; MS.s.clear(); bagRe(); }, msoff: () => { MS.on = MS.ask = 0; MS.s.clear(); bagRe(); },
   mst: k => { const it = k[0] === 'g' && S.bag.find(i => i.id === +k.slice(1)); if (it?.lock) { it.lock = 0; Snd.play('lock'); save(); UI.toast('ปลดล็อกแล้ว แตะอีกครั้งเพื่อเลือกขาย', 'gold'); return bagRe(); } if (!shopHave(k)) return ACTS.msno(); MS.s.has(k) ? MS.s.delete(k) : MS.s.add(k); Snd.play('click'); bagRe(); },
   msno: () => UI.toast('ชิ้นนี้ใช้อยู่ ขายไม่ได้'),
-  mspick: () => { const L = msAll(), all = L.length && L.every(k => MS.s.has(k)); MS.s = new Set(all ? [] : L); bagRe(); },
-  mssell: () => msSell(MS.s), msall: () => { popOff(); if (!msAll().length) return UI.toast('ไม่มีของที่ขายได้'); MS.on = 0; MS.ask = 1; bagRe(); }, msyes: () => msSell(new Set(msAll())),
+  mspick: () => { const L = MS.L, all = L.length && L.every(k => MS.s.has(k)); MS.s = new Set(all ? [] : L); bagRe(); },
+  mssell: () => { const n = [...MS.s].filter(k => shopHave(k) && !(k[0] === 'g' ? msFree(find$(+k.slice(1))) : k[0] === 'i' && junkP(k.slice(1)))).length; if (n && MS.sure !== msKey()) { MS.sure = msKey(); UI.toast(`มีของที่ควรเก็บ ${fmt(n)} รายการ แตะขายอีกครั้งเพื่อยืนยัน`, '#ffd860'); return bagRe(); } MS.sure = ''; msSell(MS.s); }, msall: () => { popOff(); if (!msAll().length) return UI.toast('ไม่มีของที่ขายได้'); MS.on = 0; MS.ask = 1; bagRe(); }, msyes: () => msSell(new Set(msAll())),
 });
 {
   const b0 = UI.w_bag; UI.w_bag = function () {
     const d = document.createElement('div'); d.innerHTML = b0.call(this); const foot = d.querySelector('.bfoot'); let w = foot?.querySelector('.wide'); if (!foot) return d.innerHTML; const T = this.bt || 'all'; if (!w && !MS.on && !MS.ask) { foot.insertAdjacentHTML('beforeend', '<i class="wide"></i>'); w = foot.querySelector('.wide'); }
     if (MS.ask) { const q = msSum(new Set(msAll())); foot.innerHTML = `<div class="msa"><p>ขายทั้งหมด ${fmt(q.n + q.m)} ชิ้น ได้ <b class="gold">${fmt(q.g)}</b> ทอง<br>${RAR.map((r, i) => q.r[i] ? `<b style="color:${r.c}">${r.n} ${q.r[i]}</b>` : '').filter(Boolean).join(' · ')}${q.m ? ` อื่นๆ ${fmt(q.m)}` : ''}</p><small>${T === 'all' ? 'ขายอุปกรณ์และวัตถุดิบมอน ไม่ขายของล็อก ใส่การ์ด ตำนาน ชุดที่บันทึก ตั๋ว และเหรียญ' : T === 'gear' ? 'ของที่ล็อก ใส่การ์ด ของในตำนาน และชุดที่บันทึกจะไม่ถูกขาย' : 'ขายทุกอย่างในแท็บนี้ที่ไม่ได้สวมหรือใช้อยู่'}</small><div class="msb"><button class="btn gold" data-a="msyes">ขายเลย</button><button class="btn" data-a="msoff">ไม่ขาย</button></div></div>`; return d.innerHTML; }
     if (!MS.on) { if (w) w.outerHTML = `<div class="msb"><button class="btn" data-a="msgo">เลือกขาย</button>${T === 'all' || T === 'gear' ? '<button class="btn" data-a="sellgear">ขายของด้อย</button>' : ''}<button class="btn" data-a="msall">ขายทั้งหมด</button></div>`; return d.innerHTML; }
-    d.querySelectorAll('.inv .slot[data-a]').forEach(e => {
-      const [a, v] = e.dataset.a.split(':'), p = { sel: 'g', use: 'i', bpc: 'c', bpr: 'r', bcos: 'o' }[a], k = p && p + v, lk = k && !shopHave(k); e.classList.remove('sel'); e.dataset.a = k ? 'mst:' + k : 'msno'; if (!k || lk) e.classList.add(k?.[0] === 'g' && find$(+v)?.lock ? 'mslk' : 'msx'); else { const on = MS.s.has(k); e.setAttribute('aria-pressed', on); e.insertAdjacentHTML('beforeend', `<i class="msk${on ? ' on' : ''}"></i>`); if (on) e.classList.add('mso'); }
+    MS.L = []; d.querySelectorAll('.inv .slot[data-a]').forEach(e => {
+      const [a, v] = e.dataset.a.split(':'), p = { sel: 'g', use: 'i', bpc: 'c', bpr: 'r', bcos: 'o' }[a], k = p && p + v, lk = k && !shopHave(k); e.classList.remove('sel'); e.dataset.a = k ? 'mst:' + k : 'msno'; if (!k || lk) e.classList.add(k?.[0] === 'g' && find$(+v)?.lock ? 'mslk' : 'msx'); else { MS.L.push(k); const on = MS.s.has(k); e.setAttribute('aria-pressed', on); e.insertAdjacentHTML('beforeend', `<i class="msk${on ? ' on' : ''}"></i>`); if (on) e.classList.add('mso'); }
     });
-    const q = msSum(MS.s), L = msAll(), all = L.length && L.every(k => MS.s.has(k)); foot.innerHTML = `<div class="msb"><button class="btn" data-a="mspick">${all ? 'ล้างที่เลือก' : 'เลือกทั้งหมด'}</button><button class="btn" data-a="msoff">ยกเลิก</button></div><button class="btn gold wide" data-a="mssell" ${q.n + q.m ? '' : 'disabled'}>${q.n + q.m ? `ขายที่เลือก ${fmt(q.n + q.m)} ชิ้น ได้ ${fmt(q.g)} ทอง` : 'แตะของที่จะขาย'}</button>`;
+    const q = msSum(MS.s), L = MS.L, all = L.length && L.every(k => MS.s.has(k)), sure = MS.sure === msKey(); foot.innerHTML = `<div class="msb"><button class="btn" data-a="mspick">${all ? 'ล้างที่เลือก' : 'เลือกทั้งหมด'}</button><button class="btn" data-a="msoff">ยกเลิก</button></div><button class="btn gold wide" data-a="mssell" ${q.n + q.m ? '' : 'disabled'}>${q.n + q.m ? `${sure ? 'ยืนยัน ' : ''}ขายที่เลือก ${fmt(q.n + q.m)} ชิ้น ได้ ${fmt(q.g)} ทอง` : 'แตะของที่จะขาย'}</button>`;
     return d.innerHTML;
   };
   const o0 = UI.open, c0 = UI.close; UI.open = function (w, keep) { if (w !== 'bag' || !keep) { MS.on = MS.ask = 0; MS.s.clear(); } return o0.call(this, w, keep); }; UI.close = function () { MS.on = MS.ask = 0; return c0.call(this); };
