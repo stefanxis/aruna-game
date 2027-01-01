@@ -1,0 +1,53 @@
+// Screen layout: one plan each for a computer, a phone held upright and a phone on its side. Loaded last; the look is in css/layout.css.
+'use strict';
+UI.titles.set = 'ตั้งค่าเกม'; UI.titles.auto = 'ตั้งค่าออโต้'; UI.titles.menu = 'เมนู'; UI.titles.skill = 'สกิล';
+const onPC = () => document.body.classList.contains('pc'), MIC = window.menuIcon;
+const statG = L => `<div class="stg">${L.map(([n, v]) => `<div><span>${n}</span><b>${v}</b></div>`).join('')}</div>`;
+// ---- menu: see js/navmenu.js
+{ const o0 = UI.open; UI.open = function (w, keep) {
+  if (w === 'menu' && onPC()) return ACTS.hud('n'); if (!keep && w === 'menu' && this.win === 'menu' && !VIEW.el.classList.contains('min')) return this.close();
+  if (!keep) document.querySelector('#chat').classList.remove('open'); o0.call(this, w, keep);
+}; }
+{ const h0 = ACTS.hud; ACTS.hud = k => { h0(k); if (UI.win === 'menu') UI.close(); }; }
+// ---- character: portrait, worn gear, six stats, every number
+ACTS.chsel = id => { UI.open('bag'); UI.sel = +id; UI.open('bag', true); };
+/** what ten more points of each stat would do for this very character */
+function statEff() {
+  const d = (q, k, m = 1, u = '', p = 0) => { const v = ((q[k] || 0) - (P[k] || 0)) * m; return Math.abs(v) < (p ? .05 : .5) ? '' : (v > 0 ? '+' : '') + (p ? v.toFixed(p) : fmt(Math.round(v))) + u; }, L = (...a) => a.filter(x => x[1]).slice(0, 4).map(x => `${x[0]} ${x[1]}`).join('<br>') || 'เต็มแล้ว', T = k => statTry(P, k, 10); let q;
+  return [['STR', (q = T('STR'), L(['ATK', d(q, 'atk')]))],
+    ['AGI', (q = T('AGI'), L(['ตี/วิ', d(q, 'aspd', 1, '', 2)], ['FLEE', d(q, 'flee')], ['DEF', d(q, 'vdef')]))],
+    ['VIT', (q = T('VIT'), L(['HP', d(q, 'mhp')], ['DEF', d(q, 'vdef')], ['กันสตัน/พิษ', '+10%'], ['ยาฟื้น', '+2%']))],
+    ['INT', (q = T('INT'), L(['MATK', d(q, 'matk')], ['SP', d(q, 'mmp')], ['เวลาร่าย', d(q, 'vct', 100, '%')], ['MDEF', d(q, 'vmdef')]))],
+    ['DEX', (q = T('DEX'), L(['ATK', d(q, 'atk')], ['HIT', d(q, 'hit')], ['ตี/วิ', d(q, 'aspd', 1, '', 2)], ['เวลาร่าย', d(q, 'vct', 100, '%')]))],
+    ['LUK', (q = T('LUK'), L(['คริ', d(q, 'crit', 1, '%', 1)], ['ATK', d(q, 'atk')], ['หลบ', d(q, 'pd', 1, '%', 1)], ['เหยี่ยว', skLv(P, 'blitzbeat') ? '+3.3%' : '']))]];
+}
+UI.w_char = function () {
+  setTimeout(dollLoop); const f = v => fmt(Math.round(v || 0)), two = (a, b, t) => a === undefined ? f(t) : `${f(a)}<i>+${f(b)}</i>`, can = k => S.sp >= statCost(S.st[k]) && S.st[k] < STATMAX;
+  return `<div class="talk"><canvas id="doll" width="96" height="96"></canvas><div><h3>${esc(S.name)}</h3><p>${esc(jobName(S))} เลเวล ${S.lv} อาชีพ ${S.jlv}/${curJobMax()}<br>พลังต่อสู้ <b class="gold">${fmt(power())}</b></p><div class="btns"><button class="btn${canJobUp().length ? ' gold' : ''}" data-a="open:job">${canJobUp().length ? 'เปลี่ยนอาชีพได้แล้ว' : 'สายอาชีพ'}</button><button class="btn" data-a="open:dummy">หุ่นซ้อม</button></div></div></div>
+  <div class="eqg">${Object.keys(SLOTS).map(k => S.eq[k] ? this.item(S.eq[k], 'chsel:' + S.eq[k].id) : `<span class="slot empty">${SLOTS[k]}</span>`).join('')}</div>
+  <h4>สเตตัส เหลือ <b class="gold">${S.sp}</b> แต้ม</h4><div class="st6">${STATS.map(k => { const b = (P.stat?.[k] || S.st[k]) - S.st[k]; return `<div><b>${k}</b><span>${S.st[k]}${b ? `<em>+${b}</em>` : ''}</span><button class="plb" data-a="stat5:${k}" ${can(k) ? '' : 'disabled'} aria-label="เพิ่ม ${k} ห้าแต้ม">+5</button><button class="plb" data-a="stat:${k}" ${can(k) ? '' : 'disabled'} aria-label="เพิ่ม ${k} ใช้ ${statCost(S.st[k])} แต้ม">+<small>${statCost(S.st[k])}</small></button></div>`; }).join('')}</div>
+  <div class="btns"><button class="btn gold" data-a="autostat" ${S.sp || S.skp ? '' : 'disabled'}>อัปตามเซ็ตแนะนำ</button><button class="btn" data-a="skset">เซ็ตสกิล</button><button class="btn" data-a="freereset">คืนแต้มสเตตัส</button></div>
+  ${statG([['ATK', two(P.satk, P.watk, P.atk)], ['MATK', two(P.smatk, P.wmatk, P.matk)], ['DEF', two(P.vdef, P.def, P.def)], ['MDEF', two(P.vmdef, P.mdef, P.mdef)], ['HIT', f(P.hit)], ['FLEE', two(P.flee, P.pd, P.flee)], ['คริติคอล', f(P.crit) + '%'], ['ความแรงคริ', f((P.critd || 1.4) * 100) + '%'], ['ASPD', f(P.aspdShow)], ['ตีต่อวินาที', (P.aspd || 0).toFixed(1) + ' ครั้ง'], ['ลดร่าย', f((P.vct || 0) * 100) + '%'], ['HP', f(P.mhp)], ['SP', f(P.mmp)], ['ปราบมอน', fmt(S.kills)], ['ปราบบอส', fmt(S.bossK)]])}<h4>ถ้าเพิ่มอีก 10 แต้ม</h4>${statG(statEff())}`;
+};
+// ---- skills: the recommended sets have a tab of their own
+UI.builds = () => '';
+{ const s0 = UI.w_skill, t0 = ACTS.skt; UI.w_skill = function () {
+  const d = document.createElement('div'); d.innerHTML = s0.call(this); const t = d.querySelector('.gtabs'), set = this.skv; t.insertAdjacentHTML('beforeend', `<button class="btn${set ? ' gold' : ''}" data-a="skset">เซ็ตแนะนำ</button>`); if (!set) return d.innerHTML;
+  t.querySelectorAll('.gold:not(:last-child)').forEach(e => e.classList.remove('gold')); return t.outerHTML + setCards();
+}; ACTS.skset = () => { UI.skv = 1; UI.open('skill'); }; const O = window.OVR ||= {}; O.skt = (b, c, f) => { UI.skv = 0; f(b, c); }; const o0 = UI.close; UI.close = function () { this.skv = 0; o0.call(this); }; }
+// ---- quest: who asks or what to hunt, the reward, the road ahead
+UI.w_quest = function () {
+  const q = curQuest(), [x, j] = questXp(q), k = q.ty === 'kill', done = questDone(q); setTimeout(() => { if (k) return mobPics('#wbody canvas[data-mob]'); const c = $('#npcq'); if (c && NPCS[q.t]) npcPic(c, q.t); });
+  return `<div class="talk">${k ? `<canvas data-mob="${q.t}" width="96" height="96"></canvas>` : '<canvas id="npcq" width="48" height="52"></canvas>'}<div><h3>${esc(q.n)}</h3><p>${esc(q.d)}</p>${ROYAL.st(q) === 'do' ? QST.html(q) : `${k ? QST.html(q, ROYAL.st(q) === 'take') : ''}<p>${esc(ROYAL.hud(q))}</p>`}</div></div>${statG([['EXP', fmt(x)], ['EXP อาชีพ', fmt(j)], ['ทอง', fmt(q.g)], ...(q.gear ? [['อุปกรณ์', 'พร้อมหีบ']] : [])])}<div class="btns"><button class="btn gold" data-a="goquest">${ROYAL.st(q) === 'do' ? 'นำทางไปทำภารกิจ' : 'เดินไปหาผู้มอบเควส'}</button></div><h4>เส้นเรื่องหลัก ${S.q}/${QUESTS.length}</h4><div class="qls">${QUESTS.map((v, i) => i > S.q + 2 ? '' : `<div class="${i < S.q ? 'fin' : i === S.q ? 'now' : ''}"><span>${esc(v.n)}</span><b>${i < S.q ? 'สำเร็จ' : i === S.q ? 'กำลังทำ' : 'ถัดไป'}</b></div>`).reverse().join('')}</div>`;
+};
+// ---- arena: both sides with face, name and life across the top
+const VSB = document.getElementById('vs'); let vsK = '';
+function vsTick() {
+  const on = typeof M !== 'undefined' && M?.k === 'pvp' && M.m !== 'ffa' && M.men?.length > 1 && M.ph !== 'end', B = document.body.classList; if (B.contains('match') !== !!on) B.toggle('match', !!on); if (!on) { if (vsK) { vsK = ''; VSB.hidden = true; VSB.innerHTML = ''; } return; }
+  const L = M.men.filter(e => e.team === 1), F = M.men.filter(e => e.team !== 1), k = [...L, ...F].map(e => e.name + heroKey(e)).join(); if (vsK !== k) { vsK = k; VSB.hidden = false; const c = e => `<div class="vp"><canvas class="mug" data-h="${heroKey(e)}" width="26" height="26"></canvas><div><b>${esc(e === P ? S.name : e.name)}</b><small>${esc(jobName(e))} Lv.${e.lv || S.lv}</small><div class="bar hp"><i></i><span></span></div></div></div>`; VSB.innerHTML = `<div class="l">${L.map(c).join('')}</div><div class="r">${F.map(c).join('')}</div>`; mugs(); VSB._m = [...L, ...F]; }
+  VSB.querySelectorAll('.vp').forEach((v, i) => { const e = VSB._m[i], q = e.dead ? 0 : clamp(e.hp / e.mhp, 0, 1); v.classList.toggle('ko', !!e.dead); v.querySelector('i').style.width = q * 100 + '%'; const t = e.dead ? 'ล้มแล้ว' : fmt(Math.max(0, e.hp)); const s = v.querySelector('span'); if (s.textContent !== t) s.textContent = t; });
+}
+{ const h0 = UI.hud; UI.hud = function () { h0.call(this); vsTick(); const B = document.body.classList; if (B.contains('aon') !== !!S.auto.on) B.toggle('aon', !!S.auto.on); }; }
+{ const c0 = ACTS.chat; ACTS.chat = () => { c0(); const on = $('#chat').classList.contains('open'); if (on && UI.win && !onPC()) UI.close(), $('#chat').classList.add('open'); if (on) $('#chatlog').scrollTop = 1e6; }; }
+document.getElementById('bagb').innerHTML = ic('mn_bag', 32);
+if (window.META) UI.dirty = 1;

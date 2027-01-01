@@ -1,0 +1,294 @@
+// Simulation core: entities, movement, AI players, auto battle, loot, quests, zones. Combat maths and skills live in combat.js / skills.js.
+const G = { t: 0, ents: [], vfx: [], shots: [], nums: [], drops: [], pools: [], tele: [], evs: [], parts: [], shake: 0, freeze: 0, zone: null, Z: null, cam: { x: 0, y: 0 }, bossAt: {}, day: .3, fast: 0, log: [] };
+let S = null, P = null; // S: saved state, P: player entity
+const SAVE = 'aruna_save_v2', SAVE1 = 'aruna_save_v1', SLOTN = 6, slotKey = i => ACC.k('aruna_slot_' + i);
+const newSave = (name, cls, g) => ({ v: 2, nk: 3, name, cls, g, job: 0, build: 0, lv: 1, xp: 0, jlv: 1, jxp: 0, gold: 200, hp: 99999, mp: 99999, st: { STR: 5, AGI: 5, VIT: 5, INT: 5, DEX: 5, LUK: 5 }, sp: 0, skp: 0, sk: {}, bar: Array(8).fill(null), eq: {}, bag: [], it: { hp1: 20, mp1: 10, scroll: 2, ore: 2 }, cards: {}, book: {}, q: 0, qc: 0, bounty: null, zone: 'town', open: ['town'], party: [], kills: 0, bossK: 0, time: 0, uid: 1, modes: {}, zoom: 0, shake: true,
+  auto: { on: false, quest: true, hp: 50, mp: 30, sk: {}, dodge: true, loot: true, sell: 0, equip: true, up: true }, vol: .5, mus: .35 });
+function save() {
+  if (!S || G.title || G.Z?.D.mode?.noSave) return; S.hp = P.dead ? P.mhp : P.hp; S.mp = P.mp; S.party = G.ents.filter(e => e.party).map(e => ({ name: e.name, cls: e.cls, g: e.g, job: e.job, guild: e.guild, lv: e.lv, xp: +(e.rec?.xp ?? e.xp_ ?? 0).toFixed(3) }));
+  if (!G.Z?.D.dyn) { S.zone = G.zone; S.px = P.x | 0; S.py = P.y | 0; } try { localStorage.setItem(slotKey(G.slot | 0), JSON.stringify(S)); G.noSav = 0; } catch (e) { if (!G.noSav) { G.noSav = 1; UI.toast('บันทึกเกมไม่ได้ พื้นที่เก็บข้อมูลเต็มหรือถูกปิด ให้คัดลอกรหัสเซฟในหน้าตั้งค่าเก็บไว้', '#ff9aa8'); } }
+}
+// ---------------------------------------------------------------- gear
+const magicUser = e => ['mage', 'necro', 'priest', 'puppet', 'mystic'].includes(e.cls) || e.cls === 'void' && (e.job === 2 || e.job === 4);
+/** weapon types a hero can find; a void user finds the one that fits the path */
+const wtsOf = e => e.cls === 'void' ? e.job ? [magicUser(e) ? 'orb' : 'rift'] : ['rift', 'orb'] : WTS[e.cls];
+function gearStat(it) {
+  if (!it) return {}; const t = it.t, m = RAR[it.r].m * (1 + it.up * .07), r = v => Math.round(v * m), a = 12 + 22 * t + 2.2 * t * t, mag = ['staff', 'book', 'skull', 'orb', 'cross', 'puppet', 'mitmor'].includes(it.w), hy = ['holy', 'mace', 'rift'].includes(it.w);
+  return { weapon: { atk: r(a * (mag ? .6 : 1)), matk: r(a * (mag ? 1.1 : hy ? .75 : .2)) }, helm: { def: r(2 + t * 1.3), hp: r(15 + t * 32) }, armor: { def: r(4 + t * 2.4), hp: r(25 + t * 55) }, shield: { def: r(2 + t * 1.7), mdef: r(1 + t * .8) }, garment: { def: r(1 + t * .8), mdef: r(1 + t * .8), flee: 1 + t }, boots: { def: r(1 + t * .8), hp: r(20 + t * 42), spdp: 2 + t * .5 }, ring: { atk: r(2 + t * 2.6), matk: r(2 + t * 2.6), crit: 1 + Math.floor(t / 2) } }[it.s];
+}
+const KEYW = { def: 9, mdef: 6, hp: .35, flee: 3, spdp: 6, crit: 9 };
+const itemPower = it => { if (!it) return 0; const g = gearStat(it), mg = S && magicUser(S); let p = 0; for (const k in g) p += g[k] * (k === 'atk' ? mg ? .8 : 4 : k === 'matk' ? mg ? 4 : .4 : KEYW[k] || 1); for (const o of it.o) p += o[1] * (7 + it.t * 4); for (const c of it.cards || []) p += 60 + (MOBS[c]?.lv || 0) * 3 + (MOBS[c]?.boss ? 400 : 0); if (it.lg && S && legFit(LEG[it.lg] || {}, S.cls)) p *= 1.3; return Math.round(p); };
+const itemName = it => it.lg && LEG[it.lg] ? `${LEG[it.lg].n}${TIER_N[it.t]}${it.slots ? ` [${it.slots}]` : ''}` : `${it.s === 'weapon' ? WNAME[it.w] : SLOTS[it.s]}${TIER_N[it.t]}${it.slots ? ` [${it.slots}]` : ''}`, itemIcon = it => { if (it.lg in META.items) return it.lg; const f = it.s === 'weapon' ? it.w : it.s, k = f + it.t; return k in META.icons ? k : ({ spear: 'sword', katar: 'dagger', book: 'staff', mace: 'holy' }[f] || f) + it.t; };
+const sellPrice = it => Math.round((8 + it.t * 30 + it.t * it.t * 6) * RAR[it.r].m ** 3 * (1 + it.up * .3));
+function refresh() { for (const i of [...Object.values(S.eq), ...S.bag]) if (i && !i.id) i.id = S.uid++; /* the first weapon had number 0, which reads as "nothing chosen" in the bag */ P.lv = S.lv; P.job = S.job; P.st0 = S.st; P.sk = S.sk; P.eq = S.eq; heroStats(P); P.hp = Math.min(P.hp, P.mhp); P.mp = Math.min(P.mp, P.mmp); UI.dirty = 1; }
+const power = () => Math.round(Math.max((P.atk || 0) * (.6 + .27 * (P.aspd || 1.5)) /* speed counts for weapons */, P.matk || 0) * 5 + P.mhp * .3 + (P.def || 0) * 12 + (P.crit || 0) * 6 + S.lv * 20);
+// ---------------------------------------------------------------- entities
+let EID = 1;
+/** free PK in world 2: only red names can hurt each other. The player's side can hit any red name, AI players only the one they are fighting */
+/** is the hero's own name red? World 3 has no way to turn it off */
+const pkSelf = () => !!S?.pk || !!G.Z?.D.w3;
+const pkRoot = e => e.owner || e, pkRed = e => e === P || e?.party ? pkSelf() : !!e?.red;
+function pkFoe(a, b) { if (!G.Z?.D.wpk || G.Z.D.safe || G.Z.D.mode) return false; a = pkRoot(a); b = pkRoot(b); if (a === b || !a?.hero || !b?.hero || a.gw || b.gw || !pkRed(a) || !pkRed(b)) return false; const p = a === P || a.party, q = b === P || b.party; return p ? !q : q ? a.pk : a.rk === b || b.rk === a; }
+const hostile = (a, b) => !!a.team && !!b.team && !a.dead && !b.dead && (a.team !== b.team || a.team === 1 && !!pkFoe(a, b));
+const mkHero = (kind, name, cls, g, job, x, y, lv) => ({ id: EID++, kind, hero: 1, team: 1, name, cls, g, job: job | 0, C: CLASSES[cls], x, y, lv, dir: 'd', flip: false, anim: 'idle', at: 0, lock: 0, cds: {}, acd: 0, buffs: [], st: {}, stat: {}, sk: {}, eq: {}, hp: 1, mp: 1, r: 9, h: 44, path: null, tgt: null, say: null, flash: 0, think: rnd(1) });
+const jobFor = (lv, j) => lv < 38 ? 0 : lv < 70 ? j ?? ri(1, 2) : j ? j + (j < 3 ? 2 : 0) : ri(3, 4);
+function mkBot(x, y, lv, d = {}) { const cls = d.cls || pick(Object.keys(CLASSES)), b = mkHero('bot', d.name || botName(), cls, d.g || pick(['m', 'f']), d.job ?? jobFor(lv), x, y, lv); b.guild = d.guild ?? (typeof SIM !== 'undefined' && SIM.s ? SIM.guild(SIM.by.get(b.name)?.gu)?.n || '' : pick(GUILDS)); if (d.team) b.team = d.team; if (d.build !== undefined) b.build = d.build; b.gs = d.gs; if (d.rec) b.rec = d.rec; setBotLv(b, lv); return b; }
+function setBotLv(b, lv) { b.lv = lv; setupBot(b); b.hp = b.mhp; b.mp = b.mmp; }
+function botName() { const used = new Set(G.ents.map(e => e.name)); return pick(BOT_NAMES.filter(n => !used.has(n))) || 'ผู้กล้า' + ri(100, 999); }
+function mkMob(k, x, y, o = {}) {
+  const d = MOBS[k], lv = o.lv || d.lv, s = mobStat(d, lv, o), m = META.monsters[d.sheet] || { w: 48, h: 48, ax: 24, ay: 42 };
+  const e = { id: EID++, kind: 'mob', team: 2, k, d, name: o.name || d.n, x, y, hx: x, hy: y, lv, ...s, spd: d.spd, r: d.r, h: d.h, m, el: d.el, race: d.race, size: d.size, boss: o.boss ?? d.boss, flip: rnd() < .5, anim: 'idle', at: rnd(1), lock: 0, buffs: [], st: {}, thr: {}, dmg: {}, tgt: null, cd: rnd(1, 2), scd: 4, flash: 0, wait: rnd(3), si: 0, add: o.add };
+  if (o.hp) e.mhp = Math.round(e.mhp * o.hp); if (o.atk) { e.atk *= o.atk; if (e.matk) e.matk *= o.atk; } e.hp = e.mhp; return e;
+}
+function setAnim(e, a, dur) { e.anim = a; e.at = 0; e.lock = dur || 0; e.adur = dur || 0; }
+/** turn toward a point; a dead zone stops the sprite flickering between two directions on diagonals */
+const face = (e, t) => { const dx = t.x - e.x, dy = t.y - e.y, ax = Math.abs(dx), ay = Math.abs(dy); if (ax > (e.hero ? 1 : 4) && (ax > ay * .2 || !e.hero)) e.flip = dx < 0; if (e.hero) { const vert = e.dir !== 's' ? ay > ax * .85 : ay > ax * 1.5; e.dir = vert ? (dy > 0 ? 'd' : 'u') : 's'; } };
+/** later on, still counted as the doing of whoever asked for it (gfx.js) */
+const after = (t, f) => { const o = window.GFX_ && GFX.o; return G.evs.push({ t: G.t + t, f: o ? () => GFX.by(o, f) : f }); };
+const fx = (n, x, y, o = {}) => { if (META.alias?.[n]) n = META.alias[n]; const v = { n, x, y, t: 0, m: META.vfx[n], sc: 1, ...o }; if (!v.m) return v; if (v.m.loop && !v.follow && !v.perm && v.life === undefined) v.life = Math.max(.5, v.m.n / v.m.fps); if (G.fast && !o.follow) return v; if (window.GFX_ ? !GFX.ok(v, o) : G.vfx.length > 160 && !o.follow && !o.life) return v; G.vfx.push(v); return v; };
+/** Numbers. Damage leaps off the body in an arc, large at first and shrinking as it falls (t < 0: waits for the hit before it); healing and words rise,
+ *  and rising ones take a free spot so that words never cover each other. Colours: 0 dealt, 1 critical or total, 2 mana, 3 healing, 4 taken */
+const numUp = n => Math.min(n.t, .9) * 46, num = (x, y, s, c, big) => {
+  if (G.fast || G.nums.length > 90 || window.GFX_ && GFX.num(x)) return; const t = String(s), n = { x, y, s: t, c, t: 0, big, miss: !/^[\d+\-!]+$/.test(t) }; n.hop = !n.miss && (c === 0 || c === 1 || c === 4) && /^\d+$/.test(t);
+  if (n.hop) { let w = 0; for (const q of G.nums) if (q.hop && Math.abs(q.x0 - x) < 22 && Math.abs(q.y0 - y) < 30 && q.t < .09) w = Math.max(w, .09 - q.t); n.x0 = x; n.y0 = y; n.t = -Math.min(w, .55); n.dx = (Math.abs(x - P.x) < 6 ? P.tgt && P.tgt.x > P.x ? -1 : 1 : x < P.x ? -1 : 1) * rnd(34, 50); n.dy = rnd(26, 34); n.life = big ? 1.15 : .95; G.nums.push(n); return n; }
+  n.life = .9; n.w = t.length * (big ? 9 : 6) + 2; n.h = big ? 14 : n.miss ? 11 : 9;
+  const near = G.nums.filter(q => !q.hop && !q.sum && Math.abs(q.x - x) < 130 && Math.abs(q.y - y) < 130), hit = (X, Y) => near.some(q => Math.abs(q.x - X) < (q.w + n.w) / 2 && Y - n.h < q.y - numUp(q) && q.y - numUp(q) - q.h < Y); let ok = 0;
+  for (let r = 0; r < 5 && !ok; r++) for (const k of [0, 1, -1]) { const X = x + k * (n.w + 3), Y = y - r * 10; if (!hit(X, Y)) { n.x = X; n.y = Y; ok = 1; break; } }
+  if (!ok) { n.y = y - ri(0, 4) * 10; n.x = x + ri(-1, 1) * (n.w + 3); G.nums = G.nums.filter(q => !(near.includes(q) && (n.big || !q.big) && Math.abs(q.x - n.x) < (q.w + n.w) / 2 && Math.abs(q.y - numUp(q) - n.y) < n.h)); }
+  G.nums.push(n); return n;
+};
+/** a skill that strikes one enemy several times also counts the total, in yellow above the head */
+function numSum(t, d) {
+  if (G.fast) return; if (!(t.sumT > G.t)) { t.sumD = 0; t.sumN = 0; t.sumO = null; } t.sumT = G.t + .4; t.sumD += d; if (++t.sumN < 2) return; let n = t.sumO;
+  if (!n || !G.nums.includes(n)) G.nums.push(n = t.sumO = { sum: 1, c: 1, life: 1.1 }); n.s = String(t.sumD); n.t = 0; n.x = t.x; n.y = t.y - (t.h || 40) - 54;
+}
+const canGo = (e, x, y) => !solidAt(G.Z, x, y) && !(e.kind === 'mob' && e.team === 2 && G.Z.noMob?.(x, y)) && !(G.block?.(x, y));
+function moveBy(e, dx, dy) { if (canGo(e, e.x + dx + Math.sign(dx) * 6, e.y)) e.x += dx; if (canGo(e, e.x, e.y + dy + Math.sign(dy) * 5)) e.y += dy; }
+const knock = (e, dx, dy) => { e.kx = (e.kx || 0) + dx; e.ky = (e.ky || 0) + dy; };
+function step(e, dx, dy, sp, dt) { const l = Math.hypot(dx, dy); if (l < .01 || !canMove(e)) return; const s = Math.min(l, sp * dt); moveBy(e, dx / l * s, dy / l * s); if (e.lock <= 0) { if (l > .6) face(e, { x: e.x + dx * 9, y: e.y + dy * 9 }); if (e.anim !== 'walk') setAnim(e, 'walk'); } e.moved = 1; }
+/** walk along a path toward a point; true when there */
+function goTo(e, p, near, dt, sp) {
+  if (dist(e, p) <= near) { e.path = null; return true; }
+  if (!e.path || dist(e.pg, p) > 40 || G.t > e.pt) { if (!e.path && e.npT > G.t && dist(e.pg, p) < 40) { e.stuck = (e.stuck || 0) + 1; return false; } e.path = findPath(G.Z, e, p); e.npT = e.path ? 0 : G.t + .6; /* no way: not asked again in every frame */ e.pg = { x: p.x, y: p.y }; e.pt = G.t + 1.6 + rnd(.6); if (!e.path) { e.stuck = (e.stuck || 0) + 1; return false; } }
+  while (e.path.length && dist(e, e.path[0]) < 5) e.path.shift(); const n = e.path[0]; if (!n) { e.path = null; return dist(e, p) <= near + 24; }
+  const ox = e.x, oy = e.y; step(e, n.x - e.x, n.y - e.y, sp || moveSpeed(e), dt); if (Math.hypot(e.x - ox, e.y - oy) < .05) { e.stk = (e.stk || 0) + dt; if (e.stk > .4) { e.stk = 0; e.path = null; knock(e, rnd(-10, 10), rnd(-10, 10)); } } else e.stk = 0; return false;
+}
+const party = () => G.ents.filter(e => e === P || e.party);
+// ---------------------------------------------------------------- death, loot, growth
+/** the chance of a card, all in one place: monster, field boss, world boss by rank (first, 2-3, others), item dungeon at rank S */
+const CDROP = { mob: .0002, boss: .003, wb: [.01, .007, .003], dun: .02, pc: v => +(v * 100).toFixed(2) + '%' };
+function kill(m, src) {
+  if (m.dead) return; m.dead = true; m.hp = 0; if (m.boss) fx('b_fall', m.x, m.y); m.dt = 0; m.casting = null; setAnim(m, 'die'); G.tele = G.tele.filter(t => t.src !== m); if (m.boss || dist(m, P) < 260) Snd.play('mdie', m.boss ? 2 : 1); onKillSkill(m, src); const mode = G.Z.D.mode; mode?.onKill?.(m, src);
+  const mine = m.dmg?.[P.id] || party().some(a => m.dmg?.[a.id]) || src === P || src.owner === P;
+  if (m.boss) { if (!G.Z.D.dyn && !m.add) { const qb = curQuest()?.t === m.k && !questDone(curQuest()); const w = qb ? 300 : BC.every(m.k) / 1e3; G.bossAt[m.k] = G.t + w; UI.sys(`⚔ ${m.name} ถูก ${src.name} ปราบแล้ว! จะเกิดใหม่ในอีก ${w / 60} นาที`); } fx('boom', m.x, m.y - 10); after(.3, () => fx('dark', m.x, m.y)); if (UI.boss === m) UI.boss = null; } else after(.35, () => fx('poof', m.x, m.y));
+  if (!mine) return; const near = party().length, over = S.lv - m.lv, k = xpK(over); gainXp(Math.round((m.xp || 0) * (1 + (near - 1) * .1) * k), Math.round((m.jx || 0) * (1 + (near - 1) * .1) * k));
+  S.kills++; if (m.boss) S.bossK++; S.book[m.k] = (S.book[m.k] || 0) + 1; UI.dirty = 1; QST.kill(m);
+  if (mode?.noDrop) return; if (typeof lootExtra === 'function') lootExtra(m); const dr = (1 + (P.b?.dropp || 0) / 100) * (S.gmDrop || 1); drop(m, 'gold', Math.round((m.g || m.lv * 3) * rnd(.8, 1.3) * (1 + (P.b?.goldp || 0) / 100)));
+  if (m.d.drop && rnd() < .4 * dr) drop(m, m.d.drop, 1); if (rnd() < .1) { const t = 1 + (m.lv >= 22) + (m.lv >= 47) + (m.lv >= 72); drop(m, pick(['hp', 'mp']) + t, ri(1, 2)); } if (rnd() < (m.boss ? 1 : .06 * dr)) drop(m, 'ore', m.boss ? ri(4, 7) : 1);
+  if (rnd() < (m.boss ? CDROP.boss : CDROP.mob) * dr) drop(m, 'card', m.k);
+  if (m.boss) { for (let i = 0; i < 3; i++) drop(m, 'gear', M?.df && (M.k === 'inf' || M.k === 'tow') ? DDF.item(Math.min(m.lv, S.lv + 5), M.df) : mkItem(m.lv, 1 + (rnd() < .45) + (rnd() < .22) + (rnd() < .1))); drop(m, 'chest', 1); if (m.lv > 30) drop(m, 'crystal', 1); } else if (rnd() < .055 * dr) drop(m, 'gear', mkItem(m.lv));
+}
+/** room for gear: 80 pieces and ten more for every bag scroll used */
+const BAGX = 12, bagCap = () => 80 + Math.min(BAGX, S?.bagx | 0) * 10;
+/** a weapon of another class stays in the bag: it can be sold or kept, not worn */
+const canWear = it => it.s !== 'weapon' || (WTS[S.cls] || []).includes(it.w);
+function mkItem(lv, minR = 0, slot) {
+  let t = 0; TIER_LV.forEach((v, i) => { if (lv >= v - 1) t = i; }); if (t && rnd() < .3) t--; const q = rnd(); let r = q < .01 ? 4 : q < .05 ? 3 : q < .18 ? 2 : q < .48 ? 1 : 0; r = rarClimb(clamp(Math.max(r, minR), 0, 6), lv); const s = slot || (rnd() < .22 ? 'weapon' : pick(Object.keys(SLOTS))), ks = Object.keys(OPTS).sort(() => rnd() - .5).slice(0, r);
+  return { id: S.uid++, s, w: s === 'weapon' ? pick(wtsOf(S)) : undefined, t, r, up: 0, slots: s === 'weapon' ? pick([0, 1, 1, 2, 3]) : rnd() < .4 ? 1 : 0, cards: [], o: ks.map(k => [k, ri(OPTS[k][2], OPTS[k][3])]) };
+}
+function drop(m, k, v) { const a = rnd(TAU), l = rnd(8, m.boss ? 46 : 20); let x = m.x + Math.cos(a) * l, y = m.y + Math.sin(a) * l * .7; if (solidAt(G.Z, x, y)) { x = m.x; y = m.y; } G.drops.push({ k, v, x, y, x0: m.x, y0: m.y - 10, t: 0 }); }
+function addItem(it) {
+  const cur = S.eq[it.s]; if (S.auto.equip && canWear(it) && TIER_LV[it.t] <= S.lv && itemPower(it) > itemPower(cur)) { S.eq[it.s] = it; if (cur) S.bag.push(cur); refresh(); UI.toast(`สวมใส่ ${itemName(it)} อัตโนมัติ`, RAR[it.r].c); }
+  else S.bag.push(it); if (S.bag.length > bagCap()) { const x = [...S.bag].filter(i => !i.cards?.length && !i.lock && !i.lg).sort((a, b) => itemPower(a) - itemPower(b))[0]; if (x) { S.bag.splice(S.bag.indexOf(x), 1); S.gold += sellPrice(x); } } UI.dirty = 1;
+}
+function addCard(k) { S.cards[k] = (S.cards[k] || 0) + 1; UI.loot('card', CARDS[k]?.n || 'การ์ด' + MOBS[k].n, '#ffd860'); UI.toast(`ได้รับ ${CARDS[k]?.n || 'การ์ด' + MOBS[k].n}!`, 'gold'); if (S.cards[k] === 1) UI.sys(`★ บันทึกการ์ดใหม่ลงสมุด: ${MOBS[k].n}`); Snd.play('level'); refresh(); }
+function pickup(d) {
+  d.dead = 1; fx('collect', d.x, d.y); if (d.k === 'gold') { S.gold += d.v; Snd.play('coin'); UI.loot('gold', `+${fmt(d.v)} ทอง`, '#ffd860'); } else if (d.k === 'card') addCard(d.v);
+  else if (d.k === 'gear' && d.v.s) { Snd.play('item'); UI.loot(itemIcon(d.v), itemName(d.v), RAR[d.v.r].c); if (d.v.r > 4) rarCheer(d.v); else if (d.v.r >= 3) UI.sys(`★ ${S.name} ได้รับ [${itemName(d.v)}] ระดับ${RAR[d.v.r].n}!`); if (S.auto.sell && d.v.r < S.auto.sell && canWear(d.v) && itemPower(d.v) <= itemPower(S.eq[d.v.s])) S.gold += sellPrice(d.v); else addItem(d.v); }
+  else { S.it[d.k] = (S.it[d.k] || 0) + d.v; Snd.play('item', .6); UI.loot(d.k, `${goodOf(d.k).n} x${d.v}`, '#fff'); } UI.dirty = 1;
+}
+for (const k in MATS) if (k in META.items) delete MATS[k].ic; // it has its own picture now
+const goodOf = k => GOODS[k] || (typeof MATS !== 'undefined' && MATS[k]) || { n: k };
+const curJobMax = () => JOBMAX[S.job];
+/** how much of a monster's experience counts at this level */
+const xpK = d => d > 25 ? .1 : d > 15 ? .35 : d > 9 ? .7 : d < -5 ? 1.25 : 1;
+/** everybody in the party learns from the same fight, at their own level: one below the hero catches up, one above may go on rising */
+function partyXp(x) {
+  if (!(x > 0) || G.trial) return; for (const e of party()) {
+    if (!e.party || e.dead) continue; const q = e.rec; if (q) { let v = x, n = needBase(q.lv); for (let i = 0; i < 4 && q.lv < MAXLV && (q.xp || 0) + v / n >= 1; i++) { v -= (1 - q.xp) * n; q.xp = 1; SIM.gain(q, 0, 0); n = needBase(q.lv); } SIM.gain(q, Math.min(.99 - q.xp, v / n), .1); continue; }
+    if (e.lv < MAXLV && (e.xp_ = (e.xp_ || 0) + x / needBase(e.lv)) >= 1) { e.xp_ = 0; if (e.lv + 1 === 38 || e.lv + 1 === 70) e.job = jobFor(e.lv + 1, e.job || undefined); setBotLv(e, e.lv + 1); fx('levelup', 0, 0, { follow: e }); }
+  }
+}
+function gainXp(x, jx = 0) {
+  if (!Number.isFinite(x)) x = 0; if (!Number.isFinite(jx)) jx = 0;
+  partyXp(x * (S.gmExp || 1)); const b = (1 + (P.b?.xpp || 0) / 100) * (S.gmExp || 1); if (S.lv < MAXLV) S.xp += Math.round(x * b); let up = 0; while (S.lv < MAXLV && S.xp >= needBase(S.lv)) { S.xp -= needBase(S.lv); S.lv++; S.sp += 3 + Math.floor(S.lv / 5); up = 1; }
+  let ju = 0; if (S.jlv < curJobMax()) { S.jxp += Math.round(jx * b); while (S.jlv < curJobMax() && S.jxp >= needJob(S.job, S.jlv)) { S.jxp -= needJob(S.job, S.jlv); S.jlv++; S.skp++; ju = 1; } }
+  if (up) { refresh(); P.hp = P.mhp; P.mp = P.mmp; Snd.play('level'); UI.toast(`เลเวลอัพ! Lv.${S.lv}`, 'gold'); } if (ju) UI.toast(`Job Lv.${S.jlv}  ได้แต้มสกิล 1 แต้ม`, '#8ad8ff');
+  if (up || ju) { fx('levelup', 0, 0, { follow: P }); if (S.auto.on && S.auto.up) autoBuild(); if (canJobUp().length) UI.toast('พร้อมเปลี่ยนอาชีพแล้ว! ไปหาปรมาจารย์อาชีพในเมือง', '#ffb0ff'); } UI.dirty = 1;
+}
+function autoBuild() { if (S.sp) autoStat(); if (S.skp) autoSkill(); fillBar(); refresh(); }
+/** put freshly learnt active skills on empty quick slots */
+function fillBar() { for (const j of TREES[S.cls]) for (const id of j) if (S.sk[id] > 0 && !SKILLS[id].passive && !S.bar.includes(id)) { const i = S.bar.indexOf(null); if (i < 0) return; S.bar[i] = id; } }
+const canJobUp = () => S.job === 0 && S.jlv >= 40 ? [1, 2] : (S.job === 1 || S.job === 2) && S.jlv >= 50 && S.lv >= 70 ? [S.job + 2] : [];
+function changeJob(j) { if (!canJobUp().includes(j)) return false; if (S.cls === 'void' && j === 2 && S.eq.weapon?.w === 'rift') { S.eq.weapon.w = 'orb'; UI.sys('อาวุธดาบมิติแปรรูปเป็นแก่นสุญญะ ค่าทั้งหมดคงเดิม'); } S.jobSkp = (S.jobSkp || 0) + S.jlv - 1; S.job = j; S.jlv = 1; S.jxp = 0; refresh(); P.hp = P.mhp; P.mp = P.mmp; fx('levelup', 0, 0, { follow: P }); fx('respawn', 0, 0, { follow: P }); Snd.play('holy'); UI.toast(`เปลี่ยนอาชีพเป็น ${jobName(S)} สำเร็จ!`, 'gold'); UI.sys(`★ ${S.name} ก้าวสู่อาชีพ ${jobName(S)}!`); UI.face?.(); save(); return true; }
+const jobTabs = e => jobChain(e.job);
+function canLearn(id) { const k = SKILLS[id], T = TREES[S.cls]; return S.skp > 0 && jobTabs(S).some(j => T[j].includes(id)) && (S.sk[id] || 0) < k.max && Object.entries(reqOf(S.cls, id, S.job)).every(([r, l]) => (S.sk[r] || 0) >= l); }
+function learn(id) { if (!canLearn(id)) return false; S.skp--; S.sk[id] = (S.sk[id] || 0) + 1; if (S.sk[id] === 1 && !SKILLS[id].passive) { const i = S.bar.indexOf(null); if (i >= 0) S.bar[i] = id; S.auto.sk[id] = 1; } refresh(); return true; }
+const jobName = e => { const j = CLASSES[e.cls].jobs[e.job | 0]; return e.g === 'f' && j.nf || j.n; };
+function resetBuild(free) { if (!free) { if (!(S.it.resetscroll > 0)) return false; S.it.resetscroll--; } let sp = 0; for (let l = 2; l <= S.lv; l++) sp += 3 + Math.floor(l / 5); S.sp = sp; for (const k of STATS) S.st[k] = 5; S.skp = (S.jobSkp || 0) + S.jlv - 1; S.sk = {}; S.bar = Array(8).fill(null); refresh(); return true; }
+function heroDie(e) {
+  if (e.dead) return; if (G.Z.D.mode?.onDeath?.(e)) return; e.dead = true; e.hp = 0; e.dt = 0; e.path = e.tgt = e.cmd = e.casting = null; e.buffs = []; e.st = {}; setAnim(e, 'die'); for (const m of G.ents) if (m.tgt === e) { m.tgt = null; if (m.thr) delete m.thr[e.id]; }
+  if (e === P) { Snd.play('die'); UI.death(true); G.reviveAt = G.t + 8; }
+}
+/** the town whose save stone the hero touched last */
+const homeOf = () => ZONES[S.home]?.safe && canEnter(S.home) ? S.home : 'town';
+function revive(town) { P.dead = false; refresh(); P.hp = Math.round(P.mhp * (town ? 1 : .6)); P.mp = Math.round(P.mmp * .6); P.lock = 0; setAnim(P, 'idle'); UI.death(false); if (town) enterZone(homeOf()); else if (G.Z.w3) enterZone(G.zone); else { P.x = G.Z.start.x; P.y = G.Z.start.y; } fx('respawn', 0, 0, { follow: P }); Snd.play('holy'); P.inv = 3; }
+// ---------------------------------------------------------------- monsters
+function mobAI(m, dt) {
+  if (m.noact) { if (m.prop) { m.x = m.ox; m.y = m.oy; m.casting = null; } return; }
+  m.cd -= dt; m.scd -= dt; if (m.lock > 0 || m.casting) return; if (!canMove(m) && !canAct(m)) { if (m.anim !== 'idle') setAnim(m, 'idle'); return; }
+  if (m.tgt && (m.tgt.dead || m.tgt.gone || !hostile(m, m.tgt) || buff(m.tgt, 'hide') && !m.boss)) { if (m.tgt) delete m.thr[m.tgt.id]; m.tgt = null; }
+  if ((m.think = (m.think || 0) - dt) < 0) {
+    m.think = .35; const crowd = e => { let n = 0; for (const o of G.ents) if (o.tgt === e && o !== m && o.kind === 'mob' && !o.dead) n++; return n >= (e.lv < 25 ? 2 : 4); }; if (m.tgt) { let b = null, bv = 0; for (const e of G.ents) if (m.thr[e.id] > bv && hostile(m, e) && !buff(e, 'hide')) { bv = m.thr[e.id]; b = e; } if (b && bv > (m.thr[m.tgt.id] || 0) * 1.2) m.tgt = b; }
+    else if (m.d.ag || m.boss) { let b = null, bd = m.boss ? 130 : m.sight || 84; for (const e of G.ents) if (e.team !== m.team && hostile(m, e) && !(e.inv > 0) && !buff(e, 'hide') && (m.boss || G.Z.D.dyn || (e.lv || 1) < m.lv + 12)) { const d = dist(e, m); if (d < bd && (m.boss || G.Z.D.dyn || !crowd(e))) { bd = d; b = e; } } m.tgt = b; }
+  }
+  const t = m.tgt;
+  if (!t) { m.wait -= dt; if (m.wait < 0) { if (!m.wp) { const a = rnd(TAU), l = rnd(20, 60); m.wp = { x: m.hx + Math.cos(a) * l, y: m.hy + Math.sin(a) * l }; if (solidAt(G.Z, m.wp.x, m.wp.y) || !clearLine(G.Z, m, m.wp)) m.wp = dist(m, { x: m.hx, y: m.hy }) > 70 ? { x: m.hx, y: m.hy } : null; m.wt = 3; } if (!m.wp) { m.wait = 1; return; } step(m, m.wp.x - m.x, m.wp.y - m.y, moveSpeed(m) * .55, dt); if (dist(m, m.wp) < 6 || (m.wt -= dt) < 0) { m.wp = null; m.wait = rnd(1, 4); } } else if (m.anim !== 'idle') setAnim(m, 'idle'); return; }
+  // a raid boss walks back into its own ground without resetting the fight; it only heals once everybody has left (raid.js)
+  if (m.big && !m.add) { const d = Math.hypot(m.x - m.hx, m.y - m.hy); if (d > 270) m.hom = G.t + 6; if (m.hom > G.t) { if (d < 80 || goTo(m, { x: m.hx, y: m.hy }, 70, dt, Math.max(90, moveSpeed(m) * 1.6))) m.hom = 0; else return; } }
+  if (!(m.big && !m.add) && !G.Z.D.dyn && Math.hypot(m.x - m.hx, m.y - m.hy) > (m.boss ? 240 : 320)) { m.tgt = null; m.thr = {}; m.wp = { x: m.hx, y: m.hy }; m.wt = 8; m.wait = -1; m.think = 2; if (m.boss) m.hp = Math.min(m.mhp, m.hp + m.mhp * .1); return; }
+  if (m.boss && (t === P || t.party || dist(m, P) < 260)) UI.boss = m; if (canAct(m) && mobSkill(m, t, dt)) return;
+  const d = dist(m, t), rg = (m.d.rng || m.r + 15) + (m.near ? 9 : 0); m.near = d <= rg;
+  if (!m.near) { if (!canMove(m)) return; const sp = moveSpeed(m) * 1.15; if (clearLine(G.Z, m, t)) step(m, t.x - m.x, t.y - m.y, sp, dt); else goTo(m, t, rg, dt, sp); m.cd = Math.max(m.cd, .15); }
+  else if (m.cd <= 0 && canAct(m)) { face(m, t); setAnim(m, 'attack', .62); m.cd = (m.boss ? 1.7 : rnd(1.5, 1.9)) * (m.d.slowAtk || 1); after(.34, () => { if (!m.dead && canAct(m) && !t.dead) mobHit(m, t); }); }
+  else { if (m.anim !== 'idle') setAnim(m, 'idle'); face(m, t); if (m.d.rng) return; for (const e of G.ents) if (e !== m && e.team === m.team && !e.dead && Math.abs(e.x - m.x) < 15 && Math.abs(e.y - m.y) < 11 && e.id < m.id) { moveBy(m, Math.sign(m.x - e.x || .5) * 22 * dt, Math.sign(m.y - e.y || .5) * 14 * dt); break; } }
+}
+function nearestMob(e, f, max = 1e9) { let b = null, bd = max; for (const m of G.ents) if (m.team && m.team !== e.team && !m.dead && !(m.ban > G.t && e === P) && !(m.buffs.length && buff(m, 'hide')) && f(m)) { const d = dist(e, m) + (m.tgt && m.tgt !== e && !m.tgt.party && m.tgt !== P && m.tgt.owner !== e ? 90 : 0) - (m.tgt === e ? 70 : 0); if (d < bd) { bd = d; b = m; } } return b; }
+function botAI(e, dt) {
+  if (typeof SIM !== 'undefined' && SIM.own(e)) return SIM.ai(e, dt);
+  e.think -= dt; if (e.lock > 0 || e.casting) return; const Z = G.Z; if (!canMove(e) && !canAct(e)) return; if (danger(e)) { dodge(e, dt); return; }
+  const pot = (at, v, cd) => { if (e.hp < e.mhp * at && !(e.pot > G.t) && !Z.D.mode?.noPot) { heal(e, e.mhp * v, 1); e.pot = G.t + cd; } };
+  if (e.party) {
+    pot(.35, .35, 9); let t = e.tgt; if (!t || t.dead || !hostile(e, t) || dist(t, P) > 330) t = e.tgt = P.tgt && hostile(P, P.tgt) ? P.tgt : nearestMob(e, m => m.tgt && (m.tgt === P || m.tgt.party || m.tgt.owner === P) || S.auto.on && !Z.D.safe && !m.boss && P.combat > 0, 200);
+    if (t && dist(P, e) < 320) return fight(e, t, dt); e.tgt = null; const i = G.ents.filter(a => a.party).indexOf(e), p = { x: P.x + [-30, 30, 0][i % 3], y: P.y + [18, 22, 36][i % 3] };
+    if (dist(e, P) > 460) { e.x = P.x; e.y = P.y; fx('respawn', e.x, e.y); return; }
+    e.fol = dist(e, p) > (e.fol ? 14 : 44); if (e.fol) goTo(e, solidAt(Z, p.x, p.y) ? P : p, 12, dt, moveSpeed(e) * (dist(e, P) > 130 ? 1.35 : 1.02)); else { e.path = null; if (e.anim !== 'idle') setAnim(e, 'idle'); } return;
+  }
+  if (e.team !== 1 || Z.D.mode) { pot(.3, .25, 12); if (!e.tgt || !hostile(e, e.tgt) || e.think < 0) { e.think = 1.2; e.tgt = nearestMob(e, () => 1, 900) || null; } if (e.tgt) fight(e, e.tgt, dt); else if (e.anim !== 'idle' && !e.moved) setAnim(e, 'idle'); return; }
+  if (Z.D.safe) { if (e.wait > 0) { e.wait -= dt; if (e.anim !== 'idle') setAnim(e, 'idle'); if (rnd() < dt * .05) say(e, pick(CHAT.town)); return; } if (!e.goal) { const p = pick(Z.poi || Z.spots); e.goal = { x: p.x + rnd(-20, 20), y: p.y + rnd(-14, 14) }; } if (goTo(e, e.goal, 14, dt, moveSpeed(e) * .75) || e.stuck > 3) { e.stuck = 0; e.goal = null; e.wait = rnd(2, 11); if (rnd() < .5) face(e, Z.start); if (rnd() < .3) say(e, pick(CHAT.town)); } return; }
+  pot(.3, .5, 8);
+  if (!e.tgt || e.tgt.dead || !hostile(e, e.tgt)) { e.tgt = null; if (e.think < 0) { e.think = .5; const b = G.ents.find(m => m.boss && !m.dead); e.tgt = b && (e.raid || b.tgt && rnd() < .12) ? b : nearestMob(e, m => !m.boss && (!m.tgt || m.tgt === e) && m !== P.tgt && dist(m, P) > 70, 460); if (e.tgt?.boss && !e.raid) { e.raid = 1; say(e, pick(CHAT.boss)); } if (rnd() < .015) say(e, pick(CHAT.field)); } }
+  if (e.tgt) fight(e, e.tgt, dt); else { if (!e.goal) e.goal = pick(Z.spots); if (goTo(e, e.goal, 20, dt) || e.stuck > 3) { e.goal = null; e.stuck = 0; } }
+}
+const say = (e, s, t = 4) => { e.say = { s, t }; if (dist(e, P) < 330) UI.chat(e.name, s, 'near'); };
+// ---------------------------------------------------------------- quests + auto
+const fieldMobs = () => Object.keys(MOBS).filter(k => zoneOfMob(k) && !MOBS[k].wb);
+function curQuest() { if (S.q < QUESTS.length) return QUESTS[S.q]; if (!S.bounty) S.bounty = QST.bounty(); return S.bounty; }
+const questDone = q => QST.done(q), questXp = q => { const l = Math.min(S.lv, q.t in MOBS ? MOBS[q.t].lv + 4 : S.lv); return [Math.round(needBase(clamp(l, 1, MAXLV - 1)) * .18 + 20), Math.round(needJob(S.job, Math.min(S.jlv, curJobMax() - 1)) * .1 + 10)]; };
+function claim() { const q = curQuest(); if (!q || q.ty === 'kill' && !questDone(q)) return; S.gold += q.g; const [x, j] = questXp(q); if (q.gear) { addItem(mkItem(S.lv + 1, q.gear)); const c = 'chest' + (q.gear > 2 ? 3 : q.gear > 1 ? 2 : ''); S.it[c] = (S.it[c] || 0) + 1; } if (q.item) S.it[q.item[0]] = (S.it[q.item[0]] || 0) + q.item[1]; UI.toast(`รับรางวัล: +${fmt(q.g)} ทอง, +${fmt(x)} EXP`, 'gold'); Snd.play('quest'); if (q.bounty) S.bounty = null; else S.q++; QST.reset(); gainXp(x, j); UI.dirty = 1; save(); }
+function trainSpot() { const L = fieldMobs().filter(k => !MOBS[k].boss && MOBS[k].lv <= S.lv + 1 && canEnter(zoneOfMob(k))).sort((a, b) => MOBS[b].lv - MOBS[a].lv)[0] || 'slime'; return L; }
+/** the zone + monster worth farming when the quest target is still too strong */
+const questTown = q => ROYAL.zone(q);
+function questPlan() { const q = curQuest(); if (ROYAL.st(q) !== 'do') return { zone: questTown(q), npc: 1 }; return QST.plan(q); }
+const HOPS = {}; /** number of gates between two maps */
+const hops = (a, b) => { const k = a + '>' + b + '>' + (S ? S.lv / 5 | 0 : 0); if (HOPS[k] !== undefined) return HOPS[k]; let n = 0, z = a; while (z && z !== b && n < 70) { z = route(z, b); n++; } return HOPS[k] = z === b ? n : 99; };
+/** where auto should land in a map: the densest ground of the wanted monster, if it is a safe place to stand */
+function huntSpot(z) { const Z = getZone(z), pl = S.auto.quest ? questPlan() : null, k = pl?.mob, L = typeof dens === 'function' ? dens(Z) : [], d = L.find(o => o.m === k) || (pl?.boss ? null : L[0]); if (!d) return null; for (let i = 0; i < 12; i++) { const x = d.x + rnd(-160, 160), y = d.y + rnd(-160, 160); if (!solidAt(Z, x, y) && Z.reach[cell(y) * Z.W + cell(x)]) return { x, y }; } return { x: d.x, y: d.y }; }
+/** auto battle walks: to the gate of this map, through it, then on to the next one. js/warp.js jumps between known maps first */
+function autoTravel(z, dt) { return travel(z, dt); }
+/** field chests: walk up to one to open it, it fills again after 8 minutes */
+function chests() {
+  const Z = G.Z; if (!Z.treasure?.length || Z.D.mode || P.dead) return; for (const c of Z.treasure) { if (c.at > G.t) continue; if (c.p && c.at) { Z.props.push(c.p); Z.props.sort((a, b) => a.y - b.y); Z.pgrid = null; c.at = 0; } if (dist(c, P) > 48 && !(petPick() && dist(c, G.pet) < 34)) continue;
+    c.p ||= Z.props.filter(p => p.n === 'chest').sort((a, b) => dist(a, c) - dist(b, c))[0]; const i = Z.props.indexOf(c.p); if (i >= 0) Z.props.splice(i, 1); Z.pgrid = null; c.at = G.t + 480; fx('loot', c.x, c.y); Snd.play('item'); const lv = ZONES[G.zone].lvl[0], g = Math.round((40 + lv * 14) * rnd(.8, 1.3)); S.gold += g; const T_ = [['ore', ri(1, 3), .7], ['chest', 1, .35], ['costicket', 1, .01], ['fitticket', 1, .01], ['optstone', 1, .3], ['runedust', ri(2, 5), .3], ['crystal', 1, .12]]; let s = fmt(g) + ' ทอง'; for (const [k, n, q] of T_) if (GOODS[k] && rnd() < q) { S.it[k] = (S.it[k] || 0) + n; s += ` · ${GOODS[k].n} x${n}`; } UI.toast('เปิดหีบ: ' + s, 'gold'); UI.dirty = 1; }
+}
+function travel(z, dt) { const to = route(G.zone, z), p = G.Z.portals.find(p => p.to === to); if (p) { P.trv = G.t + 1; if (goTo(P, p, 8, dt)) P.noport = Math.min(P.noport, 0); } return !!p; }
+function usePotion(k) { const D = GOODS[k]; if (!D || !(D.hp || D.sp) || !(S.it[k] > 0) || P.potcd > 0 || P.dead || D.lv > S.lv || G.Z.D.mode?.noPot) return false; S.it[k]--; P.potcd = 1.2; if (D.hp) { heal(P, P.mhp * D.hp * (1 + (P.b?.hpreg || 0) / 200 + ds(P, 'VIT') / 500)); fx('heal', 0, 0, { follow: P }); } if (D.sp) { const v = Math.round(Math.min(P.mmp - P.mp, P.mmp * D.sp * (1 + ds(P, 'INT') / 500))); P.mp += v; num(P.x, P.y - P.h, '+' + v, 4); } Snd.play('drink'); UI.dirty = 1; return true; }
+const bestPot = t => { for (let i = 4; i; i--) if (S.it[t + i] > 0 && (GOODS[t + i].lv || 1) <= S.lv) return t + i; return null; }, shopPot = t => t + [4, 3, 2, 1].find(i => (GOODS[t + i].lv || 1) <= S.lv);
+/** auto potions work at any moment, also in the middle of a cast */
+function autoPot() { const A = S.auto; if (P.potcd > 0 || A.pot === false) return; if (P.hp < P.mhp * A.hp / 100) { const k = bestPot('hp'); if (k && usePotion(k)) return; } if (P.mp < P.mmp * A.mp / 100) { const k = bestPot('mp'); if (k) usePotion(k); } }
+function autoAI(dt) {
+  const A = S.auto;
+  if (P.lock > 0 || P.casting) return; if (A.dodge && danger(P)) { if (!DGE.auto()) dodge(P, dt); return; } if (A.up && (S.sp && S.lv < MAXLV || S.skp) && !(G.ab > G.t)) { G.ab = G.t + 5; autoBuild(); }
+  if (G.Z.D.mode && modeAuto(dt)) return;
+  if (A.buy !== false && (!P.tgt || !bestPot('hp')) && !G.Z.D.mode) for (const [t, n, f] of [['hp', 40, .5], ['mp', 30, .3]]) if (((S.it[bestPot(t)] || 0) < 4 || bestPot(t) < shopPot(t) && S.gold > GOODS[shopPot(t)].p * n * 3) && S.gold >= 150 && !(G.shopT > G.t)) { const k = shopPot(t), c = Math.min(n, Math.floor(S.gold * f / GOODS[k].p)); G.shopT = G.t + 1; if (c > 2) { S.gold -= c * GOODS[k].p; S.it[k] = (S.it[k] || 0) + c; UI.toast(`ซื้อ${GOODS[k].n} x${c} อัตโนมัติ`, '#ff9aa8'); } }
+  if (A.loot && !petPick() && !G.Z.D.mode && !(P.combat > 0) && G.Z.treasure?.length) { const c = G.Z.treasure.find(c => !(c.at > G.t) && !(c.bad > G.t) && dist(c, P) < 300); if (c) { c.try = (c.try || 0) + dt; if (goTo(P, c, 26, dt) || P.stuck > 3 || c.try > 12) { c.bad = G.t + 300; c.try = 0; P.stuck = 0; } return; } }
+  if (A.loot && !petPick() && !(P.tgt && P.combat > 0 && P.tgt.tgt === P)) { let b = null, bd = 200; for (const d of G.drops) if (d.t > .5) { const l = dist(P, d); if (l < bd) { bd = l; b = d; } } if (b) { goTo(P, b, 8, dt); if (P.stuck > 4) { b.t = -99; P.stuck = 0; } return; } }
+  let plan = null; const q = curQuest(); if (A.quest && !G.Z.D.mode) { plan = questPlan(); if (!P.tgt || P.tgt.dead || P.tgt.tgt !== P) { if (plan.npc) { if (plan.zone !== G.zone) { P.tgt = null; autoTravel(plan.zone, dt); return; } const n = plan.who ? FAV.ent(plan.who) : ROYAL.near(); if (n && goTo(P, n, 38, dt)) UI.talk(n, true); else if (!n && plan.who) FAV.stop(); return; } if (plan.at && plan.zone === G.zone && !nearestMob(P, m => m.tgt === P, 130)) { P.tgt = null; goTo(P, plan.at, 20, dt); return; } if (plan.zone !== G.zone) { P.tgt = null; autoTravel(plan.zone, dt); return; } } }
+  if (G.Z.D.safe) { if (!A.quest) autoTravel(zoneOfMob(trainSpot()), dt); return; }
+  let t = P.tgt; if (!t || t.dead || t.ban > G.t || !hostile(P, t)) {
+    const md = G.Z.D.mode, pk = md || A.quest ? null : picksHere(), rg = md || A.quest ? 0 : { near: 260, mid: 620 }[A.range] || 0; if (rg && G.anc?.z !== G.zone) G.anc = { z: G.zone, x: P.x, y: P.y };
+    t = (A.back !== false || md) && nearestMob(P, m => m.tgt === P, 130) || nearestMob(P, m => md ? 1 : rg && dist(m, G.anc) > rg ? 0 : pk ? pk.includes(m.k) : plan?.mob ? m.k === plan.mob : !m.boss && m.lv <= S.lv + 4); if (!t && plan?.boss && G.bossAt[G.Z.D.boss] - G.t > 12) t = nearestMob(P, m => !m.boss); if (!t && plan?.boss && G.Z.boss) { if (goTo(P, G.Z.boss, 90, dt)) { t = nearestMob(P, m => !m.boss, 330); if (!t && P.anim !== 'idle') setAnim(P, 'idle'); } } if (!t && rg && dist(P, G.anc) > 40) { goTo(P, G.anc, 20, dt); return; } if (!t && !plan?.boss && !pk && !rg) t = nearestMob(P, m => !m.boss && m.lv <= S.lv + 5) || nearestMob(P, m => !m.boss && m.lv <= S.lv + 15); /* a hunt in a map above one's level is a choice, not a reason to stand still */ P.tgt = t; P.stuck = 0; P.tt = G.t + (t?.boss ? 1200 : t?.hero ? 120 : 30);
+  }
+  if (t) { if (P.stuck > 2 || G.t > P.tt) { t.ban = G.t + 10; P.tgt = null; P.stuck = 0; return; } fight(P, t, dt, autoAllow()); }
+}
+function playerCtl(dt) {
+  const I = UI.input; if (P.dead) { if (S.auto.on && G.t > G.reviveAt && !G.Z.D.mode) revive(false); return; } if (S.auto.on) autoPot(); const wt = wantSkill(), cg = P.casting; if (cg?.man) { if (cg.mv && !(I.x || I.y)) cg.mv = 0; if (cg.mv) return; } if (P.lock > 0) return;
+  if (I.x || I.y) { if (P.casting && !(P.freecast || buff(P, 'freecast'))) castInterrupt(P); P.cmd = null; P.path = null; G.manual = G.t; step(P, I.x * 99, I.y * 99, moveSpeed(P) * Math.min(1, Math.hypot(I.x, I.y)), dt); return; }
+  if (P.casting || wt && !P.cmd) return; if (I.atk) { if (!P.tgt || P.tgt.dead) P.tgt = nearestMob(P, () => 1, 260); if (P.tgt) P.cmd = { t: 'atk' }; }
+  const c = P.cmd; if (c) {
+    if (c.t === 'move') { if (goTo(P, c, 6, dt)) P.cmd = null; return; }
+    if (c.t === 'npc') { if (goTo(P, c.n, 38, dt)) { P.cmd = null; face(P, c.n); setAnim(P, 'idle'); UI.talk(c.n); } return; }
+    if (c.t === 'zone') { if (G.zone === c.z || !travel(c.z, dt)) P.cmd = null; return; }
+    if (c.t === 'sk') { if (!c.tg || c.tg.dead) P.cmd = null; else if (cast(P, c.id, c.tg)) { if (P.casting) P.casting.man = 1; P.cmd = S.auto.on ? null : { t: 'atk' }; } else if (!canUse(P, c.id) && !(P.acd > 0)) P.cmd = null; else goTo(P, c.tg, 14, dt); return; }
+    if (c.t === 'atk') { if (!P.tgt || P.tgt.dead || !hostile(P, P.tgt)) { P.cmd = null; P.tgt = null; } else { fight(P, P.tgt, dt, {}); return; } }
+  }
+  if (S.auto.on && G.t - (G.manual || -9) > .8) return autoAI(dt);
+}
+/** a pressed skill always counts: it cuts off what auto was casting and the swing in progress, and waits out short delays instead of being dropped */
+function useSkill(id) {
+  if (!id || P.dead) return; if (!(skLv(P, id) > 0)) return UI.toast('ยังไม่ได้เรียนสกิลนี้'); if (P.cds[id] > .6) return UI.toast(`${SKILLS[id].n} คูลดาวน์อีก ${Math.ceil(P.cds[id])} วิ`, '#8ab8ff');
+  const c = P.casting; if (c && !c.man) { P.casting = null; if (c.v) c.v.dead = 1; setAnim(P, 'idle'); } if (P.lock > 0 && (P.anim === 'attack' || P.anim === 'cast')) P.lock = 0; P.want = { id, t: G.t + 3 }; wantSkill();
+}
+/** try the pressed skill; true while it is still pending */
+function wantSkill() {
+  const w = P.want; if (!w) return false; const id = w.id, k = SKILLS[id]; if (G.t > w.t || P.dead) { P.want = null; return false; } if (P.casting || P.lock > .15 || P.acd > 0 || P.cds[id] > 0) return true;
+  P.want = null; if (!canUse(P, id)) { UI.toast(UI.whyNot?.(id) || 'ใช้สกิลไม่ได้ตอนนี้ (SP หรือเงื่อนไขไม่พอ)', '#8ab8ff'); return false; }
+  const t = P.tgt && !P.tgt.dead && !P.tgt.gone && hostile(P, P.tgt) ? P.tgt : nearestMob(P, () => 1, 260); if (t) P.tgt = t; G.manual = G.t;
+  if (cast(P, id, t)) { if (P.casting) { P.casting.man = 1; P.casting.mv = !!(UI.input.x || UI.input.y); } P.cmd = t && !S.auto.on && k.target !== 'self' && !['buff', 'heal', 'toggle', 'aura'].includes(k.kind) ? { t: 'atk' } : null; return true; }
+  if (!t) { UI.toast('ไม่มีเป้าหมายในระยะ'); return false; } P.path = null; P.cmd = { t: 'sk', id, tg: t }; return false;
+}
+// ---------------------------------------------------------------- zones
+function clearWorld() { G.ents = []; G.vfx = []; G.shots = []; G.nums = []; G.drops = []; G.pools = []; G.tele = []; G.evs = []; G.parts = []; UI.boss = null; resetCombat(); }
+function enterZone(id, from, at) {
+  const keep = G.ents.filter(e => e.party); G.Z?.D.mode?.onExit?.(); if (G.Z && !G.Z.D.dyn) S.last = G.zone; G.zone = id; const Z = G.Z = getZone(id), D = Z.D; clearWorld();
+  if (!D.dyn && !S.open.includes(id)) { S.open.push(id); UI.toast(`ค้นพบดินแดนใหม่: ${D.n}`, 'gold'); }
+  let p = at || Z.start; if (!at && from) { const q = Z.portals.find(p => p.to === from); if (q) { const v = { N: [0, 76], S: [0, -76], W: [76, 0], E: [-76, 0] }[q.dir] || [0, 0]; p = { x: q.x + v[0], y: q.y + v[1] }; if (solidAt(Z, p.x, p.y)) p = Z.start; } }
+  P.x = p.x; P.y = p.y; P.kx = P.ky = 0; P.path = P.cmd = P.tgt = P.casting = null; P.lock = 0; P.noport = 1.2; P.inv = 2; G.ents.push(P); setAnim(P, 'idle'); if (!D.solo) for (const b of keep) { b.x = P.x + rnd(-24, 24); b.y = P.y + rnd(-14, 14); b.tgt = b.path = b.casting = null; b.lock = 0; b.dead = false; b.hp = Math.max(b.hp, b.mhp * .5); G.ents.push(b); } else G.benched = keep;
+  if (!D.solo && G.benched && !D.dyn) { for (const b of G.benched) { b.x = P.x + rnd(-24, 24); b.y = P.y; b.dead = false; b.hp = b.mhp; b.tgt = b.path = b.casting = null; G.ents.push(b); } G.benched = null; }
+  for (const n of Z.npcs) G.ents.push({ id: EID++, kind: 'npc', k: n.k, name: NPCS[n.k].n, x: n.x, y: n.y, r: 10, h: 46, at: rnd(1), anim: 'idle', buffs: [], st: {}, flash: 0 });
+  const M = D.mode?.noRespawn ? null : D.mobs?.length ? D.mobs : null; if (M) { M.forEach((k, i) => { const c = Math.round(D.cnt / M.length); for (let j = 0; j < c; j++) { const s = pick(Z.bands?.[i]?.length ? Z.bands[i] : Z.spots); G.ents.push(mkMob(k, s.x, s.y)); } }); if (D.boss && !(G.bossAt[D.boss] > G.t)) G.ents.push(mkMob(D.boss, Z.boss.x, Z.boss.y)); }
+  const lv = M ? MOBS[M[0]].lv : 0; if (!D.dyn && typeof SIM !== 'undefined') SIM.enter(Z); else if (!D.dyn) for (let i = 0; i < (D.bots || 0); i++) { const s = pick(Z.poi || Z.spots); G.ents.push(mkBot(s.x + rnd(-10, 10), s.y, D.safe ? ri(5, 99) : clamp(lv + ri(0, 7), 1, MAXLV))); }
+  for (const f of Z.fx) { const n = f.n === 'portal' ? gateTo(f.to, f.dir) : f.n; if (META.vfx[n]) G.vfx.push({ n, x: f.x, y: f.y, t: f.o || 0, m: META.vfx[n], sc: 1, perm: 1, air: f.air }); }
+  preload([...new Set(G.ents.map(e => e.hero ? heroKey(e) : e.kind === 'mob' ? 'm_' + e.d.sheet : null).filter(Boolean))]); G.cam.x = P.x; G.cam.y = P.y - 18; R.snap = 1; UI.zoneName(D); UI.dirty = 1; D.mode?.onEnter?.(Z); save();
+}
+function respawner(dt) {
+  chests();
+  const Z = G.Z, D = Z.D; if (!D.mobs?.length || D.mode?.noRespawn) return; G.rs = (G.rs || 0) - dt; if (G.rs > 0) return; G.rs = .7;
+  const live = {}; for (const e of G.ents) if (e.kind === 'mob' && !e.dead && !e.add) live[e.k] = (live[e.k] || 0) + 1; const c = Math.round(D.cnt / D.mobs.length);
+  // keep the ground around the player busy: idle monsters far away move to a free spot of their own band just out of view
+  const nearN = G.ents.reduce((n, e) => n + (e.kind === 'mob' && !e.dead && !e.boss && dist(e, P) < 620), 0); let mv = nearN < 20 ? 3 : 0; if (mv) for (const e of G.ents) { if (!mv) break; if (e.kind !== 'mob' || e.boss || e.dead || e.add || e.tgt || dist(e, P) < 1000 || rnd() < .6 || G.ents.some(b => b.kind === 'bot' && dist(b, e) < 330)) continue; const i = D.mobs.indexOf(e.k), B = Z.bands?.[i]?.length ? Z.bands[i] : Z.spots; let s = null; for (let j = 0; j < 24 && !s; j++) { const q = pick(B), d = dist(q, P); if (d > 340 && d < 640) s = q; } if (s) { e.x = e.hx = s.x; e.y = e.hy = s.y; e.path = null; e.hp = e.mhp; mv--; } }
+  D.mobs.forEach((k, i) => { if ((live[k] || 0) < c) { let s = pick(Z.bands?.[i]?.length ? Z.bands[i] : Z.spots); if (dist(s, P) > 150) { G.ents.push(mkMob(k, s.x, s.y)); if (dist(s, P) < 400) fx('poof', s.x, s.y); } } });
+  if (D.boss && !live[D.boss] && !(G.bossAt[D.boss] > G.t)) { const b = mkMob(D.boss, Z.boss.x, Z.boss.y); G.ents.push(b); fx('b_arrive', b.x, b.y + 4); bossCome(D.boss, G.zone); for (const e of G.ents) if (e.kind === 'bot' && !e.party && rnd() < .5) { e.raid = 1; e.tgt = b; say(e, pick(CHAT.boss)); } }
+  if (typeof SIM !== 'undefined') return; const n = G.ents.filter(e => e.kind === 'bot' && !e.party).length; if (n < (D.bots || 0)) { const s = pick(Z.spots), b = mkBot(s.x, s.y, clamp(MOBS[D.mobs[0]].lv + ri(0, 7), 1, MAXLV)); G.ents.push(b); fx('respawn', b.x, b.y); }
+}
+// ---------------------------------------------------------------- main step
+function update(dt) {
+  G.t += dt; S.time += dt; const mode = G.Z.D.mode;
+  if (G.evs.length) { const due = G.evs.filter(e => e.t <= G.t); if (due.length) { G.evs = G.evs.filter(e => e.t > G.t); for (const e of due) e.f(); } }
+  const Z0 = G.Z; if (mode && M?.ph === 'count') for (const e of G.ents) if (e.hero) e.lock = Math.max(e.lock, dt + .05); /* nobody moves before the countdown ends, the first frame included */ tickCombat(dt);
+  for (const e of [...G.ents]) {
+    if (G.Z !== Z0) break; e.at += dt; e.flash -= dt; if (e.say && (e.say.t -= dt) < 0) e.say = null; if (e.kind === 'npc') continue;
+    if (e.kx || e.ky) { const k = Math.min(1, dt * 14), dx = e.kx * k, dy = e.ky * k; e.kx -= dx; e.ky -= dy; if (Math.hypot(e.kx, e.ky) < .3) e.kx = e.ky = 0; moveBy(e, dx, dy); }
+    if (e.dead) { e.dt += dt; if (!e.hero && e.dt > .6) e.gone = 1; if (e.kind === 'bot' && e.dt > 5 && !mode) { if (e.party) { e.dead = false; e.hp = e.mhp * .6; e.x = P.x; e.y = P.y; setAnim(e, 'idle'); fx('respawn', 0, 0, { follow: e }); } else e.gone = 1; } if (e !== P) continue; }
+    e.moved = 0; e.lock -= dt; if (e.adur && e.lock <= 0) { e.adur = 0; if (!e.dead) setAnim(e, 'idle'); }
+    if (e.hero) { e.inv -= dt; e.combat = (e.combat || 0) - dt; }
+    if (e === P) { P.potcd = (P.potcd || 0) - dt; playerCtl(dt); } else if (e === G.pet) petAI(e, dt); else if (e.kind === 'bot') botAI(e, dt); else if (e.kind === 'mob' && (e.boss || e.tgt || mode || dist(e, P) < 640)) mobAI(e, dt);
+    if (!e.moved && e.lock <= 0 && e.anim === 'walk') setAnim(e, 'idle'); if (e.casting && e.anim !== 'cast') setAnim(e, 'cast');
+  }
+  if (G.Z !== Z0) return; updCombatWorld(dt);
+  const pp = petPick(); for (const d of G.drops) { d.t += dt; if (d.t > (pp ? 15 : .45) && !P.dead && dist(P, d) < (d.t > 1 ? 46 : 24)) { const l = dist(P, d) || 1; d.x += (P.x - d.x) / l * 260 * dt; d.y += (P.y - d.y) / l * 260 * dt; if (l < 10) pickup(d); } if (d.t > 90) d.dead = 1; } G.drops = G.drops.filter(d => !d.dead);
+  G.ents = G.ents.filter(e => !e.gone || e === P); respawner(dt); mode?.onUpdate?.(dt); if (G.Z !== Z0) return;
+  P.noport -= dt; if (!P.dead && P.noport < 0 && (!S.auto.on || P.cmd || P.trv > G.t || G.t - (G.manual || -9) < 1.5) /* auto battle never wanders into a gate by accident */) for (const p of G.Z.portals) if (p.to && dist(P, p) < 22) { if (!canEnter(p.to, 1)) { P.noport = 3; P.path = P.cmd = null; break; } Snd.play('portal'); const f = G.zone; P.noport = 3; UI.fade(() => enterZone(p.to, f)); break; }
+  G.chat = (G.chat || 6) - dt; if (G.chat < 0) { G.chat = rnd(7, 18); const r = rnd(); if (r < .72) UI.chat(pick(BOT_NAMES), pick(CHAT.world), 'world'); else UI.sys(pick([() => `★ ${pick(BOT_NAMES)} ตีบวก [${pick(Object.values(WNAME))}${pick(TIER_N)}] สำเร็จเป็น +${ri(6, 10)}!`, () => `★ ${pick(BOT_NAMES)} เลเวลถึง ${ri(10, MAXLV)} แล้ว!`, () => `★ ${pick(BOT_NAMES)} ได้รับการ์ด${MOBS[pick(Object.keys(MOBS))].n}!`])()); }
+  G.sv = (G.sv || 5) - dt; if (G.sv < 0) { G.sv = 8; if (!G.fast) document.hidden ? save() : PACE.save(); }
+}

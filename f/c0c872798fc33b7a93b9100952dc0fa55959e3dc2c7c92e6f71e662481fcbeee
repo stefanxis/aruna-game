@@ -1,0 +1,27 @@
+// Warp scrolls: every jump made from the map uses one. Auto battle no longer walks between maps it knows, it uses a scroll each time and buys more when it runs out.
+'use strict';
+GOODS.warp = { n: 'ใบวาร์ป', d: 'กดวาร์ปบนแผนที่ไปยังที่ที่เคยไปแล้ว ใช้ 1 ใบทุกครั้ง ออโต้ก็ใช้ใบวาร์ปเดินทางเช่นกัน', p: 100 };
+const WARP = {
+  busy: 0, t: 0, n: () => S.it.warp | 0,
+  ok: () => !P.dead && !G.Z.D.mode && !G.Z.D.dyn && !(M && !M.leaving),
+  /** takes one scroll and goes; at: where to land */
+  go(z, at) { if (this.busy || !this.n() || z === G.zone) return false; S.it.warp--; this.busy = 1; Snd.play('portal'); UI.fade(() => { this.busy = 0; if (this.ok()) enterZone(z, null, at); else S.it.warp++; }); UI.dirty = 1; return true; },
+  /** the known map nearest to the goal on the way there */
+  to(z) { const ok = a => S.open.includes(a) && canEnter(a); if (ok(z)) return z; let c = G.zone, b = null; for (let i = 0; i < 70 && c && c !== z; i++) if ((c = route(c, z)) && ok(c)) b = c; return b; },
+  /** for auto battle; false = nothing to gain or no scroll, it then walks */
+  auto(z) {
+    if (this.busy) return true; if (S.auto.scr === false || z === G.zone || !this.ok() || this.t > G.t) return false; const d = this.to(z); if (!d || d === G.zone) return false;
+    if (!this.n()) { const c = Math.min(5, Math.floor(S.gold * .5 / GOODS.warp.p)); if (S.auto.buy === false || c < 1) return false; S.gold -= c * GOODS.warp.p; S.it.warp = c; UI.toast(`ซื้อใบวาร์ป x${c} อัตโนมัติ`, '#ff9aa8'); }
+    const l = ZONES[d].safe ? null : huntSpot(d); this.t = G.t + 3; P.tgt = P.path = null; if (!this.go(d, l)) return false; UI.toast(`ออโต้ใช้ใบวาร์ปไป${ZONES[d].n} เหลือ ${this.n()} ใบ`, '#7fe8a0'); return true;
+  },
+  btn: z => `<button class="btn gold" data-a="warp:${z}" ${WARP.n() ? '' : 'disabled'}>${WARP.n() ? `วาร์ป มี ${fmt(WARP.n())} ใบ` : 'ไม่มีใบวาร์ป'}</button>`,
+};
+ACTS.warp = z => {
+  if (!ZONES[z] || z === G.zone || !canEnter(z, 1) || P.dead) return; if (!S.open.includes(z)) return UI.toast('ต้องเดินไปถึงที่นี่ก่อนหนึ่งครั้ง', '#ff9aa8'); if (!WARP.ok()) return UI.toast('วาร์ประหว่างอยู่ในดันเจียนไม่ได้');
+  if (!WARP.n()) return UI.toast(`ไม่มีใบวาร์ป ซื้อได้ที่พ่อค้าในเมือง ใบละ ${GOODS.warp.p} ทอง`, '#ff9aa8'); if (WARP.go(z)) UI.close();
+};
+{
+  const a0 = autoTravel; autoTravel = function (z, dt) { return WARP.auto(z) || a0(z, dt); };
+  // every hero starts with ten, those from before this version too
+  const t0 = tickHalf; tickHalf = function (e) { t0(e); if (e === P && S && !S.wg && !G.title && !G.trial) { S.wg = 1; S.it.warp = WARP.n() + 10; UI.dirty = 1; } };
+}

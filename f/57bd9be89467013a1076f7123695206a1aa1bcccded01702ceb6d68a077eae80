@@ -1,0 +1,92 @@
+// Quests in stages: a hunt is never only a hunt. Each one is three or four stages picked from eight kinds; the same number always gets the same stages, two in a row never share one.
+// After the story: endless tales of five parts that build up to a boss. S.q / S.bounty = the quest, S.qi = stage, S.qc = count inside the stage.
+'use strict';
+/** what each stage asks, and why (one line is picked by the quest's number; {m} monster, {z} map, {w} person, {o} object) */
+const QK = {
+  word: { n: s => `ถามข่าวจาก${s.who ? NPCS[s.who].n : 'ชาวเมือง'}`, d: ['ก่อนออกเดินทาง ลองถามคนที่เพิ่งกลับมาจาก{z}', 'มีคนในเมืองเห็นเรื่องแปลกที่{z}กับตา', 'คนที่รู้จัก{z}ดีที่สุดยังอยู่ในเมืองนี้'] },
+  hunt: { n: s => `ปราบ${MOBS[s.m].n}`, d: ['ฝูง{m}ขวางทางเข้าออกของ{z}', '{m}เริ่มดุร้ายผิดปกติ ต้องลดจำนวนลงก่อน', 'เสียงของ{m}ดังมาถึงถนนทุกคืน', 'คนเดินทางถูก{m}ไล่ทำร้ายมาหลายรายแล้ว'] },
+  mix: { n: s => `กวาดล้าง${MOBS[s.m].n}`, d: ['{m}แห่ตามกันมาสมทบ ต้องจัดการด้วย', 'พอฝูงแรกถอย {m}ก็เข้ามาแทนที่', '{m}คอยส่งเสียงเตือนพวกมัน ตัดกำลังส่วนนี้ก่อน'] },
+  loot: { n: s => `ชิง${(MATS[MOBS[s.m].drop] || { n: 'หลักฐาน' }).n}จาก${MOBS[s.m].n}`, d: ['ผู้มอบเควสอยากได้ตัวอย่างไปตรวจดู', 'ของที่ติดตัว{m}มาอาจบอกได้ว่ามันมาจากไหน', 'ช่างในเมืองต้องใช้ของสิ่งนี้เตรียมรับมือ'] },
+  clue: { n: s => `ค้นหา${s.o[1]}`, d: ['ร่องรอยกระจัดกระจายอยู่ทั่ว{z}', 'มีคนทิ้งของไว้ตามทางก่อนจะหายตัวไป', 'ลองเดินดูรอบๆ ต้องมีอะไรหลงเหลืออยู่แน่'] },
+  hold: { n: () => 'ตั้งรับที่จุดเฝ้าระวัง', d: ['พวกมันรู้ตัวแล้วและกำลังแห่มา ยืนให้อยู่', 'ชาวบ้านต้องการเวลาหนี ช่วยถ่วงไว้ที', 'จุดไฟสัญญาณแล้ว จากนี้ต้องต้านจนกว่าจะมีคนเห็น'] },
+  lead: { n: s => `ล้ม${s.t}${MOBS[s.m].n}`, d: ['ตัวที่สั่งการฝูงออกมาเองแล้ว', 'รอยเท้านี้ใหญ่กว่าตัวอื่นเท่าตัว', 'ไม่ล้มตัวนี้ ฝูงก็จะกลับมาอีก'] },
+  boss: { n: s => `โค่น${MOBS[s.m].n}`, d: ['ทางโล่งแล้ว เหลือเพียงเจ้าของถิ่น', 'ทุกร่องรอยชี้มาที่นี่', 'มันรู้ว่าเจ้ามา และกำลังรออยู่'] },
+};
+const QOBJ = [['crate', 'ลังเสบียงที่ถูกปล้น'], ['book_pile', 'บันทึกที่ถูกทิ้ง'], ['feather', 'ขนนกประหลาด'], ['candles', 'เทียนพิธีกรรม'], ['bolt_pile', 'ชิ้นส่วนลึกลับ'], ['fruit_basket', 'ตะกร้าของชาวบ้าน'], ['shell', 'เปลือกหอยเรืองเสียง'], ['bones', 'กระดูกเปื้อนรอยเขี้ยว']];
+/** the extra stages of a quest: all pairs of the six kinds, in an order where neighbours share none */
+const QPAIR = ['word lead', 'clue hold', 'mix loot', 'word hold', 'clue lead', 'mix hold', 'word loot', 'clue mix', 'hold lead', 'word clue', 'loot hold', 'mix lead', 'word mix', 'clue loot'];
+const QCH = ['รอยเลือดแห่ง', 'เสียงเรียกจาก', 'คืนยาวที่', 'ปริศนาแห่ง', 'คำสาปเหนือ', 'เงามืดใน', 'ผู้หลงทางที่', 'ศึกชิง'];
+const QST = window.QST = {
+  C: new Map(), pts: null, L: null, t: 0,
+  no: q => q.bounty ? q.i || 0 : S.q,
+  key: q => ROYAL.key(q) + (q.i || ''),
+  of(q = curQuest()) {
+    const k = this.key(q) + q.t; if (this.C.has(k)) return this.C.get(k); const i = this.no(q), d = MOBS[q.t], z = zoneOfMob(q.t), R_ = (ZONES[z].mobs || []).filter(m => MOBS[m] && !MOBS[m].boss), near = R_.filter(m => m !== q.t).sort((a, b) => Math.abs(MOBS[a].lv - d.lv) - Math.abs(MOBS[b].lv - d.lv)), b = d.boss, base = b ? near[0] : q.t, alt = near[b ? 1 : 0] || base, c = b ? 14 : q.c;
+    const mk = { word: () => ({ n: 1 }), hunt: () => ({ m: base, n: b ? 10 : c }), mix: () => ({ m: alt, n: Math.round(c * .6) }), loot: () => ({ m: i % 2 ? alt : base, n: 4 + i % 3 }), clue: () => ({ m: base, n: 3 + i % 2, o: QOBJ[(i * 3 + (i / 8 | 0)) % QOBJ.length] }), hold: () => ({ n: 25 + i % 3 * 5, m: base }), lead: () => ({ m: base, n: 1, t: ['จ่าฝูง', 'เจ้าถิ่น', 'หัวหน้า', 'ผู้นำ'][i % 4] }), boss: () => ({ m: q.t, n: 1 }) };
+    const own = b ? 'boss' : 'hunt', ex = QPAIR[i % QPAIR.length].split(' '), nx = QPAIR[(i + 5) % QPAIR.length].split(' ').find(x => !ex.includes(x) && x !== 'word'); let L = i < 5 && !q.bounty ? [own, ex[1]] : i < 45 && !q.bounty ? [own, ...ex] : [own, ...ex, nx].filter(Boolean);
+    if (b) L = L.map(x => x === 'lead' ? 'hunt' : x); if (!base) L = [own, 'clue']; L = [...new Set(L)]; const last = b ? 'boss' : L.includes('lead') ? 'lead' : null, mid = L.filter(x => x !== 'word' && x !== last); if (i % 2 && (i > 4 || q.bounty)) mid.reverse();
+    const r = [...(L.includes('word') ? ['word'] : []), ...mid, ...(last ? [last] : [])].map(x => ({ k: x, z, ...mk[x]() })); if (this.C.size > 20) this.C.clear(); this.C.set(k, r); return r;
+  },
+  /** stage number; a quest from a save without stages keeps its kills */
+  i(q = curQuest()) { const k = this.key(q); if (S.qk !== k) { S.qk = k; S.qi = 0; const L = this.of(q), c = S.qc | 0; S.qc = 0; if (c >= q.c) S.qi = L.length; else if (c) { const j = L.findIndex(s => s.m === q.t && s.k === 'hunt'); if (j >= 0) { S.qi = j; S.qc = Math.min(c, L[j].n - 1); } } } return S.qi; },
+  reset() { S.qk = null; S.qi = S.qc = 0; this.clear(); },
+  done: q => q.ty === 'kill' && QST.i(q) >= QST.of(q).length,
+  cur(q = curQuest()) { return q.ty === 'kill' ? this.of(q)[this.i(q)] : null; },
+  txt(s, i = 0) { const t = QK[s.k].d; return t[i % t.length].replace('{m}', s.m ? MOBS[s.m].n : '').replace('{z}', ZONES[s.z].n); },
+  name: s => QK[s.k].n(s), cnt: s => s.n > 1 ? `${Math.floor(S.qc)}/${s.n}${s.k === 'hold' ? ' วิ' : ''}` : '',
+  hud(q) { const s = this.cur(q); if (!s) return ''; const a = this.way(); return `${this.i(q) + 1}/${this.of(q).length} ${a ? a + ' ' : ''}${this.name(s)} ${this.cnt(s)}`; },
+  html(q, all) { const n = all ? -1 : this.i(q); return `<div class="qst">${this.of(q).map((s, i) => `<div class="${i < n ? 'fin' : i === n ? 'now' : ''}"><b>${i < n ? '✓' : i + 1}</b><span>${esc(this.name(s))}${i === n ? ' <em>' + this.cnt(s) + '</em>' : s.n > 1 ? ` <em>${s.n}${s.k === 'hold' ? ' วิ' : ''}</em>` : ''}${i === n ? `<small>${esc(this.txt(s, this.no(q)))}</small>` : ''}</span></div>`).join('')}</div><p class="dim">${esc(ZONES[zoneOfMob(q.t)].n)} Lv.${MOBS[q.t].lv}</p>`; },
+  /** arrow and distance to the point of this stage, while the hero is on the right map */
+  way() { const o = this.pts?.length && this.near(); if (!o) return ''; const d = dist(P, o); if (d < 90) return ''; const a = Math.atan2(o.y - P.y, o.x - P.x); return `${'→↘↓↙←↖↑↗'[(Math.round(a / (Math.PI / 4)) + 8) % 8]} ${Math.round(d / 16)} ม.`; },
+  near() { return this.pts.reduce((a, b) => !a || dist(b, P) < dist(a, P) ? b : a, null); },
+  add(n = 1) {
+    const q = curQuest(), s = this.cur(q); if (!s) return; S.qc = Math.min(s.n, S.qc + n); if (S.qc >= s.n) { S.qi++; S.qc = 0; this.clear(); const x = this.cur(q); if (x) { UI.toast(`ขั้นต่อไป: ${this.name(x)}`, 'gold'); UI.sys(`📜 ${this.txt(x, this.no(q))}`); Snd.play('item'); } else { UI.toast(`ภารกิจ "${q.n}" สำเร็จ! กลับไปส่งเควสที่ผู้มอบเควสในเมือง`, 'gold'); Snd.play('quest'); } save(); } UI.dirty = 1;
+  },
+  on() { const q = curQuest(); return !!q && q.ty === 'kill' && ROYAL.on(q) && !this.done(q); },
+  kill(m) { if (!this.on()) return; const s = this.cur(); if (s.k === 'lead') { if (m === this.L) this.add(); return; } if (m.k !== s.m || !/hunt|mix|loot|boss/.test(s.k)) return; if (s.k === 'loot' && rnd() > .55) return; if (s.k === 'loot') num(m.x, m.y - 40, `${(MATS[MOBS[s.m].drop] || { n: 'หลักฐาน' }).n} +1`, 3); this.add(); },
+  // ---------------- things and places on the map
+  clear() { for (const o of this.pts || []) this.unprop(o); this.pts = null; if (this.L && !this.L.dead) this.L.gone = 1; this.L = null; },
+  unprop(o) { const Z = o.Z, i = Z.props.indexOf(o.p); if (i >= 0) { Z.props.splice(i, 1); Z.pgrid = Z.bkt = null; } },
+  place(n, s) {
+    const Z = G.Z, far = l => (Z.spots || []).filter(a => { const d = dist(a, P); return d > 260 && d < l && !solidAt(Z, a.x, a.y) && !Z.portals.some(p => dist(p, a) < 110); }); let L = far(1100); if (L.length < n * 3) L = far(2400); L = shuffle(L); const r = [];
+    for (const a of L) { if (r.length >= n) break; if (r.every(b => dist(a, b) > 190)) r.push({ x: a.x, y: a.y, Z }); } for (const a of L) { if (r.length >= n) break; r.push({ x: a.x, y: a.y, Z }); } if (!r.length) r.push({ x: P.x, y: P.y, Z });
+    if (s.k === 'clue' || s.k === 'hold') for (const o of r) { const k = s.k === 'hold' ? 'flag_red' : s.o[0], p = o.p = { n: k, x: o.x, y: o.y, m: META.props[k], cx: cell(o.x), cy: cell(o.y) }; Z.props.push(p); Z.props.sort((a, b) => a.y - b.y); Z.pgrid = Z.bkt = null; } this.pts = r; this.pt = G.t; UI.dirty = 1;
+  },
+  tick() {
+    const dt = clamp(G.t - this.t, 0, 1); this.t = G.t; if (G.title || G.trial || M || G.Z.D.dyn || !this.on()) { if (this.pts) this.clear(); return; } const s = this.cur();
+    if (s.k === 'word') { if (!this.who(s) && G.zone === this.town()) this.add(); return; }
+    if (s.k === 'boss') { const k = s.m; if (G.zone === s.z && G.bossAt[k] - G.t > 60) G.bossAt[k] = G.t + 60; return; } // the quest's own boss does not keep its hunter waiting
+    if (G.zone !== s.z || this.pts && this.pts[0].Z !== G.Z) { if (this.pts) this.clear(); return; } if (!/clue|hold|lead/.test(s.k)) return;
+    if (!this.pts) this.place(s.k === 'clue' ? s.n - S.qc : 1, s); const o = this.near(), d = dist(o, P); if (P.dead) return; if (d > 90) UI.dirty = 1;
+    if (s.k === 'clue') { if (d < 46) { this.unprop(o); this.pts.splice(this.pts.indexOf(o), 1); this.pt = G.t; fx('collect', o.x, o.y); Snd.play('item'); this.add(); } else if (G.t - this.pt > 75 && d < 620) { const n = this.pts.length; this.clear(); this.place(n, s); } return; }
+    if (s.k === 'hold') { if (!o.on && d < 80) { o.on = 1; o.w = 0; UI.toast('ตั้งรับไว้! อย่าออกห่างจากธง', '#ffd080'); } if (!o.on || d > 300) return; if ((o.w -= dt) <= 0) { o.w = 6; const n = G.ents.filter(e => e.qw && !e.dead && !e.gone).length; for (let i = n; i < Math.min(6, n + 3); i++) this.born(s.m, o, 1); } return this.add(dt); }
+    if (this.L && (this.L.dead || this.L.gone || !G.ents.includes(this.L))) this.L = null; if (!this.L && d < 340) { const m = this.L = this.born(s.m, o); tough(m, 5, 1.25); m.name = s.t + m.name; m.qst = 1; fx('b_arrive', m.x, m.y + 4); UI.toast(`${m.name} ปรากฏตัวแล้ว!`, '#ff9a8a'); } if (this.L) { o.x = this.L.x; o.y = this.L.y; }
+  },
+  born(k, o, w) { let x = o.x, y = o.y; for (let i = 0; w && i < 12; i++) { const a = rnd(6.28), X = o.x + Math.cos(a) * 130, Y = o.y + Math.sin(a) * 100; if (!solidAt(G.Z, X, Y)) { x = X; y = Y; break; } } const m = mkMob(k, x, y, { add: 1 }); m.tgt = P; m.qw = w; G.ents.push(m); if (w) fx('poof', x, y); return m; },
+  tags(txt, z, d) { if (!this.pts) return; for (const o of this.pts) txt('!', sx(o.x) * z, (sy(o.y) - (this.L ? (this.L.h || 40) + 26 : 34) - Math.sin(G.t * 4) * 2) * z, '#ffd94a', Math.round(20 * d)); },
+  /** who to ask: somebody of the town the hero stands in */
+  who(s) { if (G.zone !== this.town()) return s.who; if (!G.Z.npcs.some(n => n.k === s.who)) { const L = G.Z.npcs.map(n => n.k).filter(k => FAV.is(k)); s.who = L[this.no(curQuest()) % (L.length || 1)]; UI.dirty = 1; } return s.who; },
+  // ---------------- auto
+  town() { return ROYAL.zone(curQuest()); },
+  plan(q) {
+    const s = this.cur(q); if (s.k === 'word') { const z = this.town(); return G.zone === z && !this.who(s) ? { zone: z } : { zone: z, npc: 1, who: s.who }; } const d = MOBS[s.m || q.t], m = s.m || (d.boss ? null : q.t), n = s.k === 'boss' ? d.lv + 3 : (m ? MOBS[m].lv : d.lv) - 1; if (S.lv < n && S.lv < MAXLV) { const L = trainSpot(); if (L !== m) return { zone: zoneOfMob(L), mob: L, train: n }; }
+    const r = { zone: s.z, mob: m, boss: s.k === 'boss' }, o = this.pts?.length && G.zone === s.z ? this.near() : null; if (o && !(s.k === 'hold' && o.on && dist(o, P) < 170)) r.at = o; return r;
+  },
+  // ---------------- after the story
+  bounty() {
+    const i = S.bn = (S.bn || 0) + 1, part = (i - 1) % 5, ok = m => MOBS[m].lv <= S.lv + 1 && canEnter(zoneOfMob(m)) && !ZONES[zoneOfMob(m)].dyn, A = fieldMobs().filter(ok), old = S.bl ||= []; let B = S.bb;
+    if (!part || !MOBS[B]) { const L = A.filter(m => MOBS[m].boss && MOBS[m].lv <= S.lv - 3).sort((a, b) => MOBS[b].lv - MOBS[a].lv).slice(0, 16), F = L.filter(m => !old.includes(m)); B = S.bb = pick(F.length ? F : L) || pick(A); }
+    const lv = MOBS[B].lv, L = A.filter(m => !MOBS[m].boss && !old.includes(m)).sort((a, b) => Math.abs(MOBS[a].lv - lv) - Math.abs(MOBS[b].lv - lv)).slice(0, 6), end = part === 4, t = end ? B : pick(L) || pick(A); old.push(t); while (old.length > 14) old.shift(); const c = (i - 1) / 5 | 0;
+    return { ty: 'kill', t, i, c: end ? 1 : 20, n: `${QCH[c % QCH.length]}${ZONES[zoneOfMob(B)].n}`, d: end ? `ตอนสุดท้าย: เผชิญหน้ากับ${MOBS[B].n}` : `ตอนที่ ${part + 1} จาก 5: ตามเบาะแสไปที่${ZONES[zoneOfMob(t)].n}`, part: part + 1, g: Math.round((200 + S.lv * S.lv * 9) * (end ? 3 : 1)), gear: end ? 3 : 0, bounty: 1 };
+  },
+};
+{
+  const t0 = tickHalf; tickHalf = function (e) { t0(e); if (e === P && S) QST.tick(); };
+  const g0 = FAV.tags; FAV.tags = function (...a) { g0.apply(this, a); QST.tags(...a); };
+  // the person to ask: a word with them, by hand or by auto battle
+  const k0 = UI.talk; UI.talk = function (n, auto) { const s = QST.on() && QST.cur(); if (s && s.k === 'word' && s.who === n.k) { const t = QST.txt(s, QST.no(curQuest())); n.say = { s: t, t: 4 }; QST.add(); if (auto) return; UI.toast(`${NPCS[n.k].n}: ${t}`, '#fff'); } return k0.call(this, n, auto); };
+  // auto battle goes for the leader once it has shown itself
+  const a0 = autoAI; autoAI = function (dt) { const m = QST.L; if (!m || m.dead || m.gone || !S.auto.quest || FAV.run || P.lock > 0 || P.casting || dist(m, P) > 520 || S.auto.dodge && danger(P)) return a0(dt); P.tgt = m; P.tt = G.t + 60; fight(P, m, dt, autoAllow()); };
+  // two warp scrolls come back with every quest handed in
+  const c0 = claim; claim = function () { const q = curQuest(), ok = q.ty === 'kill' && questDone(q); c0(); if (ok) { S.it.warp = (S.it.warp | 0) + 2; UI.loot('warp', 'ใบวาร์ป x2', '#9fe0ff'); } };
+}
