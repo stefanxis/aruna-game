@@ -94,17 +94,20 @@ const ROYAL = {
   /** hand in, or hear the tale: the next quest then waits to be taken */
   give(q = curQuest()) { if (this.away(q)) return false; const s = this.st(q); if (s !== 'turn' && s !== 'talk') return false; S.qa = null; claim(); S.qa = null; UI.dirty = 1; save(); return true; },
   auto(n) { const q = curQuest(), s = this.st(q); if (s === 'talk' || s === 'turn') { if (s === 'talk') UI.toast(`${NPCS[n.k].n}: ${q.say}`, '#fff'); if (!this.give(q)) return; voice(this.V[n.k] + '_turn', n); } const w = curQuest(); if (this.st(w) === 'take') { this.take(w); if (s === 'take') voice(this.V[n.k] + '_take', n); } },
+  /** every court also sells the ticket for a new name */
+  sells() { const k = 'nameticket', c = S.it[k] || 0; return `<div class="row">${ic(k, 40)}<div><b>${GOODS[k].n} <span class="lv">มี ${c}</span></b><small>${GOODS[k].d}</small></div>${c ? `<button class="btn blue" data-a="douse:${k}">ใช้</button>` : ''}<button class="btn" data-a="royal:tick" ${S.gold < GOODS[k].p ? 'disabled' : ''}>${fmt(GOODS[k].p)}</button></div>`; },
   talk(n, said) {
     const q = curQuest(), s = this.st(q), far = this.away(q), N = NPCS[n.k], line = said || voice(this.V[n.k] + (s === 'do' ? '_do' : '_hi'), n); this.n = n; UI.titles.npc = N.n;
     UI.w_npc = () => {
       setTimeout(() => { const c = $('#npcv'); if (c) npcPic(c, n.k); if (s !== 'talk') mobPics('#wbody canvas[data-mob]'); }); const [x, j] = questXp(q), b = (a, t) => `<button class="btn gold" data-a="royal:${a}">${t}</button>`;
-      return `<div class="npc"><canvas id="npcv" width="48" height="52"></canvas><div><small>${N.role}</small><p><b class="gold">${esc(line)}</b></p><p>${esc(s === 'talk' && !far ? q.say : s === 'talk' ? q.d : s === 'take' ? q.d : N.say)}</p></div></div><div class="talk">${q.ty === 'kill' ? `<canvas data-mob="${q.t}" width="96" height="96"></canvas>` : ''}<div><h3>${esc(q.n)}</h3>${q.ty === 'kill' ? QST.html(q, s === 'take') : ''}<p>รางวัล ${fmt(q.g)} ทอง · ${fmt(x)} EXP · ${fmt(j)} EXP อาชีพ</p></div></div><div class="btns">${s === 'take' ? b('take', 'รับเควส') : s === 'turn' ? b('give', 'ส่งเควส') : s === 'talk' ? far ? '' : b('give', 'รับทราบ') : b('work', 'นำทางไปทำเควส')}<button class="btn blue" data-a="open:daily">เควสรายวัน</button><button class="btn" data-a="close">ลาก่อน</button></div>`;
+      return `<div class="npc"><canvas id="npcv" width="48" height="52"></canvas><div><small>${N.role}</small><p><b class="gold">${esc(line)}</b></p><p>${esc(s === 'talk' && !far ? q.say : s === 'talk' ? q.d : s === 'take' ? q.d : N.say)}</p></div></div><div class="talk">${q.ty === 'kill' ? `<canvas data-mob="${q.t}" width="96" height="96"></canvas>` : ''}<div><h3>${esc(q.n)}</h3>${q.ty === 'kill' ? QST.html(q, s === 'take') : ''}<p>รางวัล ${fmt(q.g)} ทอง · ${fmt(x)} EXP · ${fmt(j)} EXP อาชีพ</p></div></div><div class="btns">${s === 'take' ? b('take', 'รับเควส') : s === 'turn' ? b('give', 'ส่งเควส') : s === 'talk' ? far ? '' : b('give', 'รับทราบ') : b('work', 'นำทางไปทำเควส')}<button class="btn blue" data-a="open:daily">เควสรายวัน</button><button class="btn" data-a="close">ลาก่อน</button></div>${this.sells()}`;
     }; UI.open('npc');
   },
 };
 ACTS.royal = a => {
   const n = ROYAL.n; if (a === 'take') { ROYAL.take(); Snd.play('quest'); ROYAL.talk(n, voice(ROYAL.V[n.k] + '_take', n)); }
   else if (a === 'give') { if (ROYAL.give()) ROYAL.talk(n, voice(ROYAL.V[n.k] + '_turn', n)); }
+  else if (a === 'tick') { act('buy:nameticket:1'); UI.open('npc', true); }
   else if (a === 'work') { S.auto.on = S.auto.quest = true; UI.close(); UI.dirty = 1; UI.toast('เริ่มทำภารกิจอัตโนมัติ', '#7fe8a0'); }
 };
 ACTS.quest = () => UI.open('quest'); // the box on the screen only opens the page, a quest starts from the button there
@@ -116,3 +119,17 @@ ACTS.goquest = () => { if (G.Z.D.mode || G.Z.D.dyn) { UI.close(); return UI.toas
   };
   for (const k in ROYAL.V) NPCS[k].role += ' · รับส่งเควส';
 }
+// ---------------------------------------------------------------- a new name for the hero
+GOODS.nameticket = { n: 'ตั๋วเปลี่ยนชื่อ', d: 'เปลี่ยนชื่อตัวละคร 1 ครั้ง มีขายที่ราชาและผู้นำของทุกเมือง', p: 50000 };
+const RNM = {
+  v: '',
+  why(n) { return !(S.it.nameticket > 0) ? 'ไม่มีตั๋วเปลี่ยนชื่อ' : n.length < 2 ? 'ชื่อต้องมี 2-14 ตัวอักษร' : n === S.name ? 'เป็นชื่อเดิมอยู่แล้ว' : SIM.by.has(n) || BOT_NAMES.includes(n) ? 'มีคนใช้ชื่อนี้แล้ว' : ''; },
+  go() {
+    const n = this.v.trim().replace(/\s+/g, ' ').slice(0, 14), no = this.why(n), old = S.name; if (no) return UI.toast(no, '#ff9aa8'); S.it.nameticket--; S.name = P.name = n; this.v = ''; UI.close(); UI.face(); UI.dirty = 1; save();
+    fx('levelup', 0, 0, { follow: P }); Snd.play('level'); UI.toast(`เปลี่ยนชื่อเป็น ${n} แล้ว`, 'gold'); UI.sys(`★ ${old} เปลี่ยนชื่อเป็น ${n}`);
+  },
+};
+UI.titles.rename = 'เปลี่ยนชื่อ';
+UI.w_rename = () => `<form class="gnew" onsubmit="RNM.go();return false"><div><p>ชื่อตอนนี้ <b class="gold">${esc(S.name)}</b></p><label class="gf">ชื่อใหม่<input id="rn_v" maxlength="14" value="${esc(RNM.v)}" oninput="RNM.v=this.value" placeholder="2-14 ตัวอักษร" autocomplete="off"></label><p class="dim" style="margin-top:8px">ใช้ตั๋ว 1 ใบ (มี ${S.it.nameticket || 0}) เลเวล ของ กิลด์ และปาร์ตี้ยังอยู่ครบ</p><div class="btns"><button class="btn gold">เปลี่ยนชื่อ</button><button type="button" class="btn" data-a="close">ไม่เปลี่ยน</button></div></div></form>`;
+window.OVR.douse = (b => (v, c, f) => v === 'nameticket' ? S.it.nameticket > 0 && UI.open('rename') : b ? b(v, c, f) : f(v, c))(window.OVR.douse);
+window.RNM = RNM;

@@ -34,8 +34,8 @@ ACTS.shsell = (key, all) => {
 const shBtn = key => { const h = shopHave(key), B = (a, t) => `<button class="btn${MS.sure === key + a ? ' gold' : ''}" data-a="shsell:${key}${a ? ':1' : ''}">${MS.sure === key + a ? 'ยืนยัน ' : ''}${t}</button>`; return h ? `<div class="ipb">${B('', `ขาย 1 ได้ ${fmt(shopVal(key))}`)}${h > 1 ? B('1', `ขายหมด ${fmt(h)} ได้ ${fmt(shopVal(key, h))}`) : ''}</div>` : ''; };
 Object.assign(ACTS, {
   msgo: () => { popOff(); MS.on = 1; MS.ask = 0; MS.s.clear(); bagRe(); }, msoff: () => { MS.on = MS.ask = 0; MS.s.clear(); bagRe(); },
-  mst: k => { if (k[0] === 'g' && find$(+k.slice(1))?.lock) return UI.toast('ชิ้นนี้ล็อกอยู่ ปลดล็อกก่อนขาย', '#ff9aa8'); MS.s.has(k) ? MS.s.delete(k) : MS.s.add(k); Snd.play('click'); bagRe(); },
-  msno: () => UI.toast('ชิ้นนี้สวมหรือล็อกอยู่ ขายไม่ได้'),
+  mst: k => { const it = k[0] === 'g' && S.bag.find(i => i.id === +k.slice(1)); if (it?.lock) { it.lock = 0; Snd.play('lock'); save(); UI.toast('ปลดล็อกแล้ว แตะอีกครั้งเพื่อเลือกขาย', 'gold'); return bagRe(); } if (!shopHave(k)) return ACTS.msno(); MS.s.has(k) ? MS.s.delete(k) : MS.s.add(k); Snd.play('click'); bagRe(); },
+  msno: () => UI.toast('ชิ้นนี้ใช้อยู่ ขายไม่ได้'),
   mspick: () => { const L = msAll(), all = L.length && L.every(k => MS.s.has(k)); MS.s = new Set(all ? [] : L); bagRe(); },
   mssell: () => msSell(MS.s), msall: () => { popOff(); if (!msAll().length) return UI.toast('ไม่มีของที่ขายได้'); MS.on = 0; MS.ask = 1; bagRe(); }, msyes: () => msSell(new Set(msAll())),
 });
@@ -45,7 +45,7 @@ Object.assign(ACTS, {
     if (MS.ask) { const q = msSum(new Set(msAll())); foot.innerHTML = `<div class="msa"><p>ขายทั้งหมด ${fmt(q.n + q.m)} ชิ้น ได้ <b class="gold">${fmt(q.g)}</b> ทอง<br>${RAR.map((r, i) => q.r[i] ? `<b style="color:${r.c}">${r.n} ${q.r[i]}</b>` : '').filter(Boolean).join(' · ')}${q.m ? ` อื่นๆ ${fmt(q.m)}` : ''}</p><small>${T === 'all' ? 'ขายอุปกรณ์และวัตถุดิบมอน ไม่ขายของล็อก ใส่การ์ด ตำนาน ตั๋ว และเหรียญ' : T === 'gear' ? 'ของที่ล็อก ใส่การ์ด และของในตำนานจะไม่ถูกขาย' : 'ขายทุกอย่างในแท็บนี้ที่ไม่ได้สวมหรือใช้อยู่'}</small><div class="msb"><button class="btn gold" data-a="msyes">ขายเลย</button><button class="btn" data-a="msoff">ไม่ขาย</button></div></div>`; return d.innerHTML; }
     if (!MS.on) { if (w) w.outerHTML = `<div class="msb"><button class="btn" data-a="msgo">เลือกขาย</button>${T === 'all' || T === 'gear' ? '<button class="btn" data-a="sellgear">ขายของด้อย</button>' : ''}<button class="btn" data-a="msall">ขายทั้งหมด</button></div>`; return d.innerHTML; }
     d.querySelectorAll('.inv .slot[data-a]').forEach(e => {
-      const [a, v] = e.dataset.a.split(':'), p = { sel: 'g', use: 'i', bpc: 'c', bpr: 'r', bcos: 'o' }[a], k = p && p + v, lk = k && !shopHave(k); e.classList.remove('sel'); e.dataset.a = k ? 'mst:' + k : 'msno'; if (!k || lk) e.classList.add('msx'); else { const on = MS.s.has(k); e.setAttribute('aria-pressed', on); e.insertAdjacentHTML('beforeend', `<i class="msk${on ? ' on' : ''}"></i>`); if (on) e.classList.add('mso'); }
+      const [a, v] = e.dataset.a.split(':'), p = { sel: 'g', use: 'i', bpc: 'c', bpr: 'r', bcos: 'o' }[a], k = p && p + v, lk = k && !shopHave(k); e.classList.remove('sel'); e.dataset.a = k ? 'mst:' + k : 'msno'; if (!k || lk) e.classList.add(k?.[0] === 'g' && find$(+v)?.lock ? 'mslk' : 'msx'); else { const on = MS.s.has(k); e.setAttribute('aria-pressed', on); e.insertAdjacentHTML('beforeend', `<i class="msk${on ? ' on' : ''}"></i>`); if (on) e.classList.add('mso'); }
     });
     const q = msSum(MS.s), L = msAll(), all = L.length && L.every(k => MS.s.has(k)); foot.innerHTML = `<div class="msb"><button class="btn" data-a="mspick">${all ? 'ล้างที่เลือก' : 'เลือกทั้งหมด'}</button><button class="btn" data-a="msoff">ยกเลิก</button></div><button class="btn gold wide" data-a="mssell" ${q.n + q.m ? '' : 'disabled'}>${q.n + q.m ? `ขายที่เลือก ${fmt(q.n + q.m)} ชิ้น ได้ ${fmt(q.g)} ทอง` : 'แตะของที่จะขาย'}</button>`;
     return d.innerHTML;

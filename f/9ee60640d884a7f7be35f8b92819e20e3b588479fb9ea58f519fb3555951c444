@@ -5,7 +5,7 @@ const GFX = {
   o: null, M10: 240, // whose doing is running right now; ten metres in world pixels (a hero stands about 1.7 m tall)
   q() { return S ? S.gq ?? (S.fxq === 0 ? 0 : 2) : 2; }, // 0 low, 1 medium, 2 high
   who() { return S?.go ?? 2; }, // 0 only mine, 1 within ten metres, 2 everybody's
-  max() { const n = S?.gn ?? -1; return n < 0 ? [0, 14, 8][this.cl] : n; }, cl: 0, // 0 everybody, -1 as many as the phone can take
+  max() { const n = S?.gn ?? -1; return n < 0 ? [this.cr && ZL.phone ? 14 : 0, 14, 8][this.cl] : n; }, cl: 0, // 0 everybody, -1 as many as the phone can take
   cap() { return [26, 70, 160][this.q()]; },
   root(e) { return e?.owner || (e && e === G.pet ? P : e); },
   /** run f as the doing of e, so that everything it draws knows its owner */
@@ -14,21 +14,23 @@ const GFX = {
   far(e) { if (!e?.hero || e === P || !S) return false; if (e.vh) return true; const w = this.who(); return w === 0 || w === 1 && dist(e, P) > this.M10; },
   hid(v) {
     if (v.perm) return false; const f = v.follow; if (f?.vh) return true; if (f === P) return false; let o = v.own;
-    if (v.aura && f && !f.hero) o = this.root(f.buffs?.find(b => b.id === v.aura)?.src) || o; if (!o || !o.hero) o = f?.hero ? f : o; if (v.aura && o?.hero && o !== P && !this.q()) return true; return this.far(o);
+    if (v.aura && f && !f.hero) o = this.root(f.buffs?.find(b => b.id === v.aura)?.src) || o; if (!o || !o.hero) o = f?.hero ? f : o; if (v.aura && o?.hero && o !== P && (!this.q() || this.cr)) return true; return this.far(o);
   },
   /** a new effect: worth keeping? loops stay, so they return when the setting changes */
   ok(v, o) {
-    if (o.perm) return true; v.own ??= this.o; if (!v.m.loop && !o.life && this.hid(v)) return false; const own = this.root(v.own), mine = !own || own === P || !own.hero, q = this.q();
+    if (o.perm) return true; v.own ??= this.o; if (!v.m.loop && !o.life && this.hid(v)) return false; const own = this.root(v.own), mine = !own || own === P || !own.hero, q = mine ? this.q() : Math.min(this.q(), 2 - this.cr);
     if (o.follow || o.life) return true; if (q < 2 && !mine) for (const w of G.vfx) if (w.n === v.n && w.t < (q ? .08 : .2) && Math.abs(w.x - v.x) < 40 && Math.abs(w.y - v.y) < 40) return false;
-    let c = 0; for (const w of G.vfx) if (!w.perm && !w.follow) c++; return c <= (mine ? this.cap() * (q < 2 ? 1.6 : 1) : this.cap());
+    let c = 0; for (const w of G.vfx) if (!w.perm && !w.follow) c++; if (this.cr && !mine && c > 30) return false; return c <= (mine ? this.cap() * (q < 2 ? 1.6 : 1) : this.cap());
   },
   num(x) { return !!this.o?.hero && Math.abs(x - P.x) > 8 && this.far(this.o); },
   /** the people drawn: my party, my target and whoever is after me first, then the nearest */
   pick() {
     const n = this.max(), L = []; this.at = G.t; this.z = G.Z; this.n = n;
     for (const e of G.ents) if (e.hero && e !== P) { if (!n) e.vh = 0; else L.push([dist(e, P) - (e.party ? 9e6 : 0) - (P.tgt === e ? 5e6 : 0) - (e.tgt === P && hostile(e, P) ? 3e6 : 0) - (e.vh === 0 ? 40 : 0) + (e.dead ? 200 : 0), e]); }
+    this.cr = UI.boss && !UI.boss.dead && G.ents.reduce((a, e) => a + (e.hero ? 1 : 0), 0) > 8 ? 1 : 0;
     L.sort((a, b) => a[0] - b[0]).forEach(([, e], i) => e.vh = i < n ? 0 : 1);
   },
+  cr: 0, // many people round one boss: the doings of the others are drawn thinner, mine and the boss's stay whole
   sees(e) { return !(e.vh || e.owner?.vh); },
   // ---- sharpness of the picture: the number of pixels is what costs the most on a phone
   al: 0, fr: { n: 0, t: 0, last: 0, low: 0, v: 0, up: 0, wait: 40 },

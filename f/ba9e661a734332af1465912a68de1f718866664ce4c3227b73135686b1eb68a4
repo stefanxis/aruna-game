@@ -53,7 +53,7 @@ const NFR = {
   back(g) {
     if (!S || G.title) return; const z = R.z, u = 1 / R.q, d = R.d * u, k1 = Math.max(1, Math.round(R.d * .67)) * u, mob = isMob(); let n = 0, on = 0;
     for (const e of G.ents) {
-      if (!e.hero) continue; e.nfH = 0; if (e.dead || !e.pN || e !== P && (n > 7 || mob && dist(e, P) > 170) || buff(e, 'hide') && hostile(e, P)) continue; const k = this.of(e); if (!k) continue;
+      if (!e.hero) continue; e.nfH = 0; if (e.dead || !e.pN || e !== P && (GFX.cr || n > 7 || mob && dist(e, P) > 170) || buff(e, 'hide') && hostile(e, P)) continue; const k = this.of(e); if (!k) continue;
       const x = sx(e.x) * z, hy = (sy(e.y) - e.h - (e.rdK ? e.rdH : 0) - 5 - tallHat(e)) * z; if (x < -90 || x > R.cv.width + 90 || hy < -20 || hy > R.cv.height + 90) continue; if (!on) { on = 1; g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = false; }
       const bar = e === P || e.party || e.hp < e.mhp, top = sy(e.y) * z - headUp(e) * z - 13 * d, bot = bar ? hy + 4 * z + d : sy(e.y) * z - headUp(e) * z + 3 * d, kz = Math.max(k1, Math.round((bot - top) * R.q / 21) * u); e.nfH = this.plate(g, k, x, (top + bot) / 2, Math.max(e.pN.width * u + 2 * d, bar ? 28 * z : 0), G.t + (e.id || 0) * .37, kz); if (e !== P) n++;
     }

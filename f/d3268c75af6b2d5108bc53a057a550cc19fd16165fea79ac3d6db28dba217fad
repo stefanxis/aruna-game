@@ -37,7 +37,7 @@ function setBotLv(b, lv) { b.lv = lv; setupBot(b); b.hp = b.mhp; b.mp = b.mmp; }
 function botName() { const used = new Set(G.ents.map(e => e.name)); return pick(BOT_NAMES.filter(n => !used.has(n))) || 'ผู้กล้า' + ri(100, 999); }
 function mkMob(k, x, y, o = {}) {
   const d = MOBS[k], lv = o.lv || d.lv, s = mobStat(d, lv, o), m = META.monsters[d.sheet] || { w: 48, h: 48, ax: 24, ay: 42 };
-  const e = { id: EID++, kind: 'mob', team: 2, k, d, name: o.name || d.n, x, y, hx: x, hy: y, lv, ...s, spd: d.spd, r: d.r, h: d.h, m, el: d.el, race: d.race, size: d.size, boss: o.boss ?? d.boss, flip: rnd() < .5, anim: 'idle', at: rnd(1), lock: 0, buffs: [], st: {}, thr: {}, dmg: {}, tgt: null, cd: rnd(1, 2), scd: 4, flash: 0, wait: rnd(3), si: 0, add: o.add };
+  const e = { id: EID++, kind: 'mob', team: 2, k, d, name: o.name || d.n, x, y, hx: x, hy: y, lv, ...s, spd: d.spd, r: d.r, h: d.boss && m.b ? Math.round(m.ay - m.b[1] / (m.k || 1)) : d.h, m, el: d.el, race: d.race, size: d.size, boss: o.boss ?? d.boss, flip: rnd() < .5, anim: 'idle', at: rnd(1), lock: 0, buffs: [], st: {}, thr: {}, dmg: {}, tgt: null, cd: rnd(1, 2), scd: 4, flash: 0, wait: rnd(3), si: 0, add: o.add };
   if (o.hp) e.mhp = Math.round(e.mhp * o.hp); if (o.atk) { e.atk *= o.atk; if (e.matk) e.matk *= o.atk; } e.hp = e.mhp; return e;
 }
 function setAnim(e, a, dur) { e.anim = a; e.at = 0; e.lock = dur || 0; e.adur = dur || 0; }

@@ -42,7 +42,7 @@ const KEEP = {
   MAX: (navigator.deviceMemory || 8) <= 4 ? 22 : 40, mp: 0, L: new Map(), busy: 0, t: 0, fixed: /^(tiles|props\d+|fest|frn|digits)$/, kind: /^([hmxvwcny]_|tiles$|props\d|fest$|frn$|digits$)/,
   /** the picture as a bitmap, put in place of the image under the same name */
   async take(k, im) {
-    if (this.L.has(k) || !this.kind.test(k) || !window.createImageBitmap || !(im instanceof HTMLImageElement) || !im.width) return; const n = im.width * im.height / 1e6; if (n > 9) return; if (this.mp + n > this.MAX) this.free(n); if (this.mp + n > this.MAX && !this.fixed.test(k)) return;
+    if (this.L.has(k) || !this.kind.test(k) || !window.createImageBitmap || !(im instanceof HTMLImageElement) || !im.width) return; const n = im.width * im.height / 1e6; if (n > 9) return; if (this.mp + n > this.MAX) this.free(n); if (this.mp + n > this.MAX && !this.fixed.test(k) && k !== this.boss()) return;
     this.L.set(k, null); this.mp += n; try { const f = await this.file(im.src), b = await createImageBitmap(f); if (b.width !== im.width) throw 0; if (IMGS[k] !== im) { b.close(); throw 0; } b.ok = 1; b.ready = Promise.resolve(); b.img = im; b.u = im.u || performance.now(); this.L.set(k, { b, im, n }); IMGS[k] = b; return true; } catch (e) { this.L.delete(k); this.mp -= n; im.nk = 1; }
   },
   /** the packed picture itself: from a file the browser unpacks beside the game, from an <img> it would stop the game for it */
@@ -50,11 +50,13 @@ const KEEP = {
     const m = /^data:([^;,]+);base64,/.exec(u); if (!m) { if (!/^(https?|blob):/.test(u)) throw 0; const r = await fetch(u); if (!r.ok) throw 0; return r.blob(); }
     const b = atob(u.slice(m[0].length)), n = b.length, a = new Uint8Array(n); for (let i = 0; i < n; i++) a[i] = b.charCodeAt(i); return new Blob([a], { type: m[1] });
   },
+  /** the sheet of the boss being fought always gets its place: unpacked again at every blow it was what stopped the game */
+  boss: () => UI.boss ? 'm_' + UI.boss.d.sheet : '',
   drop(k) { const o = this.L.get(k); if (!o) return; this.L.delete(k); this.mp -= o.n; setTimeout(() => o.b.close(), 4000); },
   /** what was not drawn for the longest time goes first; nothing drawn in the last ten seconds */
-  free(n) { const now = performance.now(), A = [...this.L].filter(([k, o]) => o && !this.fixed.test(k) && now - (o.b.u || 0) > 10000).sort((a, b) => (a[1].b.u || 0) - (b[1].b.u || 0)); for (const [k, o] of A) { if (this.mp + n <= this.MAX) break; if (IMGS[k] === o.b) IMGS[k] = o.im; o.im.u = o.b.u; this.L.delete(k); this.mp -= o.n; setTimeout(() => o.b.close(), 4000); } },
+  free(n) { const now = performance.now(), A = [...this.L].filter(([k, o]) => o && !this.fixed.test(k) && k !== this.boss() && now - (o.b.u || 0) > 10000).sort((a, b) => (a[1].b.u || 0) - (b[1].b.u || 0)); for (const [k, o] of A) { if (this.mp + n <= this.MAX) break; if (IMGS[k] === o.b) IMGS[k] = o.im; o.im.u = o.b.u; this.L.delete(k); this.mp -= o.n; setTimeout(() => o.b.close(), 4000); } },
   /** once a second: sheets in use that are not kept yet, one after the other */
-  tick() { if (this.busy || document.hidden) return; const now = performance.now(); if (G.ents) for (const e of G.ents) if (e.hero && !e.gone) { const i = IMGS[heroKey(e)]; if (i) i.u = now; } /* also those who are not on the screen yet */ for (const k in IMGS) { const i = IMGS[k]; if (i.ok && i.u && now - i.u < 1500 && !i.nk && i instanceof HTMLImageElement && this.kind.test(k) && !this.L.has(k)) { this.busy = 1; this.take(k, i).finally(() => this.busy = 0); return; } } },
+  tick() { if (this.busy || document.hidden) return; const now = performance.now(); if (G.ents) for (const e of G.ents) if (e.hero && !e.gone && !e.vh) { const i = IMGS[heroKey(e)]; if (i) i.u = now; } /* also those who are not on the screen yet */ const K = Object.keys(IMGS), b = this.boss(); if (IMGS[b]) K.unshift(b); for (const k of K) { const i = IMGS[k]; if (i.ok && i.u && now - i.u < 1500 && !i.nk && i instanceof HTMLImageElement && this.kind.test(k) && !this.L.has(k)) { this.busy = 1; this.take(k, i).finally(() => this.busy = 0); return; } } },
 };
 // ---- small jobs that may wait for a gap between two frames
 const IDLE = {
