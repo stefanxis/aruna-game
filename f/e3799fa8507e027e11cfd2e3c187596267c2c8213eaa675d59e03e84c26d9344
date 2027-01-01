@@ -11,7 +11,9 @@ const BG = {
   worth: a => (12 + 22 * a[1] + 2.2 * a[1] * a[1]) * RAR[a[2]].m * (1 + a[3] * .07) * (1 + a[2] * .05),
   rar(q, r = rnd()) { const k = Math.min(1, q.lv / 120) * .5 + q.gs / 200, t = .02 + k * .22; return r < t * .012 && q.lv >= 70 ? 6 : r < t * .1 && q.lv >= 40 ? 5 : r < t ? 4 : r < .1 + k * .7 ? 3 : r < .35 + k ? 2 : r < .8 ? 1 : 0; },
   /** what a player of this level has gathered so far */
-  start(q) { const r = this.rng(q, 9, 1), T = this.top(q.lv); q.eq = this.S.map((_, s) => { const t = Math.max(0, T - (r() < .3 ? 1 : 0)), ra = this.rar(q, r()); return [s, t, ra, clamp(Math.round(this.maxUp(q) * (.6 + r() * .4)), 0, 15), Math.floor(r() * 36)]; }); q.inv = []; q.au = Math.round(200 + q.lv ** 2 * (4 + r() * 12)); },
+  start(q) { const r = this.rng(q, 9, 1), T = this.top(q.lv); q.eq = this.S.map((_, s) => { const t = Math.max(0, T - (r() < .3 ? 1 : 0)), ra = this.rar(q, r()); return [s, t, ra, clamp(Math.round(this.maxUp(q) * (.6 + r() * .4)), 0, 15), Math.floor(r() * 36)]; }); q.inv = []; q.au = Math.round(200 + this.rich(q) * (.3 + r() * .7)); },
+  /** how much money a player of this level holds at most; the rest is spent on a life the game does not show. A few are very rich */
+  rich: q => q.lv ** 2 * (15 + 300 * (((q.i * 2654435761 >>> 0) % 997) / 997) ** 3),
   own(q) { if (!q.eq) this.start(q); return q.eq; },
   /** the stat piece the game's own formulas read */
   item(q, a) {
@@ -42,8 +44,8 @@ const BG = {
   /** puts on the best the level allows, refines, keeps what fits later, sells the rest */
   tidy(q) {
     const T = this.own(q), lv = q.lv; let got = null; for (const a of [...q.inv].sort((x, y) => this.worth(y) - this.worth(x))) { const o = T[a[0]]; if (TIER_LV[a[1]] > lv || this.worth(a) * 1.18 <= this.worth(o)) continue; q.inv.splice(q.inv.indexOf(a), 1); a[3] = Math.max(a[3], o[3] - 2); q.au += this.price(o); T[a[0]] = a; got = a; }
-    q.inv = q.inv.filter(a => TIER_LV[a[1]] > lv || (q.au += this.price(a), 0)).slice(-this.cap);
-    const M_ = this.maxUp(q); for (let i = 0; i < 3; i++) { const a = T.slice().sort((x, y) => x[3] - (x[0] ? 0 : 2) - y[3] + (y[0] ? 0 : 2))[0], c = Math.round((30 + TIER_LV[a[1]] * 9) * (1 + a[3] * .7)); if (a[3] >= M_ || q.au < c * 2) break; q.au -= c; if (rnd() < Math.max(.3, 1 - a[3] * .06)) { a[3]++; got ||= a; if (a[3] >= 12 && rnd() < .15) SIM.tell(`★ ${q.n} ตีบวก [${itemName(this.item(q, a))}] สำเร็จเป็น +${a[3]}!`); } }
+    q.inv = q.inv.filter(a => TIER_LV[a[1]] > lv || (q.au += this.price(a), 0)).slice(-this.cap); { const c = this.rich(q); if (q.au > c) q.au = Math.round(c + (q.au - c) * .5); }
+    const M_ = this.maxUp(q); for (let i = 0; i < 3; i++) { const a = T.slice().sort((x, y) => x[3] - (x[0] ? 0 : 2) - y[3] + (y[0] ? 0 : 2))[0], c = Math.round((30 + TIER_LV[a[1]] * 9) * (1 + a[3] * .7)); if (a[3] >= M_ || q.au < c * 2 || q.au < this.rich(q) * .3) break; q.au -= c; if (rnd() < Math.max(.3, 1 - a[3] * .06)) { a[3]++; got ||= a; if (a[3] >= 12 && rnd() < .15) SIM.tell(`★ ${q.n} ตีบวก [${itemName(this.item(q, a))}] สำเร็จเป็น +${a[3]}!`); } }
     const e = SIM.body(q); if (got && e && !e.dead && !e.duel && e.team === 1) { const u = e.hp / e.mhp; this.wear(e); heroStats(e); e.hp = Math.max(1, e.mhp * u); if (SIM.seen(e) && !G.fast) { fx('collect', e.x, e.y); num(e.x, e.y - 40, `ใส่ ${itemName(this.item(q, got))} +${got[3]}`, 3); if (rnd() < .3) SIM.talk(e, pick(['ใส่ชิ้นใหม่แล้วแรงขึ้นเลย', 'ของชิ้นนี้ดีกว่าอันเก่า', 'ตีบวกติดแล้ว!'])); } }
     return got;
   },

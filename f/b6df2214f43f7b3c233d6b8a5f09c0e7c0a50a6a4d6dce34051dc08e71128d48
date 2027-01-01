@@ -1,0 +1,25 @@
+// Melting cards: three go in, one other card comes out, now and then one of a boss.
+'use strict';
+const CFU = {
+  L: [], BOSS: [.01, .02, .04, .12], cost: () => Math.round(goldU(S.lv) * 2),
+  n(k) { return (S.cards[k] || 0) - this.L.filter(x => x === k).length; }, boss() { return Math.min(.4, this.L.reduce((a, k) => a + this.BOSS[CARDS[k].rar], 0)); },
+  add(k) { if (this.L.length > 2) return UI.toast('ใส่ครบ 3 ใบแล้ว'); if (this.n(k) > 0) { this.L.push(k); Snd.play('click'); } },
+  /** spare copies only: the cheapest first, one of each always stays */
+  auto() { this.L = []; const D = Object.keys(S.cards).filter(k => CARDS[k]).sort((a, b) => CARDS[a].rar - CARDS[b].rar || S.cards[b] - S.cards[a]); for (const k of D) while (this.L.length < 3 && this.n(k) > 1 && CARDS[k].rar < 3) this.L.push(k); if (this.L.length < 3) UI.toast(`ใบซ้ำมีไม่ครบ 3 ใบ${this.L.length ? ' เลือกเพิ่มเองได้' : ''}`); },
+  /** one card that is none of the three; every second time from those never found */
+  roll(L = this.L) {
+    const top = Math.min(S.lv + 20, Math.max(...L.map(k => MOBS[k]?.lv || 1)) + 15), ok = k => MOBS[k] && !MOBS[k].ev && !L.includes(k) && MOBS[k].lv <= top, all = Object.keys(CARDS).filter(ok), av = L.reduce((a, k) => a + Math.min(2, CARDS[k].rar), 0) / 3, b = rnd() < this.boss();
+    const r = b ? 3 : clamp(Math.floor(av) + (rnd() < av % 1 ? 1 : 0) + (rnd() < .2 ? 1 : 0), 0, 2); let P_ = all.filter(k => CARDS[k].rar === r); if (!P_.length) P_ = all.filter(k => CARDS[k].rar < 3); const N = P_.filter(k => !cardFound(S, k)); return pick(N.length && rnd() < .5 ? N : P_);
+  },
+  go() {
+    if (this.L.length < 3) return UI.toast('ใส่การ์ดให้ครบ 3 ใบก่อน'); const c = this.cost(); if (S.gold < c) return UI.toast('ทองไม่พอ', '#ff9aa8'); if (this.L.some(k => !(S.cards[k] > 0))) { this.L = []; return; }
+    const k = this.roll(); if (!k) return; S.gold -= c; for (const x of this.L) S.cards[x]--; this.L = []; S.cfn = (S.cfn || 0) + 1; fx('respawn', 0, 0, { follow: P }); Snd.play('chest2'); const t = S.cgm; if (t === 0 || t === 1) S.cgm = 2; try { addCard(k); } finally { S.cgm = t; } if (CARDS[k].rar === 3) UI.sys(`★ ${S.name} หลอมการ์ดได้การ์ดบอส ${MOBS[k].n}!`); save(); UI.dirty = 1;
+  },
+};
+UI.titles.cfuse = 'หลอมการ์ด';
+UI.w_cfuse = () => {
+  setTimeout(cardPaint); CFU.L = CFU.L.filter((k, i, a) => a.slice(0, i + 1).filter(x => x === k).length <= (S.cards[k] || 0)); const K = Object.keys(S.cards).filter(k => S.cards[k] > 0 && CARDS[k]).sort((a, b) => S.cards[b] - S.cards[a] || CARDS[a].rar - CARDS[b].rar), c = CFU.cost(), full = CFU.L.length === 3;
+  return `<div class="cfw"><div class="cfz">${[0, 1, 2].map(i => CFU.L[i] ? `<button data-a="cfr:${i}" aria-label="เอาออก">${cardIc(CFU.L[i], 2)}</button>` : '<button disabled><span>+</span></button>').join('')}</div><p>ได้การ์ดใบอื่นแบบสุ่ม 1 ใบ โอกาสเป็นการ์ดบอส <b class="gold">${(CFU.boss() * 100).toFixed(0)}%</b></p><div class="btns"><button class="btn" data-a="cfa">ใส่ใบซ้ำให้</button><button class="btn gold" data-a="cfg" ${full && S.gold >= c ? '' : 'disabled'}>หลอม ${ic('gold', 20)} ${fmt(c)}</button></div></div><h4>การ์ดที่มี</h4>${K.length ? `<div class="cfl">${K.map(k => { const n = CFU.n(k); return `<button data-a="cfp:${k}" ${n > 0 && !full ? '' : 'disabled'} aria-label="${esc(CARDS[k].n)}">${cardIc(k, 1)}<small>${esc(MOBS[k].n)}</small><em>x${n}</em></button>`; }).join('')}</div>` : '<p class="dim">ยังไม่มีการ์ด ล่ามอนสเตอร์และบอสเพื่อหาการ์ด</p>'}<p class="dim">การ์ดที่ได้มาจากมอนเลเวลไม่เกินใบสูงสุดที่ใส่ +15 ใบบอสเพิ่มโอกาสได้การ์ดบอสมากที่สุด การ์ดที่เคยพบแล้วยังอยู่ในสมุดแม้ใช้ใบสุดท้ายไป</p>`;
+};
+{ const re = () => UI.open('cfuse', true); Object.assign(ACTS, { cfp: k => { CFU.add(k); re(); }, cfr: i => { CFU.L.splice(+i, 1); re(); }, cfa: () => { CFU.auto(); re(); }, cfg: () => { CFU.go(); re(); } }); }
+{ const b0 = UI.w_bag; UI.w_bag = function () { return b0.call(this).replace('<button class="btn gold" data-a="cardgo">ใส่การ์ด</button>', '<button class="btn" data-a="open:cfuse">หลอมการ์ด</button>$&'); }; }
