@@ -1,0 +1,59 @@
+// Card reveal: the card flies in face down, gathers light, turns over and shows what it does. The game keeps running behind it.
+'use strict';
+const CARDFX = [
+  { c: ['#4a5a78', '#8aa0c8', '#e8f0ff'], n: 'ทั่วไป', rays: 0, sp: 14 }, { c: ['#1f58b8', '#48a4ff', '#d8f4ff'], n: 'ชั้นยอด', rays: 8, sp: 22 },
+  { c: ['#6a28b8', '#b868ff', '#f8dcff'], n: 'หายาก', rays: 10, sp: 30 }, { c: ['#b84a10', '#ffb428', '#fff8c8'], n: 'บอส', rays: 14, sp: 46 }];
+const CGET = {
+  q: [], cur: null, el: null, raf: 0,
+  add(k, fresh) { if (S.cgm === 0 || S.cgm === 1 && !fresh || G.fast || G.title || document.hidden) return false; if (this.q.length > 11) return true; this.q.push({ k, fresh, n: S.cards[k] }); if (!this.cur) this.next(); else this.left(); return true; },
+  left() { const b = this.el?.querySelector('.cg-l'); if (b) { b.hidden = !this.q.length; b.textContent = `ข้ามอีก ${this.q.length} ใบ`; } },
+  next() {
+    cancelAnimationFrame(this.raf); const o = this.cur = this.q.shift(); if (!o) { this.el?.remove(); this.el = null; return; }
+    const C = CARDS[o.k], F = CARDFX[C.rar]; o.F = F; o.t = 0; o.out = 0; o.snd = 0; o.calm = matchMedia('(prefers-reduced-motion:reduce)').matches; o.T0 = o.fresh ? .95 : .55; o.end = (o.fresh ? C.rar === 3 ? 5.6 : 4.8 : 3); o.ld = performance.now(); o.sp = [];
+    if (!this.el) { this.el = document.createElement('div'); this.el.id = 'cardget'; document.body.append(this.el); }
+    const it = S.eq[C.slot], free = it && it.slots > (it.cards?.length || 0);
+    this.el.className = 'r' + C.rar; this.el.innerHTML = `<div class="cg-b"><canvas data-a="cgx" role="button" aria-label="ปิดหน้าการ์ด"></canvas><div class="cg-t" role="status"><em>${o.fresh ? 'การ์ดใหม่!' : `มีแล้ว ${o.n} ใบ`}</em><h2>${esc(C.n)}</h2><small>${F.n} · ใส่ช่อง${SLOTS[C.slot]}</small><ul>${cardText(C.b).map(t => `<li>${esc(t)}</li>`).join('')}</ul><div class="cg-a">${free ? `<button class="btn gold" data-a="cgput:${o.k}">ใส่เลย</button>` : ''}<button class="btn" data-a="cgbook:${o.k}">ดูในสมุด</button><button class="btn cg-l" data-a="cgskip" hidden></button></div></div></div><button class="cg-x" data-a="cgx" aria-label="ปิด"></button>`;
+    this.size(); this.left(); this.loop();
+  },
+  size() {
+    const c = this.el?.querySelector('canvas'); if (!c) return; const w = innerWidth, h = innerHeight, side = w > h && h < 620, u = Math.max(1, Math.min(3, Math.floor(side ? h / 132 : Math.min(w / 100, (h - 250) / 132)))), W = Math.min(side ? 150 : 210, Math.floor(w * (side ? .5 : 1) / u)), H = Math.min(side ? 200 : 150, Math.floor((side ? h : h - 230) / u)), d = Math.min(3, Math.ceil(devicePixelRatio || 1));
+    this.el.classList.toggle('side', side); Object.assign(this, { u, W, H, d }); c.width = W * u * d; c.height = H * u * d; c.style.width = W * u + 'px'; c.style.height = H * u + 'px'; this.lo = Object.assign(document.createElement('canvas'), { width: W, height: H }); this.face = Object.assign(document.createElement('canvas'), { width: 72 * u * d, height: 104 * u * d }); this.ok = 0;
+    const b = this.back = Object.assign(document.createElement('canvas'), { width: 72, height: 104 }), g = b.getContext('2d'), F = this.cur.F.c, R = (x, y, w, h, f) => { g.fillStyle = f; g.fillRect(x, y, w, h); };
+    R(2, 0, 68, 104, '#1b1226'); R(0, 2, 72, 100, '#1b1226'); R(2, 2, 68, 100, F[1]); R(3, 3, 66, 2, F[2]); R(5, 5, 62, 94, '#1b1226'); R(6, 6, 60, 92, '#2c2150');
+    for (let y = 6; y < 98; y++) for (let x = 6; x < 66; x++) { const a = Math.abs(x - 35.5), q = Math.abs(y - 51.5), m = a + q * .72; if (m > 27 && m < 29.5) R(x, y, 1, 1, F[1]); else if (m < 27 && m > 25) R(x, y, 1, 1, F[0]); else if (m > 31 && ((x + y) % 8 === 0 || (x - y + 96) % 8 === 0)) R(x, y, 1, 1, '#443474'); const r = a * q; if (m < 22 && r < 26) R(x, y, 1, 1, r < 6 ? F[2] : r < 15 ? F[1] : F[0]); }
+    for (const [x, y] of [[9, 9], [59, 9], [9, 91], [59, 91]]) { R(x, y + 1, 4, 2, F[1]); R(x + 1, y, 2, 4, F[1]); R(x + 1, y + 1, 1, 1, F[2]); }
+  },
+  loop() { const o = CGET.cur; if (!o || !CGET.el) return; const n = performance.now(), dt = Math.min(.05, (n - o.ld) / 1000); o.ld = n; if (!CGET.el.matches(':hover') || o.out || CGET.touch) o.t += dt; else o.t = Math.min(o.t + dt, o.end - .8); CGET.draw(o, dt); if (o.t > o.end && !o.out) CGET.close(); if (o.out && (o.out += dt) > 1.26) return CGET.next(); CGET.raf = requestAnimationFrame(CGET.loop); },
+  close() { const o = this.cur; if (o && !o.out) { o.out = 1; this.el.classList.add('bye'); } },
+  draw(o, dt) {
+    const c = this.el.querySelector('canvas'), g = c.getContext('2d'), l = this.lo.getContext('2d'), { u, W, H, d } = this, [c0, c1, c2] = o.F.c, cx = W >> 1, cy = H >> 1, t = o.t, T = o.T0, k = u * d, on = t > T + .13, px = (x, y, s, f) => { l.fillStyle = f; l.fillRect(Math.round(x - s / 2), Math.round(y - s / 2), s, s); };
+    if (!this.ok) { const f = this.face.getContext('2d'); f.clearRect(0, 0, this.face.width, this.face.height); this.ok = drawCard(f, o.k, 0, 0, k); }
+    l.clearRect(0, 0, W, H); g.imageSmoothingEnabled = false; g.clearRect(0, 0, c.width, c.height);
+    if (!o.snd && t > .05) { o.snd = 1; Snd.play('grise'); } if (o.snd === 1 && on) { o.snd = 2; Snd.play(o.fresh ? 'got1' : 'got0'); if (CARDS[o.k].rar === 3) Snd.play('holy'); this.el.classList.add('open'); if (!o.calm) for (let i = 0; i < o.F.sp; i++) { const a = i / o.F.sp * TAU + Math.random() * .3, v = 50 + Math.random() * 90; o.sp.push({ x: cx + Math.cos(a) * 30, y: cy + Math.sin(a) * 44, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 20, t: 0, l: .5 + Math.random() * .8, s: 1 + (Math.random() * 3 | 0) }); } }
+    const q = t - T - .13;
+    if (!o.calm) {
+      if (on && o.F.rays) { // solid wedges in three hard steps
+        const im = l.createImageData(W, H), D = im.data, h = v => [1, 3, 5].map(i => parseInt(v.slice(i, i + 2), 16)), A = h(c0), B = h(c1), R = Math.min(1, q * 3.5) * Math.min(W, H * 1.25) * .5, n = o.F.rays;
+        for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p += 4) { const dx = x - cx, dy = y - cy, r = Math.sqrt(dx * dx + dy * dy); if (r > R || r < 30) continue; const f = ((Math.atan2(dy, dx) + t * .22) / TAU * n + n * 9) % 1, long = Math.floor((Math.atan2(dy, dx) + t * .22) / TAU * n + n * 9) % 2; if (f > .5 || !long && r > R * .74) continue; const c = r < R * .56 ? B : A; D[p] = c[0]; D[p + 1] = c[1]; D[p + 2] = c[2]; D[p + 3] = r > R * .8 ? 90 : r > R * .56 ? 150 : 190; }
+        l.putImageData(im, 0, 0); }
+      if (!on && t > .3 * T) for (let i = 0; i < 18; i++) { const z = (t * 1.9 + i * .37) % 1, a = i * 2.4 + t, r = (1 - z) * 74 + 22; px(cx + Math.cos(a) * r, cy + Math.sin(a) * r * 1.2, z > .6 ? 2 : 1, z > .5 ? c2 : c1); }
+      if (on && q < .42) { const r = 30 + q * 230, w = Math.max(1, 9 - q * 21); for (let a = 0; a < TAU; a += 1.1 / r) { px(cx + Math.cos(a) * r, cy + Math.sin(a) * r, w | 0, w > 5 ? c2 : c1); } }
+      for (const s of o.sp) { s.t += dt; s.vx *= .97; s.vy = s.vy * .97 + 70 * dt; s.x += s.vx * dt; s.y += s.vy * dt; if (s.t < s.l) px(s.x, s.y, s.t > s.l * .6 ? 1 : s.s, s.t < s.l * .35 ? c2 : c1); }
+      if (on && q > .5) for (let i = 0; i < 6 + o.F.rays; i++) { const z = (t * .35 + i * .173) % 1, x = cx + Math.sin(i * 4.7) * W * .42, y = cy + 62 - z * 124; if (z < .85) px(x + Math.sin(t * 2 + i) * 3, y, i % 3 ? 1 : 2, i % 2 ? c1 : c2); }
+    }
+    g.drawImage(this.lo, 0, 0, W * k, H * k);
+    // the card: fly in, gather, turn
+    let y = 0, sx = 1, front = on, sc = 1, x = 0; if (o.calm) front = true; else { const e = Math.min(1, t / (T * .5)), z = 1 - (1 - e) ** 3; y = (1 - z) * (H / 2 + 60); if (e < 1) sx = Math.cos((1 - z) * Math.PI * 2); else if (!on) { x = Math.sin(t * 70) * (t - T * .5) / T * 3; if (t > T) sx = Math.cos((t - T) / .13 * Math.PI / 2); } else { sx = Math.sin(Math.min(1, q / .15) * Math.PI / 2); sc = q < .3 ? 1 + .1 * (1 - q / .3) : 1; y = q > .3 ? Math.sin((q - .3) * 2.2) * 1.6 : 0; } } if (o.out) { const z = o.out - 1; sc *= 1 - z * 2.4; y -= z * 90; }
+    const w = Math.max(1, Math.round(Math.abs(sx) * 72 * k * sc)), h = Math.round(104 * k * sc), X = Math.round((cx + x) * k - w / 2), Y = Math.round((cy + y) * k - h / 2); if (sc <= 0) return;
+    g.drawImage(front ? this.face : this.back, X, Y, w, h);
+    if (!o.calm && !o.out && on && w > 60 * k) { const z = (q - .45) % 2.6; if (z > 0 && z < .5) { g.save(); g.beginPath(); g.rect(X + 2 * k, Y + 2 * k, w - 4 * k, h - 4 * k); g.clip(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = .35; g.fillStyle = c2; const b = Math.round(z / .5 * 190 - 60); for (let r = 0; r < 104; r += 2) { g.fillRect(X + (b - (r >> 1)) * k, Y + r * k, 9 * k, 2 * k); g.fillRect(X + (b - (r >> 1) + 13) * k, Y + r * k, 3 * k, 2 * k); } g.restore(); } }
+    const fl = !on && t > T * .7 ? (t - T * .7) / (T * .3 + .13) : on && q < .22 ? 1 - q / .22 : 0; if (fl > 0 && !o.calm) { g.globalAlpha = Math.min(1, fl) * .8; g.globalCompositeOperation = 'source-atop'; g.fillStyle = c2; g.fillRect(X, Y, w, h); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; }
+  },
+};
+{ const a0 = addCard; addCard = function (k) { const f = !S.cards[k] && CARDS[k], t0 = UI.toast; let msg; UI.toast = (...a) => { msg = a; }; try { a0(k); } finally { UI.toast = t0; } if (!CARDS[k] || !CGET.add(k, !!f)) UI.toast(...msg); }; }
+ACTS.cgx = () => CGET.close(); ACTS.cgskip = () => { CGET.q = []; CGET.left(); CGET.close(); };
+ACTS.cgbook = k => { ACTS.cgskip(); UI.open('cards'); ACTS.cardsel(k); };
+ACTS.cgput = k => { const it = S.eq[CARDS[k]?.slot]; if (S.cards[k] > 0 && socketCard(it, k)) { Snd.play('equip'); UI.toast(`ใส่ ${CARDS[k].n} แล้ว`, 'gold'); refresh(); UI.dirty = 1; save(); } CGET.close(); };
+addEventListener('resize', () => { if (CGET.cur) CGET.size(); }); addEventListener('pointerdown', e => { CGET.touch = e.pointerType !== 'mouse'; }, true);
+addEventListener('keydown', e => { if (e.key === 'Escape' && CGET.cur) CGET.close(); });
+ACTS.cgm = v => { S.cgm = +v; UI.open('set', true); };
