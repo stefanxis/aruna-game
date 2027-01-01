@@ -1,0 +1,176 @@
+// Pets: one companion walks with the player, fetches drops, helps in fights and gives stats. New ones hatch from star eggs.
+'use strict';
+Object.assign(FIXED, { petegg: 'ui/petegg', petbg: 'ui/petbg' });
+Object.assign(GOODS, { petegg: { n: 'ไข่ดวงดาว', d: 'ฟักสัตว์เลี้ยง 1 ครั้งที่แท่นฟักไข่ หายาก ได้จากเควสรายวัน ร้านกิลด์ และกิจกรรมต่างๆ', p: 0 }, petfood: { n: 'ขนมสัตว์เลี้ยง', d: 'ให้สัตว์เลี้ยงกินเพื่อเพิ่ม EXP 30 แต้ม', p: 0 } });
+const PRAR = { r: { n: 'R', p: .72, c: '#8ce088', k: 1 }, sr: { n: 'SR', p: .24, c: '#d0a0ff', k: 1.25 }, ssr: { n: 'SSR', p: .04, c: '#ffd050', k: 1.6 } };
+const PETLV = 60, PETPITY = 60, PETDIA = 150, petNeed = l => 12 + l * 6;
+// b: stats at level 1 (they grow with level and stars) · sk: skill used by itself, l = strength 1 to about 4.9
+const PETS = {
+  shiba: { n: 'โคโค่', t: 'ชิบะ', r: 'r', d: 'ซื่อสัตย์และกล้าหาญ เห่าปลุกใจเจ้านายก่อนเข้าสู้', b: { atkp: 2, hit: 4 }, el: 'neutral', sk: { n: 'เห่าปลุกใจ', ic: 'provoke', cd: 24, t: l => `เพิ่มพลังโจมตีและพลังเวท ${pf(3 * l)}% นาน 12 วินาที`, b: l => ({ atkp: 3 * l, matkp: 3 * l }), T: 12 } },
+  cat: { n: 'มะลิ', t: 'แมวกวัก', r: 'r', d: 'กวักมือเรียกโชคลาภ ของดีมักตกแถวๆ ที่มันนั่ง', b: { dropp: 2.5, goldp: 4 }, el: 'neutral', sk: { n: 'กวักโชค', ic: 'gloria', cd: 30, t: l => `เพิ่มโอกาสดรอป ${pf(4 * l)}% และทอง ${pf(6 * l)}% นาน 15 วินาที`, b: l => ({ dropp: 4 * l, goldp: 6 * l }), T: 15 } },
+  bunny: { n: 'ปุยเมฆ', t: 'กระต่าย', r: 'r', d: 'ขนนุ่มเหมือนก้อนเมฆ กอดแล้วหายเหนื่อย', b: { hpp: 2.5, hpreg: 4 }, el: 'neutral', sk: { n: 'กอดอุ่น', ic: 'heal', cd: 14, t: l => `ฟื้น HP ${pf(3 * l)}% เมื่อ HP ต่ำกว่า 80%`, low: 1, hp: l => 3 * l } },
+  chick: { n: 'เจี๊ยบ', t: 'ลูกเจี๊ยบ', r: 'r', d: 'ใส่หมวกใบโปรด ร้องเพลงปลุกทุกคนแต่เช้า', b: { spp: 3, spreg: 5 }, el: 'wind', sk: { n: 'เพลงรุ่งอรุณ', ic: 'magnificat', cd: 14, t: l => `ฟื้น SP ${pf(4 * l)}% เมื่อ SP ต่ำกว่า 80%`, lowsp: 1, sp: l => 4 * l } },
+  hedge: { n: 'หนามเตย', t: 'เม่น', r: 'r', d: 'แบกแอปเปิ้ลไว้กินเอง ใครมาแย่งโดนหนามแน่', b: { defp: 3, reflect: 1 }, el: 'earth', rng: 90, sh: 'p_throwstone', sk: { n: 'ขดหนาม', ic: 'reflectshield', cd: 24, t: l => `ลดดาเมจที่รับ ${pf(2 * l)}% และสะท้อน ${pf(3 * l)}% นาน 12 วินาที`, b: l => ({ dmgred: 2 * l, reflect: 3 * l }), T: 12 } },
+  redpanda: { n: 'ทับทิม', t: 'แพนด้าแดง', r: 'sr', d: 'คล่องแคล่วและซุกซน กระโดดฟาดหางได้แรงกว่าที่เห็น', b: { crit: 3, aspdp: 2.5, atkp: 1.5 }, el: 'fire', sk: { n: 'ระบำหางไฟ', ic: 'twohandquicken', cd: 22, t: l => `เพิ่มคริติคอล ${pf(3 * l)} และความเร็วโจมตี ${pf(3 * l)}% นาน 12 วินาที`, b: l => ({ crit: 3 * l, aspdp: 3 * l }), T: 12 } },
+  owl: { n: 'นิทรา', t: 'นกฮูกดารา', r: 'sr', d: 'อ่านดวงดาวออกทุกดวง คอยกระซิบคาถาให้ผู้ใช้เวท', b: { matkp: 3, castp: 3, spp: 2 }, el: 'wind', rng: 150, sh: 'magic', fly: 1, sk: { n: 'ดาวกระซิบ', ic: 'magicpower', cd: 22, t: l => `เพิ่มพลังเวท ${pf(4 * l)}% และลดเวลาร่าย ${pf(4 * l)}% นาน 12 วินาที`, b: l => ({ matkp: 4 * l, castp: 4 * l }), T: 12 } },
+  turtle: { n: 'หยก', t: 'เต่าคริสตัล', r: 'sr', d: 'กระดองผลึกพันปี ปล่อยแสงคุ้มกันให้คนที่มันรัก', b: { hpp: 3, mdefp: 3, defp: 3 }, el: 'water', rng: 130, sh: 'p_coldbolt', sk: { n: 'โล่ผลึก', ic: 'autoguard', cd: 22, t: l => `สร้างโล่รับดาเมจเท่ากับ ${pf(5 * l)}% ของ HP สูงสุด`, shield: l => 5 * l } },
+  dragon: { n: 'อัคนี', t: 'ลูกมังกรไฟ', r: 'ssr', d: 'ทายาทมังกรภูเขาไฟ ยังตัวเล็กแต่ลมหายใจร้อนจัด', b: { atkp: 3.5, matkp: 3.5, boss: 3 }, el: 'fire', rng: 110, sh: 'p_fireball', sk: { n: 'ลมหายใจอัคนี', ic: 'fireball', cd: 12, t: l => `พ่นไฟใส่ศัตรูรอบเป้าหมาย ${pf(100 + 50 * l)}% ของดาเมจสัตว์เลี้ยง 3 ครั้ง`, aoe: l => 1 + .5 * l } },
+  moonfox: { n: 'จันทรา', t: 'จิ้งจอกจันทร์', r: 'ssr', d: 'จิ้งจอกหลายหางผู้เฝ้าพระจันทร์ แสงของมันรักษาได้ทุกบาดแผล', b: { allstat: 3, hpp: 3, xpp: 3 }, el: 'holy', rng: 130, sh: 'p_soulstrike', sk: { n: 'พรพระจันทร์', ic: 'blessing', cd: 20, t: l => `ฟื้น HP ${pf(3 * l)}% SP ${pf(3 * l)}% และเพิ่มพลังโจมตีกับพลังเวท ${pf(3 * l)}% นาน 12 วินาที`, hp: l => 3 * l, sp: l => 3 * l, b: l => ({ atkp: 3 * l, matkp: 3 * l }), T: 12 } },
+  ...PETS2,
+};
+const PIDS = Object.keys(PETS); PIDS.forEach(k => { PETS[k].id = k; PETS[k].sheet = 'pet_' + k; });
+/** sheet of a pet: 'shiba' is the first form, 'shiba*' the grown one */
+const petSh = k => k.endsWith('*') ? 'pet2_' + k.slice(0, -1) : 'pet_' + k, petLook = (k, o = S.pets?.own[k]) => o?.evo && !o.old ? k + '*' : k;
+const pf = v => String(Math.round(v * 10) / 10);
+/** pet part of the save; every character starts with one egg */
+function PTS(s = S) { if (!s.pets) { s.pets = { own: {}, on: null, pick: 1, hit: 1, pity: 0, n: 0, day: 0 }; s.it.petegg = (s.it.petegg || 0) + 1; } return s.pets; }
+const petK = o => (1 + (o.lv - 1) * .035) * (1 + o.st * .12) * (o.evo ? 1.2 : 1), petB = (k, o) => Object.fromEntries(Object.entries(PETS[k].b).map(([n, v]) => [n, Math.round(v * petK(o) * 10) / 10]));
+const petDmg = (k, o) => Math.max(P.atk || 1, P.matk || 1) * (.2 + .004 * o.lv) * (1 + o.st * .06) * PRAR[PETS[k].r].k * (o.evo ? 1.3 : 1);
+const PETBN = { dropp: 'โอกาสดรอป%', goldp: 'ทองที่ได้%', xpp: 'EXP ที่ได้%', boss: 'ดาเมจใส่บอส%' };
+const petBT = b => Object.entries(b).map(([k, v]) => { const n = PETBN[k] || keyTh(k) || k; return n.endsWith('%') ? `${n.slice(0, -1)} +${pf(v)}%` : `${n} +${pf(v)}`; }).join(' · ');
+(window.XBS ||= []).push(s => { const c = s.pets, o = c?.on && c.own[c.on]; return o ? petB(c.on, o) : {}; });
+/** the pet is out here; false in arena duels, where nobody else has one */
+const petOut = () => { const c = S?.pets; return !!(c && c.on && c.own[c.on] && !G.title && !(typeof M !== 'undefined' && M && M.k === 'pvp')); };
+/** true while a pet does the fetching: the player and the auto system then leave drops alone */
+const petPick = () => !!(G.pet && !G.pet.gone && S?.pets?.pick && petOut());
+
+// ---------------------------------------------------------------- the companion in the world
+function petSync() {
+  const c = S.pets, e = G.pet, on = petOut(); if (e && (!on || e.pk !== c.on || e.d.sheet !== petSh(petLook(c.on)) || !G.ents.includes(e))) { if (e.gone !== 1 && G.ents.includes(e)) { e.gone = 1; fx('poof', e.x, e.y); } G.pet = null; }
+  if (on && !G.pet) { const s = petSh(petLook(c.on)); IMG['m_' + s]; const p = petSpot(); G.pet = { id: EID++, kind: 'minion', pet: 1, team: 0, owner: P, pk: c.on, d: { sheet: s, spd: 200 }, m: META.monsters[s], name: '', lv: P.lv, x: p.x, y: p.y, r: 5, h: 20, spd: 200, hp: 1, mhp: 1, anim: 'idle', at: 0, lock: 0, cd: 1, sc: 4, buffs: [], st: {}, flash: 0, flip: P.flip, own: S }; G.ents.push(G.pet); }
+}
+const petSpot = () => { for (const [x, y] of [[P.flip ? 30 : -30, 8], [P.flip ? -30 : 30, 8], [0, 26], [0, -22]]) if (!solidAt(G.Z, P.x + x, P.y + y)) return { x: P.x + x, y: P.y + y }; return { x: P.x, y: P.y + 1 }; };
+/** a treasure chest or drop the pet should run to */
+function petGoal(e) {
+  let b = null, bd = 1e9; for (const d of G.drops) if (!d.dead && d.t > .45 && dist(d, P) < 320) { const l = dist(e, d); if (l < bd) { bd = l; b = d; } } if (b) return b;
+  if (S.auto.on && S.auto.loot && !G.Z.D.mode && !(P.combat > 0) && G.Z.treasure) for (const c of G.Z.treasure) if (!(c.at > G.t) && dist(c, P) < 300) return c; return null;
+}
+function petAI(e, dt) {
+  const c = S.pets, k = e.pk, o = c.own[k], D = PETS[k]; if (!o) return; e.lv = P.lv; e.cd -= dt; e.sc -= dt; e.idle = (e.idle || 0) + dt; const far = dist(e, P); if (far > 460) { const p = petSpot(); e.x = p.x; e.y = p.y; e.path = e.goal = null; fx('poof', e.x, e.y); } if (P.dead) return;
+  if (e.sc <= 0) petSkill(e, D, o); PEV.move(e, D, o, dt); if (e.lock > 0) return; const sp = Math.max(205, moveSpeed(P) * 1.3);
+  if (c.pick) {
+    if (!e.goal || e.goal.dead || e.goal.at > G.t || dist(e.goal, P) > 380) { e.goal = petGoal(e); e.gt = 0; }
+    if (e.goal) { const g = e.goal; e.idle = 0; e.gt += dt; if (e.gt > 3.5) { e.x = g.x; e.y = g.y; e.path = null; fx('poof', e.x, e.y); e.gt = 0; } if (dist(e, g) < 16 || goTo(e, g, 12, dt, sp)) { let n = 0; for (const d of G.drops) if (!d.dead && d.t > .4 && dist(d, e) < 36) { pickup(d); n++; } e.goal = null; e.path = null; if (n && !petGoal(e)) setAnim(e, 'happy', .45); } return; }
+  }
+  if (c.hit) {
+    let t = P.tgt && !P.tgt.dead && !P.tgt.gone && hostile(P, P.tgt) && (P.combat > 0 || P.tgt.tgt === P) ? P.tgt : null; if (!t && P.combat > 0) { let bd = 200; for (const m of G.ents) if (m.tgt === P && !m.dead && hostile(P, m)) { const d = dist(m, P); if (d < bd) { bd = d; t = m; } } }
+    if (t && dist(t, P) < 330) { e.idle = 0; const rg = D.rng || t.r + 20; if (dist(e, t) > rg) { goTo(e, t, rg - 5, dt, sp); return; } e.path = null; face(e, t); if (e.cd <= 0) { e.cd = 1.5; setAnim(e, 'attack', .5); const f = petDmg(k, o); after(.26, () => { if (e.gone || t.dead) return; if (D.rng) G.shots.push({ n: hasFx(D.sh) ? D.sh : 'magic', x: e.x, y: e.y - 6, a: 0, id: e.id, sp: 300, t: 0, e, tgt: t, tx: t.x, ty: t.y, hit: q => petHurt(e, q, f, D.el) }); else { petHurt(e, t, f, D.el); fx('claw', t.x, t.y - 14, { flip: e.flip }); } }); } return; }
+  }
+  const p = { x: P.x + (P.flip ? 30 : -30), y: P.y + 9 }, l = dist(e, p); e.fol = l > (e.fol ? 9 : 40); if (e.fol) { e.idle = 0; goTo(e, solidAt(G.Z, p.x, p.y) ? P : p, 8, dt, l > 90 ? sp : Math.max(120, moveSpeed(P))); return; }
+  if (e.idle > 9) { e.idle = -rnd(6); setAnim(e, 'happy', .7); }
+}
+/** the pet has no side of its own, so nothing ever attacks it; it borrows the player's while it hits */
+function petHurt(e, t, f, el) { if (!t || t.dead || P.dead) return 0; e.team = P.team; try { return hurt(e, t, { type: 'misc', f: f * rnd(.92, 1.08) / miscK(e), el, ranged: false }); } finally { e.team = 0; } }
+function petSkill(e, D, o) {
+  const k = D.sk, l = petK(o), low = P.hp < P.mhp * .8, ls = P.mp < P.mmp * .8; if (k.low ? !low : k.lowsp ? !ls : !(P.combat > 0) && !(low && k.hp)) { e.sc = .5; return; }
+  if (k.aoe) { const t = P.tgt; if (!t || t.dead || !hostile(P, t) || !S.pets.hit || dist(e, t) > 200) { e.sc = .5; return; } const f = petDmg(e.pk, o) * k.aoe(l); face(e, t); for (let i = 0; i < 3; i++) after(.25 + i * .22, () => { const at = t; fx(k.fx || 'fireball', at.x + rnd(-14, 14), at.y - 8 + rnd(-8, 8)); if (!i) Snd.play({ zap: 'thunder', dark: 'dark', s_frostnova: 'ice' }[k.fx] || 'fire', .6); for (const m of [...G.ents]) if (!m.dead && !m.pet && hostile(P, m) && dist(m, at) < 80) petHurt(e, m, f / 1, D.el); }); }
+  e.sc = k.cd; setAnim(e, k.aoe ? 'attack' : 'happy', .7); if (!k.aoe) { fx('circle', e.x, e.y); Snd.play('buff', .6); } if (k.b) addBuff(P, { id: 'petskill', ic: k.ic, t: k.T, b: k.b(l), src: P }); if (k.hp) heal(P, P.mhp * k.hp(l) / 100); if (k.sp) P.mp = Math.min(P.mmp, P.mp + P.mmp * k.sp(l) / 100); if (k.shield) addShield(P, P.mhp * k.shield(l) / 100, 10);
+  num(e.x, e.y - 40, k.n, 3);
+}
+{ const u0 = update; update = function (dt) { if (!G.title && S && P) { PTS(); petSync(); } u0(dt); }; }
+// nothing a pet was still going to fetch is lost by walking through a gate
+{ const c0 = clearWorld; clearWorld = function () { if (petPick() && G.pet.own === S) for (const d of [...G.drops]) if (!d.dead) pickup(d); G.pet = null; c0(); }; }
+
+// ---------------------------------------------------------------- growing
+function petXp(v, quiet) { const c = PTS(), o = c.on && c.own[c.on]; if (!o || o.lv >= PETLV) return; petAdd(c.on, v, quiet); }
+function petAdd(k, v, quiet) { const o = PTS().own[k]; let up = 0; o.xp += v; while (o.lv < PETLV && o.xp >= petNeed(o.lv)) { o.xp -= petNeed(o.lv); o.lv++; up = 1; } if (o.lv >= PETLV) o.xp = 0; if (up) { if (PTS().on === k) { heroStats(P); if (G.pet) { fx('levelup', 0, 0, { follow: G.pet }); setAnim(G.pet, 'happy', .7); } } if (!quiet) UI.sys(`★ ${PETS[k].n} เลเวลขึ้นเป็น ${o.lv}`); PEV.ready(k, o); } return up; }
+if (typeof lootExtra === 'function') { const l0 = lootExtra; lootExtra = function (m) { l0(m); if (!S) return; petXp(m.boss ? 40 : 2); const d = (1 + (P.b?.dropp || 0) / 100) * (S.gmDrop || 1); if (m.boss && rnd() < .02 * d) drop(m, 'petegg', 1); if (rnd() < (m.boss ? 1 : .035 * d)) drop(m, 'petfood', m.boss ? 4 : 1); }; }
+if (typeof claim === 'function') { const c0 = claim; claim = function () { curQuest(); const q = S.q, b = JSON.stringify(S.bounty ?? 0); c0(); if (S.q !== q || JSON.stringify(S.bounty ?? 0) !== b) { S.it.petfood = (S.it.petfood || 0) + 2; UI.loot('petfood', 'ขนมสัตว์เลี้ยง x2', '#c8d0ff'); } }; }
+
+// ---------------------------------------------------------------- hatching: odds and results
+function petRoll(floor, rng = Math.random) {
+  const c = PTS(); c.pity++; c.n++; const q = rng(), r = c.pity >= PETPITY || q < PRAR.ssr.p ? 'ssr' : floor || q < PRAR.ssr.p + PRAR.sr.p ? 'sr' : 'r'; if (r === 'ssr') c.pity = 0;
+  const L = PIDS.filter(k => PETS[k].r === r), id = L[Math.floor(rng() * L.length)]; return { id, r, ...petGet(id) };
+}
+/** a repeat gives a star; past five stars it becomes snacks */
+function petGet(id) { const c = PTS(), o = c.own[id]; if (!o) { c.own[id] = { lv: 1, xp: 0, st: 0 }; if (!c.on) c.on = id; return { nw: 1 }; } if (o.st < 5) { o.st++; return { up: o.st }; } S.it.petfood = (S.it.petfood || 0) + 10; return { food: 10 }; }
+const petPull = n => { const L = []; for (let i = 0; i < n; i++) L.push(petRoll(n === 10 && i === 9 && !L.some(x => x.r !== 'r'))); return L; };
+
+// ---------------------------------------------------------------- drawing helpers
+const petFrame = (row, t) => row === 0 ? Math.floor(t * 5) % 4 : Math.floor(t * (row === 1 ? 9 : 10)) % 6;
+function drawPet(g, k, x, y, z = 1, row = 0, t = 0, flip = 0, sil = 0) { const s = petSh(k), m = META.monsters[s], im = IMG['m_' + s]; if (!im.ok) return; const f = petFrame(row, t), q = m.k || 1, c = sil && tintFrame({ im: 'm_' + s, big: 1, sx: f * m.w * q, sy: row * m.h * q, w: m.w * q, h: m.h * q }, sil); g.save(); g.translate(Math.round(x), Math.round(y)); if (flip) g.scale(-1, 1); if (c) g.drawImage(c, -m.ax * z, -m.ay * z, m.w * z, m.h * z); else g.drawImage(im, f * m.w * (m.k || 1), row * m.h * (m.k || 1), m.w * (m.k || 1), m.h * (m.k || 1), -m.ax * z, -m.ay * z, m.w * z, m.h * z); g.restore(); }
+function drawEgg(g, gr, st, x, y, z = 1, rot = 0) { const im = IMG.petegg; if (!im.ok) return; g.save(); g.translate(Math.round(x), Math.round(y)); if (rot) g.rotate(rot); g.drawImage(im, st * 48, gr * 56, 48, 56, -24 * z, -53 * z, 48 * z, 56 * z); g.restore(); }
+const PG = { r: 1, sr: 2, ssr: 3 };
+const petTag = r => `<b class="crr ${r}">${PRAR[r].n}</b>`, petStars = n => `<span class="pst" aria-label="${n} ดาว">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>`;
+/** runs f(ctx, seconds) while the canvas is on the page */
+function petLoop(sel, f, fps = 20) { const c = $(sel); if (!c) return; const g = c.getContext('2d'); let last = 0; const d = n => { if (!c.isConnected) return; requestAnimationFrame(d); if (n - last < 1000 / fps - 4) return; last = n; g.imageSmoothingEnabled = false; f(g, n / 1000, c); }; requestAnimationFrame(d); }
+
+// ---------------------------------------------------------------- windows
+UI.titles.pet = 'สัตว์เลี้ยง'; UI.titles.hatch = 'แท่นฟักไข่ดวงดาว'; UI.live.pet = 1;
+const petList = t => { const c = PTS(), L = PIDS.filter(k => !t || t === 'all' ? 1 : t === 'own' ? c.own[k] : PETS[k].r === t), v = k => (c.on === k ? 100 : 0) + (c.own[k] ? 50 + c.own[k].lv / 10 : 0) + PG[PETS[k].r]; return L.sort((a, b) => v(b) - v(a)); };
+UI.w_pet = function () {
+  const c = PTS(), k = PETS[this.pk] ? this.pk : c.on || PIDS[0], D = PETS[k], o = c.own[k], v = o || { lv: 1, xp: 0, st: 0 }, on = c.on === k, food = S.it.petfood || 0, R_ = PRAR[D.r]; this.pk = k;
+  return `<div class="petw"><section class="pvw"><div class="pvt"><canvas id="petcv" width="150" height="104"></canvas>${PEV.tabs(k)}</div><div class="stabs pft">${[['all', `ทั้งหมด ${Object.keys(c.own).length}/${PIDS.length}`], ['own', 'ที่มี'], ['r', 'R'], ['sr', 'SR'], ['ssr', 'SSR']].map(([t, n]) => `<button class="${t === (this.pft || 'all') ? 'on' : ''}" data-a="pet:tab:${t}">${n}</button>`).join('')}</div><div class="pgr">${petList(this.pft).map(q => { const w = c.own[q]; return `<button class="pcd ${PETS[q].r}${q === k ? ' sel' : ''}${w ? '' : ' lk'}" data-a="pet:sel:${q}" aria-label="${PETS[q].n} ${PETS[q].t}"><canvas width="60" height="54" data-pet="${q}"></canvas><small>${w ? 'Lv.' + w.lv : 'ยังไม่มี'}</small>${c.on === q ? '<em>ออก</em>' : ''}</button>`; }).join('')}</div></section>
+<section class="pif"><h3 style="color:${R_.c}">${D.n} <small>${D.t}</small> ${petTag(D.r)}</h3>${o ? `<div class="plv"><b>Lv.${o.lv}</b>${petStars(o.st)}<u><i style="width:${o.lv >= PETLV ? 100 : o.xp / petNeed(o.lv) * 100}%"></i></u><small>${o.lv >= PETLV ? 'เลเวลสูงสุด' : `${o.xp}/${petNeed(o.lv)}`}</small></div>` : ''}<p>${D.d}</p>
+<dl><dt>ค่าสถานะที่ผู้เล่นได้</dt><dd class="cb">${petBT(petB(k, v))}</dd><dt>สกิล ${D.sk.n}</dt><dd>${D.sk.t(petK(v))} ใช้ได้ทุก ${D.sk.cd} วินาที</dd>${PEV.info(k, v)}<dt>ช่วยโจมตี</dt><dd>${D.rng ? 'ระยะไกล' : 'ประชิด'} ครั้งละประมาณ ${fmt(petDmg(k, v))}</dd></dl>
+${o ? `<div class="btns"><button class="btn ${on ? '' : 'gold'}" data-a="pet:on:${k}">${on ? 'เก็บสัตว์เลี้ยง' : 'พาออกไปด้วย'}</button>${PEV.btn(k, o)}</div><div class="btns"><button class="btn blue" data-a="pet:eat:${k}:1" ${food && o.lv < PETLV ? '' : 'disabled'}>ให้ขนม 1 ชิ้น</button><button class="btn blue" data-a="pet:eat:${k}:0" ${food && o.lv < PETLV ? '' : 'disabled'}>ให้ขนมทั้งหมด</button><span class="pfd">${ic('petfood', 28)}<b>${fmt(food)}</b></span></div>${PEV.fish(k, o)}` : '<p class="dim">ยังไม่มีตัวนี้ ฟักไข่เพื่อหา</p>'}
+<label class="ck"><input type="checkbox" data-c="petopt:pick" ${c.pick ? 'checked' : ''}>เดินเก็บของที่ตกพื้นให้</label><label class="ck"><input type="checkbox" data-c="petopt:hit" ${c.hit ? 'checked' : ''}>ช่วยโจมตี</label><p class="dim">ตัวที่พาออกมาเท่านั้นที่ให้ค่าสถานะ ระหว่างที่มันเก็บของ ผู้เล่นและระบบออโต้จะไม่เดินไปเก็บเอง ในลานประลองสัตว์เลี้ยงจะไม่ลงสนาม</p><button class="btn gold" data-a="open:hatch">ไปที่แท่นฟักไข่</button></section></div>`;
+};
+UI.after_pet = function () {
+  const own = PTS().own; document.querySelectorAll('#wbody canvas[data-pet]').forEach(c => { const k = c.dataset.pet, q = petLook(k), g = c.getContext('2d'), im = IMG['m_' + petSh(q)], d = () => { g.imageSmoothingEnabled = false; const m = META.monsters[petSh(q)], z = q !== k ? Math.min(1, 108 / m.b[2], 102 / m.b[3]) : Math.min(1, 66 / m.w, 58 / m.h); g.clearRect(0, 0, 60, 54); g.save(); g.translate(30, 53); g.scale(z, z); drawPet(g, q, q !== k ? m.ax - (m.b[0] + m.b[2] / 2) / 2 : m.ax - m.w / 2, m.ay - m.h + 1, 1, 0, 0, 0, own[k] ? 0 : '#3c2c58'); g.restore(); }; im.ok ? d() : im.ready?.then(d); });
+  petLoop('#petcv', (g, t) => { const k = UI.pk, w = own[k], q = t % 9, row = q < 3 ? 0 : q < 5.4 ? 1 : q < 6 ? 2 : q < 7.2 ? 3 : 0; g.clearRect(0, 0, 150, 104); g.fillStyle = 'rgba(16,8,32,.45)'; g.beginPath(); g.ellipse(75, 95, 34, 5, 0, 0, TAU); g.fill(); { const v = PEV.view(k), big = v !== k; IMG['m_' + petSh(v)]; drawPet(g, v, 71, 95, big ? 1.5 : 2, w ? row : 0, w ? row === 2 ? q - 5.4 : t : 0, 0, w ? 0 : '#1c1230'); } });
+};
+const petDay = () => { const d = new Date(); return d.getFullYear() * 1e4 + d.getMonth() * 100 + d.getDate(); };
+UI.w_hatch = function () {
+  const c = PTS(), n = S.it.petegg || 0, d = S.it.dia || 0;
+  return `<div class="hatw"><div class="hsc"><canvas id="hatcv" width="320" height="200"></canvas><div class="gcur"><span>${ic('petegg', 32)}<b>${fmt(n)}</b></span><span>${ic('dia', 32)}<b>${fmt(d)}</b>${exgBtn()}</span></div></div>
+<div class="gbt"><button class="btn blue xl" data-a="pet:hatch:1" ${n ? '' : 'disabled'}>ฟัก 1 ฟอง<small>ใช้ไข่ 1 ฟอง</small></button><button class="btn gold xl" data-a="pet:hatch:10" ${n >= 10 ? '' : 'disabled'}>ฟัก 10 ฟอง<small>ได้ SR ขึ้นไปแน่นอน</small></button></div>
+<div class="gpt"><span>การันตี SSR ในอีก <b class="gold">${PETPITY - c.pity}</b> ฟอง</span><u><i style="width:${c.pity / PETPITY * 100}%"></i></u></div>
+<div class="btns"><button class="btn" data-a="pet:buy:1" ${d >= PETDIA ? '' : 'disabled'}>แลกไข่ 1 ฟอง ใช้ ${PETDIA} เพชร</button><button class="btn" data-a="pet:buy:10" ${d >= PETDIA * 10 ? '' : 'disabled'}>แลก 10 ฟอง ใช้ ${PETDIA * 10} เพชร</button><button class="btn" data-a="open:pet">ดูสัตว์เลี้ยงของฉัน</button></div>
+${window.DLY ? DLY.where('petegg') : ''}<h4>อัตราการฟัก</h4><table class="grt">${Object.entries(PRAR).reverse().map(([r, q]) => { const L = PIDS.filter(k => PETS[k].r === r); return `<tr><td>${petTag(r)}</td><td>${Math.round(q.p * 100)}%</td><td>${L.map(k => PETS[k].t).join(' · ')} ตัวละ ${pf(q.p * 100 / L.length)}%</td></tr>`; }).join('')}</table><p class="dim">ครบ ${PETPITY} ฟองโดยยังไม่ได้ SSR ฟองนั้นจะเป็น SSR แน่นอน ได้ตัวซ้ำจะเพิ่มดาว สูงสุด 5 ดาว หลังจากนั้นกลายเป็นขนม 10 ชิ้น ไข่และเพชรได้จากการเล่นเท่านั้น</p></div>`;
+};
+UI.after_hatch = function () { petLoop('#hatcv', (g, t) => { const im = IMG.petbg; if (!im.ok) return; g.drawImage(im, 0, 0); petFlies(g, t, 320, 200, 14); petRing(g, 160, 178, 1, t); [[1, 104, 172], [2, 216, 172], [3, 160, 164]].forEach(([k, x, y], i) => drawEgg(g, k, 0, x, y + Math.sin(t * 2 + i * 2) * 2 - 2, 1)); drawEgg(g, 0, 0, 160, 190, 1, Math.sin(t * 9) * (t % 3 < .7 ? .12 : 0)); }); };
+const petFlies = (g, t, w, h, n) => { for (let i = 0; i < n; i++) { const u = (t * .13 + i * .37) % 1, x = (i * 73.7 % 1 + i * 47) % w + Math.sin(t + i) * 8, y = h * (.95 - u * .7); g.fillStyle = i % 3 ? '#ffe890' : '#90f0ff'; if (Math.sin(t * 4 + i * 2) > -.3) g.fillRect(Math.round(x), Math.round(y), i % 4 ? 1 : 2, i % 4 ? 1 : 2); } };
+const petRing = (g, x, y, z, t) => { for (let i = 0; i < 16; i++) { const a = i / 16 * TAU + t * .5; g.fillStyle = i % 2 ? '#fff0a0' : '#a0f8ff'; g.fillRect(Math.round(x + Math.cos(a) * 79 * z), Math.round(y + Math.sin(a) * 13 * z), 2, 1); } };
+
+// ---------------------------------------------------------------- the hatching itself: tap the eggs until they open
+const Hatch = {
+  el: null,
+  start(L) {
+    this.stop(); const el = this.el = document.createElement('div'); el.id = 'hatch'; el.innerHTML = `<canvas></canvas><p class="htip">${L.length > 1 ? 'แตะไข่ทีละฟอง หรือฟักพร้อมกันทั้งหมด' : 'แตะไข่ 3 ครั้งเพื่อกะเทาะเปลือก'}</p><div class="hlb"></div><div class="hbt"><button class="btn gold" data-h="all">${L.length > 1 ? 'ฟักทั้งหมด' : 'ข้าม'}</button></div>`; document.body.append(el);
+    const T = this; T.n = L.length; T.E = L.map((p, i) => ({ p, i, st: 0, y: -260 - i * 34, vy: 0, sh: 0, at: 0, land: 0 })); T.L = L; T.t = 0; T.done = 0; T.fl = 0; T.pt = []; T.at = performance.now(); L.forEach(p => IMG['m_' + PETS[p.id].sheet]); T.cv = el.firstChild; T.g = T.cv.getContext('2d'); T.size(); T.rs = () => T.size(); addEventListener('resize', T.rs); if (UI.calm) for (const e of T.E) { e.y = 0; e.land = 1; }
+    el.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; const r = T.cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * T.W, y = (e.clientY - r.top) / r.height * T.H; T.tap(x, y); });
+    el.addEventListener('click', e => { const h = e.target.closest('button')?.dataset.h; if (h === 'all') T.all(); if (h === 'ok') T.stop(); if (h === 'again') { T.stop(); ACTS.pet('hatch', '' + T.n); } if (h === 'take') { T.stop(); ACTS.pet('on', L[0].id, 1); } });
+    T.key = e => { if (!['Escape', ' ', 'Enter'].includes(e.key)) return; e.preventDefault(); e.stopPropagation(); if (e.repeat) return; if (T.done) T.stop(); else if (e.key === 'Escape') T.all(1); else { const q = T.E.find(q => q.st < 4); q && T.crack(q); } }; addEventListener('keydown', T.key, true);
+    let last = performance.now(); const loop = n => { if (T.el !== el) return; requestAnimationFrame(loop); const dt = Math.min(.05, (n - last) / 1000); last = n; T.t += dt; T.draw(dt); }; requestAnimationFrame(loop); Snd.play('portal');
+  },
+  stop() { if (!this.el) return; this.el.remove(); this.el = null; removeEventListener('resize', this.rs); removeEventListener('keydown', this.key, true); if (UI.win === 'hatch' || UI.win === 'pet') UI.open(UI.win, true); },
+  size() {
+    const w = innerWidth, h = innerHeight, z = this.z = Math.max(2, Math.floor(Math.min(w / 190, h / 190))); this.W = Math.ceil(w / z); this.H = Math.ceil(h / z); this.cv.width = this.W; this.cv.height = this.H; this.cv.style.width = this.W * z + 'px'; this.cv.style.height = this.H * z + 'px'; const port = h > w, W = this.W, H = this.H; this.port = port;
+    this.k = Math.max(port ? 1 : W / 320, port ? H * .5 / 200 : 1); const low = !port && h < 500; this.ny = Math.round(port ? H * .74 : this.n === 1 ? H - (low ? 48 : 66) : H - 34); const rows = this.n === 1 ? [1] : port ? [3, 4, 3] : [5, 5], gx = port ? Math.min(47, W / 4.1) : Math.min(66, W / 5.6), gy = port ? 70 : Math.min(74, H * .36); let i = 0;
+    rows.forEach((c, r) => { for (let j = 0; j < c; j++) { const e = this.E[i++]; e.X = Math.round(W / 2 + (j - (c - 1) / 2) * gx); e.Y = Math.round(this.n === 1 ? this.ny + 4 : port ? H * .3 + r * gy : this.ny - (low ? 24 : 12) - (1 - r) * gy); } }); this.labels();
+  },
+  tap(x, y) { if (this.done) return; if (this.n === 1) return this.crack(this.E[0]); let b = null, bd = 34; for (const e of this.E) if (e.st < 4) { const d = Math.hypot(e.X - x, e.Y - 24 - y); if (d < bd) { bd = d; b = e; } } if (b) { this.crack(b); this.crack(b, .16); this.crack(b, .32); this.crack(b, .5); } },
+  /** one step nearer to hatching: crack, colour shows, cracks all over, open */
+  crack(e, wait) {
+    if (wait) { const el = this.el; setTimeout(() => this.el === el && this.crack(e), wait * 1000); return; } if (e.st >= 4 || !e.land) return; e.st++; e.sh = .3; const c = PRAR[e.p.r].c; for (let i = 0; i < (e.st > 3 ? 22 : 6); i++) { const a = rnd(TAU), v = rnd(30, e.st > 3 ? 130 : 70); this.pt.push({ x: e.X, y: e.Y - 24, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 40, t: rnd(.4, .9), c: e.st < 2 ? '#fff4e0' : i % 3 ? c : '#ffffff', s: ri(1, 3) }); }
+    if (this.n === 1 && e.st === 3) this.crack(e, .45); if (e.st < 4) Snd.play('gdrop'); else { e.at = this.t; Snd.play(e.p.r === 'ssr' ? 'got2' : e.p.r === 'sr' ? 'got1' : 'got0'); if (e.p.r === 'ssr') this.fl = 1; this.labels(); if (this.E.every(q => q.st > 3)) { const el = this.el; setTimeout(() => this.el === el && this.finish(), 700); } }
+  },
+  all(now) { if (this.done) return; for (const e of this.E) if (!e.land) { e.y = 0; e.land = 1; } let i = 0; for (const e of this.E) if (e.st < 4) { const t = now ? 0 : i++ * .13; for (let s = e.st; s < 4; s++) this.crack(e, t + (s - e.st) * .12 + .01); } },
+  labels() { if (!this.el) return; this.el.querySelector('.hlb').innerHTML = this.E.filter(e => e.st > 3).map(e => { const p = e.p, D = PETS[p.id]; return `<div class="hl ${p.r}${this.n === 1 ? ' one' : ''}" style="left:${e.X * this.z}px;top:${(e.Y + 5) * this.z}px"><b>${this.n === 1 ? `${D.n} · ${D.t}` : D.t}</b>${this.n === 1 ? petTag(p.r) : ''}<em>${p.nw ? 'ตัวใหม่!' : p.up ? `ดาวเพิ่มเป็น ${p.up}` : `ขนม +${p.food}`}</em></div>`; }).join(''); },
+  finish() { this.done = 1; const n = this.n, c = PTS(), id = this.L[0].id, can = (S.it.petegg || 0) >= n; this.el.querySelector('.htip').hidden = true; this.el.querySelector('.hbt').innerHTML = `<button class="btn blue" data-h="again" ${can ? '' : 'disabled'}>ฟักอีก ${n} ฟอง</button>${n === 1 && c.on !== id ? '<button class="btn blue" data-h="take">พาออกไปด้วย</button>' : ''}<button class="btn gold" data-h="ok">ตกลง</button>`; },
+  draw(dt) {
+    const { g, W, H, t, k } = this, bg = IMG.petbg; g.imageSmoothingEnabled = false; g.fillStyle = '#12103a'; g.fillRect(0, 0, W, H); const by = Math.round(this.ny - 178 * k + 6); if (this.port) { for (let i = 0; i < 40; i++) { g.fillStyle = i % 3 ? '#a0aaf0' : '#fffadc'; if (Math.sin(t * 2 + i) > -.6) g.fillRect(i * 71 % W, i * 37 % Math.max(1, by), 1, 1); } } if (bg.ok) g.drawImage(bg, Math.round(W / 2 - 160 * k), by, 320 * k, 200 * k); g.fillStyle = '#1a4654'; g.fillRect(0, by + 200 * k - 1, W, H); if (this.n > 1) { g.fillStyle = 'rgba(12,8,40,.45)'; g.fillRect(0, 0, W, H); } petRing(g, W / 2, this.ny + 6, k, t); petFlies(g, t, W, H, 18);
+    for (const e of this.E) {
+      if (!e.land) { e.vy += 900 * dt; e.y += e.vy * dt; if (e.y >= 0) { if (e.vy > 160) { e.y = 0; e.vy *= -.3; } else { e.y = 0; e.land = 1; } if (!e.b) { e.b = 1; Snd.play('coin', .5); for (let i = 0; i < 6; i++) this.pt.push({ x: e.X + rnd(-12, 12), y: e.Y, vx: rnd(-40, 40), vy: rnd(-50, -10), t: .4, c: '#c8b8ff', s: 1 }); } } }
+      const one = this.n === 1, z = one ? 2 : 1, c = PRAR[e.p.r].c; e.sh = Math.max(0, e.sh - dt); if (!one) { g.fillStyle = '#4c3878'; g.beginPath(); g.ellipse(e.X, e.Y + 1, 20, 5, 0, 0, TAU); g.fill(); g.fillStyle = '#8468c0'; g.beginPath(); g.ellipse(e.X, e.Y, 18, 4, 0, 0, TAU); g.fill(); }
+      if (e.y < -20) { g.fillStyle = '#ffe890'; g.fillRect(e.X, Math.round(e.Y + e.y - 60 * z), 1, 26 * z); g.fillStyle = '#ffffff'; g.fillRect(e.X, Math.round(e.Y + e.y - 40 * z), 1, 14 * z); }
+      if (e.st >= 2) { g.globalAlpha = e.st > 3 ? .5 : .22 + .1 * Math.sin(t * 8); cosRays(g, e.X, e.Y - 22 * z, (e.p.r === 'ssr' ? 46 : e.p.r === 'sr' ? 36 : 26) * z, e.p.r === 'ssr' ? 12 : 8, t * .5 + e.i, c); g.globalAlpha = 1; }
+      if (e.st < 4) drawEgg(g, e.st < 2 ? 0 : PG[e.p.r], Math.min(e.st, 3), e.X, e.Y + e.y, z, e.sh ? Math.sin(t * 50) * e.sh * .5 : e.land && (t + e.i * .7) % 2.6 < .4 ? Math.sin(t * 30) * .07 : 0);
+      else { const u = t - e.at, j = u < .5 ? Math.sin(u / .5 * Math.PI) * 22 : 0, q = Math.min(1, u / .6); drawEgg(g, PG[e.p.r], 5, e.X, e.Y + 2, z); drawPet(g, e.p.id, e.X - 2, e.Y - 6 * z - j * z + (u > .5 ? 6 * z : 0), z, u < 1.2 || (t + e.i) % 4 < .6 ? 3 : 0, u < 1.2 ? u : t, 0, u < .12 ? '#ffffff' : 0); if (q < 1) { g.globalAlpha = 1 - q; drawEgg(g, PG[e.p.r], 4, e.X - q * 26 * z, e.Y - Math.sin(q * 2.6) * 30 * z, z, -q * 2.4); g.globalAlpha = 1; } }
+    }
+    this.pt = this.pt.filter(p => (p.t -= dt) > 0); for (const p of this.pt) { p.vy += 190 * dt; p.x += p.vx * dt; p.y += p.vy * dt; g.fillStyle = p.c; g.fillRect(Math.round(p.x), Math.round(p.y), p.s, p.s); } if (this.fl > 0) { this.fl -= dt * 1.8; if (!UI.calm) { g.globalAlpha = Math.max(0, this.fl) * .6; g.fillStyle = '#fff4c8'; g.fillRect(0, 0, W, H); g.globalAlpha = 1; } }
+  },
+};
+ACTS.pet = (a, k, v) => {
+  const c = PTS(); if (a === 'sel') { UI.pk = k; UI.open('pet', true); }
+  if (a === 'tab') { UI.pft = k; UI.open('pet', true); }
+  if (a === 'on') { c.on = c.on === k && !v ? null : k; refresh(); save(); UI.toast(c.on ? `${PETS[k].n} ออกมาเดินด้วยแล้ว` : `เก็บ ${PETS[k].n} แล้ว`, 'gold'); if (UI.win === 'pet') UI.open('pet', true); }
+  if (a === 'eat') { const o = c.own[k], have = S.it.petfood || 0; if (!o || !have || o.lv >= PETLV) return; let need = -o.xp; for (let l = o.lv; l < PETLV; l++) need += petNeed(l); const n = +v ? 1 : Math.min(have, Math.ceil(need / 30)); S.it.petfood -= n; petAdd(k, n * 30); Snd.play('collect'); Snd.play('item'); refresh(); save(); UI.open('pet', true); }
+  if (a === 'buy') { const n = +k === 10 ? 10 : 1; if ((S.it.dia || 0) < PETDIA * n) return UI.toast('เพชรไม่พอ', '#ff9aa8'); S.it.dia -= PETDIA * n; S.it.petegg = (S.it.petegg || 0) + n; Snd.play('coin'); UI.open('hatch', true); }
+  if (a === 'hatch') { if (Hatch.el) return; const n = +k === 10 ? 10 : 1; if ((S.it.petegg || 0) < n) return UI.toast('ไข่ไม่พอ', '#ff9aa8'); S.it.petegg -= n; const L = petPull(n); refresh(); save(); Hatch.start(L); }
+};
+document.addEventListener('change', e => { const m = /^petopt:(pick|hit)$/.exec(e.target.dataset?.c || ''); if (m && S) { PTS()[m[1]] = e.target.checked ? 1 : 0; save(); } });
+window.GMX = window.GMX || {}; GMX.pet = { n: 'สัตว์เลี้ยง', html: b => `<div class="btns">${[['all', `รับครบ ${PIDS.length} ตัว`], ['max', 'ทุกตัว Lv.60 5 ดาว'], ['evo', 'ร่างใหม่ทุกตัวที่ Lv.30'], ['egg', 'ไข่ดวงดาว +100'], ['food', 'ขนม +200'], ['pity', 'ตั้งการันตีฟองหน้า'], ['clear', 'ล้างสัตว์เลี้ยงทั้งหมด']].map(([a, n]) => `<button class="btn" data-a="petgm:${a}">${n}</button>`).join('')}</div><div class="btns"><button class="btn gold" data-a="open:pet">สัตว์เลี้ยง</button><button class="btn gold" data-a="open:hatch">แท่นฟักไข่</button></div>` };
+ACTS.petgm = a => { const c = PTS(); if (a === 'all' || a === 'max') for (const k of PIDS) { c.own[k] ||= { lv: 1, xp: 0, st: 0 }; if (a === 'max') c.own[k] = { ...c.own[k], lv: PETLV, xp: 0, st: 5 }; } if (a === 'evo') for (const k in c.own) if (c.own[k].lv >= PEV.LV) c.own[k].evo = 1; if (a === 'egg') S.it.petegg = (S.it.petegg || 0) + 100; if (a === 'food') S.it.petfood = (S.it.petfood || 0) + 200; if (a === 'pity') c.pity = PETPITY - 1; if (a === 'clear') { c.own = {}; c.on = null; } if (!c.on && c.own[PIDS[0]]) c.on = PIDS[0]; refresh(); save(); UI.toast('เรียบร้อย', 'gold'); };
+Object.assign(window, { PETS, petPull, Hatch });

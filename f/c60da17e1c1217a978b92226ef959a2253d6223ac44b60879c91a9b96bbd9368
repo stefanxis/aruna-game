@@ -1,0 +1,79 @@
+// Grown pets: from level 30 a pet can take its second form, with better numbers and a second move of its element. Fish are food too.
+'use strict';
+const PEV = {
+  LV: 30, UP: 60,
+  /** second move by element: name, effect, sound, damage, extra */
+  MV: {
+    neutral: { n: 'กรงเล็บราชัน', fx: 'boom', s: 'slash', f: 4.6, t: 'กระโจนใส่เป้าหมาย', st: [['stun', 30, 1.5]] },
+    fire: { n: 'อุกกาบาตเพลิง', fx: 's_meteor', s: 'fire', f: 4.8, t: 'เรียกอุกกาบาตลงใส่เป้าหมาย' },
+    water: { n: 'คลื่นเหมันต์', fx: 's_frostnova', s: 'ice', f: 4, t: 'ปล่อยคลื่นความเย็น', st: [['freeze', 35, 2]], x: 'มีโอกาส 35% แช่แข็ง' },
+    wind: { n: 'พายุสายฟ้า', fx: 's_thunderstorm', s: 'thunder', f: 4.5, t: 'เรียกสายฟ้าฟาด' },
+    earth: { n: 'ปฐพีสะเทือน', fx: 'quake', s: 'quake', f: 4, t: 'กระทืบพื้นจนสั่น', st: [['stun', 35, 1.5]], x: 'มีโอกาส 35% มึนงง' },
+    dark: { n: 'เงากลืนชีวิต', fx: 'dark', s: 'dark', f: 4, t: 'ปล่อยเงาดูดชีวิต', hp: 4, x: 'ฟื้น HP ให้ผู้เล่น 4%' },
+    holy: { n: 'กางเขนแสง', fx: 's_grandcross', s: 'holy', f: 3.8, t: 'เปิดวงแสงศักดิ์สิทธิ์', hp: 5, x: 'ฟื้น HP ให้ผู้เล่น 5%' },
+    poison: { n: 'หมอกพิษ', fx: 's_venomdust', s: 'poison', f: 3.8, t: 'พ่นหมอกพิษ', st: [['poison', 80, 6]], x: 'มีโอกาส 80% ติดพิษ' },
+    ghost: { n: 'ดวงวิญญาณพิฆาต', fx: 'orbhit', s: 'dark', f: 4.2, t: 'ส่งดวงวิญญาณพุ่งใส่', sp: 5, x: 'ฟื้น SP ให้ผู้เล่น 5%' },
+  },
+  CD: 14, R: { r: 1, sr: 1.1, ssr: 1.2 },
+  /** what each element likes to eat most (waters of fishing.js) */
+  LIKE: { neutral: ['river', 'sweet'], fire: ['lava'], water: ['sea', 'ice'], wind: ['sky'], earth: ['sweet', 'bog'], dark: ['bog', 'glow'], holy: ['star'], poison: ['bog'], ghost: ['glow', 'star'] },
+  XP: [25, 70, 220, 900],
+  el: k => PEV.MV[PETS[k].el] || PEV.MV.neutral,
+  f(k, o) { return this.el(k).f * this.R[PETS[k].r] * (o.lv >= this.UP ? 1.4 : 1); },
+  fishXp: (k, f) => Math.round(PEV.XP[f.r] * (PEV.LIKE[PETS[k].el]?.includes(f.w) ? 1.5 : 1)),
+  /** the form shown in the big picture: the one chosen by the tabs, else the one it has */
+  view(k) { const o = S.pets?.own[k]; return this.vk === k && this.vf != null ? (this.vf ? k + '*' : k) : petLook(k, o); },
+  tabs(k) { const g = this.view(k) !== k; return `<div class="pvf">${[[0, 'ร่างแรก'], [1, 'ร่างใหม่']].map(([i, n]) => `<button class="${+g === i ? 'on' : ''}" data-a="pev:view:${k}:${i}">${n}</button>`).join('')}</div>`; },
+  info(k, v) {
+    const m = this.el(k), up = v.lv >= this.UP;
+    return `<dt>ท่าร่างใหม่ ${m.n}${v.evo ? '' : ` <small>(เปลี่ยนร่างได้ที่ Lv.${this.LV})</small>`}</dt><dd${v.evo ? '' : ' class="dim"'}>${m.t} โดนรอบเป้าหมาย ${pf(this.f(k, v) * 100)}% ของดาเมจสัตว์เลี้ยง${m.x ? ' ' + m.x : ''} ใช้ได้ทุก ${this.CD} วินาที${up ? '' : ` แรงขึ้น 40% เมื่อถึง Lv.${this.UP}`}</dd>`;
+  },
+  btn(k, o) {
+    if (o.evo) return `<button class="btn" data-a="pev:look:${k}">${o.old ? 'ใช้รูปร่างใหม่' : 'ใช้รูปร่างแรก'}</button>`;
+    return o.lv >= this.LV ? `<button class="btn gold pvg" data-a="pev:go:${k}">เปลี่ยนร่าง</button>` : '';
+  },
+  fish(k, o) {
+    const L = Object.values(FISH).filter(f => S.it[f.k] > 0).sort((a, b) => this.fishXp(k, b) - this.fishXp(k, a)), w = this.LIKE[PETS[k].el] || []; if (o.lv >= PETLV) return '';
+    return `<div class="pvh"><b>ให้ปลา</b><small>ชอบปลาจาก${w.map(x => FWAT[x][0]).join('และ')} ได้ EXP เพิ่ม 50%</small></div>${L.length ? `<div class="pvs">${L.map(f => `<button data-a="pev:fish:${k}:${f.k}" class="${w.includes(f.w) ? 'lv' : ''}" aria-label="ให้ ${f.n} ได้ ${this.fishXp(k, f)} EXP">${ic(f.k, 32)}<em>${fmt(S.it[f.k])}</em><small>+${this.fishXp(k, f)}</small></button>`).join('')}</div>${L.some(f => f.r < 3) ? `<div class="btns"><button class="btn blue" data-a="pev:all:${k}">ให้ปลาทั้งหมด ยกเว้นปลาตำนาน</button></div>` : ''}` : '<p class="dim">ยังไม่มีปลา ตกได้ตามแหล่งน้ำทุกแห่ง</p>'}`;
+  },
+  feed(k, id, n) {
+    const o = PTS().own[k], f = FISH[id]; if (!o || !f || o.lv >= PETLV) return 0; const e = this.fishXp(k, f); let need = -o.xp; for (let l = o.lv; l < PETLV; l++) need += petNeed(l);
+    n = Math.min(n, S.it[id] || 0, Math.ceil(need / e)); if (n <= 0) return 0; S.it[id] -= n; petAdd(k, n * e); return n * e;
+  },
+  /** told once, when the level is reached */
+  ready(k, o) { if (o.evo || o.lv < this.LV || o.told) return; o.told = 1; UI.toast(`${PETS[k].n} พร้อมเปลี่ยนร่างแล้ว`, 'gold'); UI.sys(`★ ${PETS[k].n} ถึง Lv.${this.LV} เปลี่ยนร่างได้ที่หน้าสัตว์เลี้ยง`); },
+  move(e, D, o, dt) {
+    if (!o.evo) return; e.mc = (e.mc ?? 5) - dt; if (e.mc > 0 || e.lock > 0 || !S.pets.hit) return; const t = P.tgt; if (!(P.combat > 0) || !t || t.dead || t.gone || !hostile(P, t) || dist(e, t) > 220) { e.mc = .4; return; }
+    const m = this.el(e.pk), f = petDmg(e.pk, o) * this.f(e.pk, o); e.mc = this.CD; face(e, t); setAnim(e, 'attack', .6); num(e.x, e.y - 34, m.n, 3);
+    after(.3, () => {
+      if (e.gone || P.dead) return; fx(m.fx, t.x, t.y); Snd.play(m.s, .6);
+      after(.18, () => { if (P.dead) return; let n = 0; for (const q of [...G.ents]) if (!q.dead && !q.pet && hostile(P, q) && dist(q, t) < 84) { petHurt(e, q, f, D.el); if (m.st && !q.dead) tryStatus(P, q, m.st, 1); n++; } if (n && m.hp) heal(P, P.mhp * m.hp / 100); if (n && m.sp) P.mp = Math.min(P.mmp, P.mp + P.mmp * m.sp / 100); });
+    });
+  },
+  /** the change itself: the pet turns white, grows, and lands in its new form */
+  show(k) {
+    document.getElementById('pevo')?.remove(); const el = document.createElement('div'); el.id = 'pevo'; el.innerHTML = `<canvas></canvas><p></p>`; document.body.append(el);
+    const c = el.firstChild, g = c.getContext('2d'), tx = el.lastChild, D = PETS[k], ims = [IMG['m_' + petSh(k)], IMG['m_' + petSh(k + '*')], IMG.petbg]; let t = 0, last = 0, done = 0;
+    const close = () => { el.remove(); if (UI.win === 'pet') UI.open('pet', true); };
+    el.addEventListener('click', () => { if (t > 2.6) close(); else if (t > .3) t = Math.max(t, 2.2); });
+    const step = n => {
+      if (!el.isConnected) return; requestAnimationFrame(step); if (!last) last = n; const dt = Math.min(.05, (n - last) / 1000); if (dt < .024) return; last = n; if (ims.every(i => i.ok) || t > .01) t += dt; else return;
+      const W = el.clientWidth, H = el.clientHeight, s = Math.max(2, Math.floor(Math.min(W / 150, H / 150))), w = c.width = Math.ceil(W / s), h = c.height = Math.ceil(H / s), X = w >> 1, Y = Math.round(h * .64); c.style.width = w * s + 'px'; c.style.height = h * s + 'px'; g.imageSmoothingEnabled = false;
+      const b = ims[2], z = Math.max(w / 320, h / 200); if (b.ok) g.drawImage(b, X - 160 * z, h - 200 * z, 320 * z, 200 * z); g.fillStyle = 'rgba(18,12,46,.5)'; g.fillRect(0, 0, w, h);
+      const after_ = t >= 2.2, u = t - 2.2; if (after_) for (let i = 0; i < 12; i++) { const a = i / 12 * TAU + t * .25, r = Math.min(1, u * 3) * Math.max(w, h); g.fillStyle = i % 2 ? '#ffe89022' : '#a0f0ff22'; g.beginPath(); g.moveTo(X, Y - 26); g.lineTo(X + Math.cos(a) * r, Y - 26 + Math.sin(a) * r); g.lineTo(X + Math.cos(a + .2) * r, Y - 26 + Math.sin(a + .2) * r); g.fill(); }
+      petRing(g, X, Y, .6 + Math.min(.5, t * .2), t * 3); for (let i = 0; i < 26; i++) { const q = (t * .8 + i * .137) % 1, a = i * 2.4 + t, R_ = after_ ? 20 + q * 74 : 78 * (1 - q); g.fillStyle = ['#ffe890', '#90f0ff', '#ffb0e0'][i % 3]; const k2 = q < .8 ? 2 : 1; g.fillRect(Math.round(X + Math.cos(a) * R_), Math.round(Y - 26 + Math.sin(a) * R_ * .7), k2, k2); }
+      if (!after_) { const on = t > .7, fl = on && Math.floor(t * (4 + t * 6)) % 2, jig = t > 1.4 ? Math.round(Math.sin(t * 60)) : 0; drawPet(g, on && fl && t > 1.5 ? k + '*' : k, X + jig, Y, 1.5, 0, t, 0, on ? (fl ? '#ffffff' : '#ffe8a0') : 0); }
+      else { const j = u < .4 ? Math.sin(u / .4 * Math.PI) * 14 : 0; drawPet(g, k + '*', X, Math.round(Y - j), 1.5, u < 1.4 ? 3 : 0, u, 0, u < .14 ? '#ffffff' : 0); if (!done) { done = 1; Snd.play('level'); tx.innerHTML = `<b>${D.n} เปลี่ยนร่างแล้ว</b><span>ได้ท่าใหม่ ${PEV.el(k).n}</span><small>แตะเพื่อปิด</small>`; } }
+    };
+    requestAnimationFrame(step); Snd.play('open');
+  },
+};
+ACTS.pev = (a, k, v) => {
+  const c = PTS(), o = c.own[k], re = () => { refresh(); save(); UI.open('pet', true); }; if (!PETS[k]) return;
+  if (a === 'view') { PEV.vk = k; PEV.vf = +v; UI.open('pet', true); }
+  if (!o) return;
+  if (a === 'look' && o.evo) { o.old = o.old ? 0 : 1; PEV.vk = null; re(); }
+  if (a === 'go' && !o.evo && o.lv >= PEV.LV) { o.evo = 1; o.old = 0; PEV.vk = null; heroStats(P); UI.sys(`★ ${PETS[k].n} เปลี่ยนเป็นร่างใหม่แล้ว`); re(); PEV.show(k); }
+  if (a === 'fish') { const n = PEV.feed(k, v, 1); if (n) { Snd.play('item'); re(); } }
+  if (a === 'all') { let n = 0; for (const f of Object.values(FISH).filter(f => f.r < 3).sort((a, b) => PEV.fishXp(k, b) - PEV.fishXp(k, a))) n += PEV.feed(k, f.k, 1e9); if (n) { Snd.play('collect'); UI.toast(`${PETS[k].n} ได้ ${fmt(n)} EXP`, 'gold'); re(); } }
+};
