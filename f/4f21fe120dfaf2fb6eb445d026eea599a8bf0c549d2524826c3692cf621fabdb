@@ -46,6 +46,9 @@ const FITB = {
   mystic_school: { cls: 'mystic', set: 3, skin: 'school', n: 'ชุดเครื่องแบบสายลม', d: 'เครื่องแบบเสื้อขาว ชายสวมหูฟัง หญิงติดโบม่วง', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
   mage_butler: { cls: 'mage', set: 3, skin: 'butler', n: 'ชุดคฤหาสน์ราตรีม่วง', d: 'พ่อบ้านสวมแว่นและเมดติดกุหลาบม่วง พร้อมคทาอเมทิสต์', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
   mage_summer: { cls: 'mage', set: 4, skin: 'summer', n: 'ชุดหาดชบาสีชมพู', d: 'ชุดเที่ยวทะเลลายดอกชบากับแว่นกันแดด พร้อมคทาอัญมณี', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  mystic_oni: { cls: 'mystic', set: 4, skin: 'oni', n: 'ชุดอสูรต้องสาป', d: 'ชายสวมกิโมโนขาวผ้าพันคอดำมีลายอาคม หญิงเขาเดียวกิโมโนดอกไม้แดง', b: { matkp: 3, castp: 3, hpp: 3, spp: 3 } },
+  sword_slayer: { cls: 'sword', set: 5, skin: 'slayer', n: 'ชุดดาบวารีผีเสื้อ', d: 'ชายสวมเสื้อคลุมตาหมากรุก หญิงผ้าคลุมขาวติดปิ่นผีเสื้อ พร้อมดาบคาตานะ', b: { atkp: 3, crit: 3, hpp: 3, aspdp: 2 } },
+  monk_shinobi: { cls: 'monk', set: 4, skin: 'shinobi', n: 'ชุดหมัดนินจา', d: 'ชายชุดนินจาส้มดำคาดหน้าผาก หญิงเสื้อม่วงอ่อนผมยาว', b: { atkp: 3, crit: 3, hpp: 3, aspdp: 2 } },
   assassin_emerald: { cls: 'assassin', set: 6, skin: 'emerald', n: 'ชุดเงามรกต', d: 'ผ้าคลุมมรกตขนเฟอร์ หญิงมีเขาทอง พร้อมดาบโค้งคู่', b: { atkp: 3, crit: 3, aspdp: 3, hpp: 2 } },
 };
 /** what can be owned and worn: each line above as a man's and a woman's outfit */
@@ -125,7 +128,7 @@ const FIT = {
   // ---------------- wardrobe page
   /** the outfit looked at: the one worn, else the one this character could wear */
   wc() { return FITS[this.w] ? this.w : this.w = (FITS[COSS().fit.on] && COSS().fit.on) || this.of(S.cls, S.g || 'm') || Object.keys(FITS)[0]; },
-  TH: { 'โจรสลัด': 'sword_pirate mage_pirate monk_pirate sword_corsair', 'ทะเลและฤดูร้อน': 'assassin_summer archer_beach assassin_ocean void_resort necro_resort mystic_resort mage_summer', 'ตะวันออก': 'archer_eastern puppet_orient priest_siam assassin_kitsune mystic_lion', 'รัตติกาล': 'mage_halloween assassin_crimson sword_gothic archer_noir necro_shadow necro_eclipse paladin_mafia puppet_phantom assassin_emerald void_blossom void_wisteria mage_butler', 'ไซเบอร์และดวงดาว': 'sword_cyber void_hacker void_infinity necro_cosmos', 'ผจญภัยแฟนตาซี': 'paladin_valor paladin_desert monk_demon puppet_craft priest_traveler monk_lily', 'กีฬาและงานรื่นเริง': 'priest_soccer assassin_bunny paladin_idol', 'โรงเรียน': 'assassin_academy mystic_school' },
+  TH: { 'โจรสลัด': 'sword_pirate mage_pirate monk_pirate sword_corsair', 'ทะเลและฤดูร้อน': 'assassin_summer archer_beach assassin_ocean void_resort necro_resort mystic_resort mage_summer', 'ตะวันออก': 'archer_eastern puppet_orient priest_siam assassin_kitsune mystic_lion mystic_oni sword_slayer monk_shinobi', 'รัตติกาล': 'mage_halloween assassin_crimson sword_gothic archer_noir necro_shadow necro_eclipse paladin_mafia puppet_phantom assassin_emerald void_blossom void_wisteria mage_butler', 'ไซเบอร์และดวงดาว': 'sword_cyber void_hacker void_infinity necro_cosmos', 'ผจญภัยแฟนตาซี': 'paladin_valor paladin_desert monk_demon puppet_craft priest_traveler monk_lily', 'กีฬาและงานรื่นเริง': 'priest_soccer assassin_bunny paladin_idol', 'โรงเรียน': 'assassin_academy mystic_school' },
   theme(k) { const b = k.slice(0, -2); return Object.keys(this.TH).find(t => this.TH[t].split(' ').includes(b)) || 'อื่น ๆ'; },
   /** the outfits in groups: by class with mine first, or by theme */
   groups() {

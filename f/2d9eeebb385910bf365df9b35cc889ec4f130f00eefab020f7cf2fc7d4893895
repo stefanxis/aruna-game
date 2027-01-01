@@ -6,8 +6,6 @@
 #quest .ng{position:relative;display:block;font-style:normal;font-size:12px;line-height:18px;margin-top:2px;padding-bottom:3px;color:#9af0e0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#quest .ng u{position:absolute;left:0;bottom:0;height:2px;background:#58d8c8}.mob #quest .ng{font-size:11px;line-height:15px;margin-top:0}
 #hud:has(.ng) :is(#party,#f_q){margin-top:23px}.mob #hud:has(.ng) #party{margin-top:20px}:is(.pc.inmode,.pc.hq) #hud:has(.ng) :is(#party,#f_q),.mob #hud:has(#modehud:not([hidden])) #party{margin-top:0}
 .wkr{margin-bottom:10px}.wkr h3{display:flex;align-items:center;gap:6px;margin:0 0 4px}.wkr p{margin:0 0 6px}
-.nw_frm{background-image:url(../assets/news/frm.webp)}
-.nw_song{background-image:url(../assets/news/song.webp)}
 .nw_auto{background-image:url(../assets/news/auto.webp)}
 .nw_mnt{background-image:url(../assets/news/mnt.webp)}
 .nw_wing{background-image:url(../assets/news/wing.webp)}
@@ -17,3 +15,5 @@
 .nw_hop{background-image:url(../assets/news/hop.webp)}
 .nw_boss{background-image:url(../assets/news/boss.webp)}
 .nw_name{background-image:url(../assets/news/name.webp)}
+.nw_sfxs{background-image:url(../assets/news/sfxs.webp)}
+.nw_fitn{background-image:url(../assets/news/fitn.webp)}

@@ -1,0 +1,704 @@
+// One sound of its own for every skill: the weapon or element it is made of (recordings of js/sfxplus.js and js/core.js) and a small motif nobody else has, on the instrument of its calling.
+// A line is 'id layers'; a layer is recording:speed:loudness:delay. ~n instead of the speed = n half steps, @a,b,c/s = that motif, one note every s seconds. Instruments (js/sfxgen.js):
+// qb bell, qh harp, qf flute, qo horn, qc choir, qw wooden bar (ranat), qi small cymbal (ching), qg gong, qm music box, qz spark, qd deep drop, qu sweep up, qn sweep down, qs glitter, qv void hum, qt tick, ql lute, qr swell.
+// tools/sfx_level.cjs measures their loudness (SKS.G) and tools/sfx_same.cjs looks for two that sound alike.
+'use strict';
+const SKS = {
+  H: `
+bash wh1:.8 pu4:.8:1:.09 qo~-5:.35:.09
+provoke roar:1.25:.8 qo@0,0,3/.09:.5:.12
+magnum wh1:.9:.7 fb1:.9:.9:.07 ex2:1.2:.5:.1 qo~-7:.3:.1
+endure plate:.7:1 pu4:.7:.7:.02 drum@0,0/.18:.7:.1 qo~-5:.25:.1
+autoberserk fh2:.8:.6 roar2:1.2:.5:.08 drum@0,0,4/.13:.6
+pierce wh3:1.2:.7 cut3:1.2:.8:.04 cut3:1.35:.7:.11 cut3:1.5:.7:.18
+brandishspear whs:.85 cut2:.9:.6:.06 whs:1:.9:.16 cut2:1:.6:.22 whb:1.1:.9:.32 cl3:1:.3:.36
+spearstab whb:1.35 pu2:1.1:.7:.08 pu1:1:.7:.15 qn~5:.25
+spearboomerang whs:1.2 cut3:1:.5:.12 whs:1.5:.7:.26 qf@7,0/.14:.3:.1
+twohandquicken cl1:1.3:.6 wh2:1.3:.6:.08 wh2:1.5:.6:.16 wh2:1.7:.6:.24 qo@0,4,7/.08:.5
+autocounter cl2:1.15 qt@0,0/.14:.7 cut1:1.1:.6:.3
+bowlingbash whb:.9 pu5:.8:1:.08 pu4:.95:.9:.24 ro:1.3:.5:.26 qw@-12,-7/.16:.5:.08
+chargeatk qu~-5:.35 whb:1.2:.7:.05 cut4:1:.9:.24 pu1:.9:.6:.25
+onehandquicken cl3:1.2:.5 wh3:1.5:.6:.07 wh3:1.7:.6:.14 qb@7,12/.09:.45 bu3:1.2:.4
+aurablade bu1:1.25:.5 cl1:.7:.4 qo@0,7/.1:.5:.05 qs:1:.5:.1
+parrying cl2:1.35 cl3:1:.8:.1 plate:1.4:.4:.02
+lordfocus cl1:1:.6 fh2:1.2:.7:.1 qo@-5,-5,0/.1:.35 chg:1.3:.7:.15
+tensionrelax belt:.9:.7 ql@4,0,-5/.16:.6:.08 he1:.8:.3:.2
+berserk roar3:1.1:.9 drum@0,2,4,5/.1:.7 fh1:.9:.5:.1
+spiralpierce whs@0,2,4,6,8/.07:.7 cut2:1.2:.8:.36 qu~0:.3
+headcrush wh1:.75:.8 pu5:.7:1:.1 bo2:.9:.8:.11 qd~5:.5:.1
+jointbeat pu3:1.2:.8 bo3:1.3:.9:.03 qw@-5,-10/.07:.4:.02
+cannonspear cn:1.15:.8 qu~2:.3 fb2:1.1:.7:.12 cut3:.8:.4:.14
+banishingpoint wh3:.9 pu2:.85:1:.05 qo@2,-10/.07:.5:.04
+shieldpress plate@0,1,2,3,4/.09:.7 ea3:1.2:.5:.36
+pinpointattack tp2:1.3:.5 wh2:1.4:.8:.05 cut1:1.5:1:.12 qb~19:.4:.12
+forceofvanguard qo@0,0,5,9/.09:.7 plate:.8:.5 drum:1.2:.6
+rageburst roar2:1.3:.5 fi1:1.1:.8:.1 pu5:.85:.9:.1 qo@1,-11/.1:.4
+reflectdamage cl2:1.5:.5 qb@12,7,12/.07:.6 ic5:1.6:.3
+moonslasher whb:1.05 cut4:1.15:.6:.07 qb@4,11/.09:.5:.05 qf~16:.3:.1
+piety qc@0,5/.15:.6 plate:.9:.5 bell1:1.5:.3:.05
+rayofgenesis qr:1:.4 beam:.8:.6:.3 ex1:1.3:.5:.35 qb@0,2,4,7,9,12,16/.05:.5:.3
+earthdrive plate:.75:.6 ea1:1.1:.8:.06 ro@0,-1,-2,-3,-4/.08:.5:.12
+exeedbreak chg:.9:.6 qo@0,4,7,11/.1:.6:.1 qd~0:.5:.4
+overbrand whb:1:.8 qo@-5/.1:.5 cut2:.8:.8:.17 qo~0:.5:.17 cn:1:.6:.36 qo~7:.6:.36
+hesperuslit cut3:1:.8 cut3:1.2:.8:.11 bell2:1.3:.6:.22 qb@14,9,21/.11:.5
+inspiration qo@0,4,7,12/.11:.6 qc~0:.4:.2 qs:.9:.5:.4
+prestige qo@7,7,12/.13:.5 qh@0,4,7,12/.05:.4:.3
+guardianshield plate:.85:1 cl1:.6:.8:.05 qo@0,7/.18:.35:.12 bell1:1.3:.3:.1
+reboundshield plate:1.2:.7 qu~4:.4:.05 cl3:1.5:.5:.2 pis:1.4:.5:.1
+holyshield plate:1:.6 bell1:1.2:.6:.06 qc@4,7/.1:.4
+grandjudgement qr:.8:.5 whb:.7:.8:.3 ex3:.8:.7:.45 bell2:.7:.8:.45 qo@-12,-12/.2:.5:.45
+shieldshooting plate@0,2,4,5,7,9,11/.065:.6 pis:1.2:.6 pis:1.3:.5:.2
+overslash whs:.9:.8 cut1:.9:.7:.05 cut1:1:.7:.16 cut4:.9:.9:.28 qn~0:.3:.25
+imperialcross cut4:.9:.8 cut2:1.05:.8:.12 bell1:.9:.8:.25 qo@0,7/.12:.5:.02 qo~12:.5:.25
+autoguard plate:1.1:.8 tr2:1.1:.5:.09 qo~-5:.4:.05
+shieldcharge wh1:.9:.5 plate:.8:1:.1 pu4:1:.8:.11 qd~7:.4:.1
+shieldboomerang whs:1.1:.8 plate:1.3:.8:.14 whs:1.3:.7:.24 qf@4,-3/.13:.3:.02
+reflectshield plate:1.3:.6 qb@7,14,7,14/.05:.45:.04 cl2:1.2:.4
+holycross cut1:.9:.8 cut1:1.05:.8:.1 qb@0,7/.1:.6 ho3:1.2:.5:.14
+grandcross bell2:.8:.9 qc@0,4,7/.12:.5 ho1:.9:.7:.1 fb1:1.1:.4:.25 bell1:1:.5:.3
+devotion qc@7,4/.16:.6 qh@0,7,12/.08:.5 he2:.9:.4
+providence qo@4,0,4/.1:.4 qc~-5:.5 bu2:1.1:.5
+defender plate:.6:.7 qo@0,-5/.14:.5:.04 wi1:1.4:.3:.05
+spearquicken wh3:1.3:.5 wh3:1.5:.5:.07 wh3:1.7:.6:.14 qo@0,5,9/.07:.5 fh2:1.4:.3
+shrink plate:1.5:.6 qn~7:.5:.03 pu3:.9:.6:.14
+sacrifice cut4:.75:.7 qc@-5,-6/.15:.6:.05 po1:1:.3:.1 bell1:.7:.5:.25
+gospel qc@0,4,7,12/.16:.7 bell2:1:.4 qh@12,16,19,24/.08:.4:.5
+shieldchain plate@0,3,0,3,5/.1:.8 cl3:1.1:.3:.1 cl3:1.3:.3:.3
+pressure bell1:.6:.9 qd~3:.7:.05 qc@-12,0/.12:.5 ho2:.8:.6:.12`,
+  // blood knight
+  B: `
+bloodslash cut1:.75 po3:1:.5:.05 cut2:.8:.8:.14 po3:1.2:.5:.18 qo~-8:.3
+crimsoncleave whb:.75 cut4:.75:.9:.09 wa2:1.3:.3:.12 qo@-5,-8/.12:.4:.05
+bloodjavelin wh3:.8 m_slm1:1:.6:.06 cut3:.85:.7:.14 qn~-3:.35:.02
+bloodfeast po1:.8:.7 roar2:.8:.5 qc@-9,-8,-5/.13:.5 bubble@0,3,6/.1:.7:.1
+bloodpact qg~5:.4 cut1:1.2:.5 qc@-12,-9/.18:.6:.05 po3:.8:.5:.2
+crimsonguard plate:.65:1 po2:.8:.9:.1 bubble@-8,-6/.1:.8:.15 qo~-8:.25
+bloodrush qu~-8:.45 whb:1:.7:.06 m_slm2:1:.7:.2 cut1:1:.6:.22
+hemorrhage cut3:.7:.9 bubble@0,-2,-4,-6/.14:.9:.1 qn~-8:.3:.05
+bloodbanner clo:.7:.8 drum:.9:.7:.1 qo@-12,-12,-9,-5/.12:.6:.08
+transfusion bubble@0,4,7,12/.11:.9 he1:.75:.5:.1 qc~-4:.4:.1
+bloodlordform da1:.8:.6 roar3:.85:.6:.15 qo@-12,-8,-5,0/.13:.6 qg~0:.4:.5
+crimsonmoon whs:.7:.8 cut4:.85:.6:.12 cut4:.95:.6:.25 qb@-5,-8,-12/.13:.6 wa1:1.2:.3:.3
+bloodblades cut1@0,2,-1,3,1,4/.09:.6 wa3:1.4:.3 qn~-2:.3
+bloodexecute qg~-3:.5 whb:.65:.8:.14 cut4:.65:1:.26 po1:1.1:.5:.3
+tidalblood wav:.95:.9 wa1:.7:.6:.1 qo@-15,-12/.2:.4:.1
+bloodboil bubble@-5,-3,-1,1,3,5,7/.06:.9 fh2:.9:.6:.3 po1:1.2:.5:.35
+vampblade m_brd1:.8:.3 cut2:.7:.6 qc@-4,-5/.12:.6:.04 cl1:.8:.3
+bloodlance wh1:.85:.7 wa2:1.5:.5:.06 pu2:.8:.7:.13 qo@-3/.1:.35:.1
+bloodpool bubble:.5:.9 wa1:.65:.7:.05 qg~-5:.3
+bloodmist wi3:.8:.6 m_slm2:.6:.5 qc~-10:.5:.05
+execution qg~-7:.6 whb:.6:.9:.2 cut4:.7:.9:.32 bo2:.7:.6:.36
+bloodwave wav:1.2:.7 cut4:.9:.5:.06 m_slm1:.7:.7:.12 qn~-5:.3`,
+  // archer, bard and dancer
+  A: `
+concentration bow:.7:.6 qh@0,7/.14:.5 qf~12:.3:.15
+doublestrafe bow:1.1:.9 arrow:1.5:.6:.05 bow:1.25:.9:.12 arrow:1.7:.6:.17
+shower bow:.9:.6 arrow@5,7,4,8,6,9/.06:.5:.1 pu1:1.4:.3:.3
+chargearrow bow:.75 wi1:1.5:.5:.04 pu4:1.1:.7:.1 qn~10:.3:.03
+skidtrap tr2:1.2:.8 qn@9,4/.08:.45:.05 clo:1.4:.5:.1
+landmine tr1:.7 ea3:1.5:.4:.05 qt@-12,-12/.09:.9:.08
+anklesnare tr2:.8 win:1.5:.6:.04 tr1:1:.9:.2
+shockwave tr1:1.1:.8 gh2:1.5:.5:.06 qm@0,-1/.08:.4:.04
+sandman tr2:1:.7 wi3:1.7:.5:.05 qm@7,4,0/.12:.5:.08
+flasher tr1:1.3:.8 qb~24:.6:.07 qs:1.4:.6:.08
+freezingtrap tr2:1.1:.7 ic5:1.3:.6:.07 qm@12,11/.07:.4:.06
+blastmine tr1:.9:.8 wi1:1.8:.5:.06 qt@0,5/.07:.8:.06
+claymoretrap tr2:.7:.8 fh2:1.5:.6:.07 qt@-5,-5,-5/.06:.7:.05
+blitzbeat m_brd1:1.35:.8 whs:1.3:.8:.1 cut3:1.4:.5:.2
+detecting m_brd1:1.5:.7 qf@12,19/.1:.5:.05 wi1:1.6:.3
+springtrap qt@12,12/.06:.8 tr1:1.5:1:.1 pis:1:.7:.17
+phantasmic bow:1:.7 gh1:1.5:.6:.05 qf@3,2/.1:.35:.04
+beaststrafe m_dog1:1.2:.4 bow:.85:.9:.05 pu3:1:.7:.12 bow:.95:.9:.19 pu3:1.1:.7:.26
+musicalstrike ql@0,7,12/.05:.8 arrow:1.4:.6:.1 qh~19:.5:.15
+dissonance ql@0,1/.01:.8 qh@6,7,5,8/.08:.6:.08 gh4:1.4:.3
+frostjoker qm@12,9,5,0/.08:.6 ic1:1.2:.8:.28 m_duck:1.2:.5:.02
+whistle qf@7,9,12,9,14/.1:.7 wi1:1.3:.3
+riff ql@-5,-5,0,-5,3/.08:.9 fh2:1.3:.3:.1
+poembragi qh@0,4,7,11,14/.11:.7 qc~0:.3:.1
+appleidun qh@4,7,9,7,12/.12:.6 qw@12,16/.24:.4 he3:1:.3:.1
+adaptation ql@7,0/.07:.8 clo:1.5:.6:.1 qi:1.2:.4:.12
+encore qh@0,0,7,12/.07:.7 qi:1:.5:.28 qs:1.2:.4:.25
+lullaby qm@7,4,7,4,0/.17:.6 qf~-5:.3
+drumbattlefield drum:1:1 qw@-12,-12,-7/.15:.5:.05
+ringnibelungen qb@0,3,7,10/.13:.6 qo@-12,-9/.26:.4
+siegfried qo@-5,0,2,4/.12:.6 wa2:1.3:.3 ql@-12/.1:.6
+intoabyss ql@0,-4,-7,-12/.14:.8 qv:.8:.5
+pangvoice m_hum2:1.6:.5 qf@13,14,12/.06:.7:.03 gh2:1.7:.4:.05
+truesight qf@0,12/.13:.5 qb~19:.4:.14 bu3:1.5:.3
+falconassault m_brd1:1:1 whb:1.3:.8:.14 cut4:1.2:.9:.27 wi2:1.4:.4:.15
+sharpshooting bow:.6:.7 qr:1.5:.3 arrow:.9:1:.2 cut3:1.5:.6:.25 qb~14:.3:.24
+windwalk wi1:1.05:.7 qf@4,7,11/.07:.5 wh3:1.8:.4:.12
+arrowvulcan bow@0,1,2,3,4,5,6,7,8/.05:.6 fb2:1.3:.5:.3
+moonlit qh@11,7,4,0/.13:.6 qc~7:.4 qs:.7:.5:.3
+marionette ql@0,3,6,3/.1:.8 qm@12,15,18/.1:.5:.05 web:1.1:.4
+longingfreedom ql@0,5,9,12/.07:.7 wi1:1.4:.4:.1 qf~17:.4:.25
+hermode qb@12,7,12,16/.09:.5 qo~0:.4 qh@0,4/.1:.4:.3
+tarotcard x_flip:1:.8 x_flip:1.15:.8:.1 x_flip:1.3:.8:.2 qm@0,6,3/.1:.6:.02 qg~7:.4:.3`,
+  // mage
+  M: `
+sight fh2:1.3:.6 qb@12,16/.09:.4 fl:1.4:.3
+napalmbeat ma2:.8:.8 qd~7:.6:.05 gh1:1.3:.5:.06
+safetywall qu~3:.5 qc@7,12/.08:.5:.05 beam:1.3:.4
+soulstrike ma1:1.3:.7 gh1:1.7:.5:.05 qf@7,5,3,2,0/.06:.5
+coldbolt ic5:1.2:.8 ic3:1.5:.7:.06 qb@21,16/.06:.35
+frostdiver ic2:.9:.8 wi3:1.5:.4 qn~12:.35:.04
+stonecurse ro:.7:.9 ea3:.9:.6:.06 qw@-12,-13,-14/.09:.6:.05
+fireball fb1:1:1 ex3:1.3:.5:.22 qn~2:.25
+firewall fl:.9:.9 fh1:1:.6 qo~-10:.3:.05
+firebolt fh2:1.1:.8 fb2:1.4:.6:.06 qz~-7:.3
+lightningbolt li2:1.25:.9 qz~7:.5
+thunderstorm li3:1.1:.8 qz@0,4/.13:.5:.1 wi2:.9:.3
+energycoat bu3:1:.6 qz@12,16,19/.06:.4 qc~4:.4
+firepillar ea3:1.3:.5 fh1:.8:.9:.08 fb2:.85:.7:.12 qu~-10:.4:.03
+sightrasher fb2:1.2:.8 whs:1.1:.6:.02 fl:1.2:.5:.08 qb~9:.3
+meteor qn~-5:.5 fb1:.75:.7 ex3:.8:1:.3 ro:.8:.6:.34
+jupitel li1:1.2:.8 qz@-5,-5,-5/.09:.6:.03 pu4:1.1:.5:.06
+vermilion li1:.85:.9 li3:.9:.6:.2 qz@5,0,-5,-7/.11:.5:.05 qd~0:.5:.2
+waterball wa2:1.3:.9 bubble@0,5/.08:.9:.05 qn~5:.25:.02
+icewall icz:1.3:.9 ic4:.8:.4:.05 qb@12,12,12/.1:.3:.05
+frostnova ic1:1:1 qb@24,19,12/.05:.5 wi1:1.2:.4:.03
+stormgust wi2:.8:.8 icz:.9:.7:.1 qf@4,3,4,3/.14:.3 ic4:1.1:.4:.3
+earthspike ea1:1.3:.9 ro:1.3:.6:.05 qu~-12:.4
+heavendrive ea2:1:1 pl:1.1:.5:.1 qd~-3:.7 ro@0,-3,-6/.1:.5:.1
+quagmire po1:.6:.8 bubble@-9,-7/.16:.9:.05 m_slm2:.6:.6:.05
+estimation qt@0,0,5/.07:.9 qm@12,19/.07:.6:.2
+sightblaster fl:1.1:.7 ex2:1.3:.6:.08 qb@9,4/.09:.4:.03
+castcancel qn~12:.6 clo:1.2:.7:.05
+magicrod qu~7:.5 vo2:1.5:.5:.02 qb~7:.4:.18
+spellbreaker ic5:.9:.6 qz@12,0,-12/.05:.6 qn~0:.4:.05
+autospell qz~12:.3 qh@0,3,7,10/.05:.5 qh@12,15,19/.05:.5:.25
+flamelauncher fh2:1:.7 cl1:1.1:.4 qo@0,3/.09:.4:.05
+frostweapon ic5:1.1:.6 cl1:1.4:.4 qb@12,15/.09:.4:.05
+lightningloader lis:1.1:.8 cl1:1.25:.4 qz@0,3/.09:.5:.05
+seismicweapon ro:1:.6 cl1:.85:.5 qw@-12,-9/.09:.7:.05
+volcano fl:.7:.8 ex1:.8:.6 bubble@-12,-10,-12/.13:.9:.1 qd~-5:.6
+deluge wav:1:.9 wa3:.9:.5:.1 qh@12,9,7,4,0/.06:.4
+violentgale wi2:1.05:.8 whs@-4,0,4/.14:.6 qf@0,7,12/.1:.6
+landprotector qr:1.2:.4 pl:1.3:.5:.3 qb@0,-5/.1:.4:.3 qw@-12,0/.1:.6:.3
+dispell qs:1.5:.7 qn@12,7/.1:.4:.05 he3:1.3:.4
+abracadabra qm@0,6,1,8,3,11/.05:.6 tp1:1.4:.5:.2 ma1:.9:.6:.3
+magiccrasher wh1:1:.7 ma1:.8:.8:.06 pu3:1:.6:.07 qb~5:.4:.06
+magicpower chg:1.1:.7 qu~-3:.4:.1 qh@0,7,14/.08:.5:.25
+napalmvulcan ma2@0,2,4,6,8/.09:.7 qd~5:.5 gh2:1.4:.3
+ganbantein ea3:.8:.6 qn~-3:.6:.03 ho3:.9:.5:.1 qs:.8:.5:.2
+gravitation qd@-7,-9,-12/.16:.9 qg~-9:.5 pl:.6:.4:.1 qv:.6:.35
+hpconversion bubble@0,-4/.1:.9 qz@5,9/.08:.4:.15 cut1:1.4:.3
+soulchange gh1:1.2:.6 qf@0,7/.12:.5 qf@7,0/.12:.5:.02
+soulburn gh2:.9:.6 fl:1.5:.7:.05 qc@3,2,0/.09:.5
+mindbreaker qz@1,0,1,0/.06:.5 gh4:1.2:.6 qn~6:.4:.1
+memorize x_flip:.9:.7 qh@12,7,4/.09:.6:.08 qt~5:.5:.3
+fogwall wi3:.65:.9 gh4:1.6:.3 qf~-7:.35:.05
+spiderweb web:.9:1 ql@-7,-6/.07:.5:.05 qn~3:.2
+doublecasting qh@0,7/.06:.6 qh@0,7/.06:.6:.18 fh2:1.6:.4:.1`,
+  // assassin and rogue
+  S: `
+steal clo:1.2:.9 wh2:1.3:.6:.05 qm~17:.4:.12
+hiding clo:.9:.8 tp2:.8:.5:.05 qn~-5:.3
+poison cut1:1.3:.8 po3:1.3:.8:.05 qf@6,5/.06:.25:.05
+detoxify bubble@5,9,12/.07:.9 he3:1.2:.6:.1 po2:1.4:.3
+sprinklesand clo:1.6:.6 wi3:2:.8:.03 ro:2:.3:.06
+backsliding wh3:1.4:.8 clo:1.3:.6:.06 qn~9:.3
+throwstone wh2:1.1:.7 ro:1.6:.8:.12 qw~-5:.5:.12
+cloaking gh1:1.6:.3 clo:.7:.8 qf@-5,-8,-12/.09:.3
+sonicblow wh2@4,5,6,7,8,9,10,11/.05:.5 cut1:1.5:.8:.1 cut1:1.7:.9:.38
+grimtooth ea3:1.6:.5 cut3@0,2,4/.07:.8:.05 bo3:1.4:.4:.05
+enchantpoison po2:1.2:.8 cl3:1.5:.4:.03 qf@1,0/.1:.3:.05
+poisonreact po3:1.4:.7 cl2:1.6:.4 qf@0,1,6/.06:.3:.05
+venomdust po1:1.3:.8 wi3:1.8:.5 qf~-6:.3:.08
+splasher po2:.9:.7 qt@0,2,4/.1:.7:.05 po1:1.4:.8:.34
+venomknife wh3:1.6:.8 cut3:1.6:.6:.1 po3:1.6:.7:.12
+stealcoin wh2:1.5:.6 coins:1.1:1:.05 qm@19,24/.06:.3:.07
+backstap clo:1.5:.5 cut4:1.3:1:.1 qd~9:.5:.1
+raid tp2:1:.5 cut1@3,5,7/.05:.8:.08 whs:1.2:.7:.05
+stripweapon cl3:1.3:.8 wh2:1:.5:.04 qm@12,5/.07:.4:.06
+stripshield plate:1.6:.7 wh2:1.1:.5:.05 qm@9,2/.07:.4:.06
+striparmor belt:1.2:1 clo:1.1:.7:.1 qm@7,0/.07:.4:.06
+striphelm pis:1.5:.7 wh2:1.4:.5:.05 qm@16,9/.07:.4:.06
+intimidate pu3:1.3:.8 tp1:1.3:.8:.06 m_hum1:1.5:.3
+closeconfine pu1:1:.7 win:1.2:.6:.04 tr2:.9:.8:.14 qn~-8:.3
+edp po1:1.5:.7 qf@6,0,-6/.08:.4 bu1:.7:.5 cl1:1.6:.3:.1
+breaker wh3:1.2:.7 cut2:1.4:.8:.06 gh2:1.3:.5:.08 qb@1/.1:.3:.08
+meteorassault whs@0,5/.14:.9 cut2@2,4,6,8/.06:.5:.06 pu5:1.2:.5:.3
+chasewalk clo@0,-2,-4/.11:.7 gh4:1.8:.3
+rejectsword cl1:1.5:.7 wh2:1.6:.6:.06 qo@3,8/.07:.35
+preserve qt@7,7/.08:.6 x_flip:1.4:.6:.08 qm@0,7,0/.07:.5:.1
+fullstrip belt:1.4:.8 plate:1.7:.5:.08 clo:1.4:.8:.16 cl3:1.6:.5:.24 qm@12,9,5,2/.08:.4`,
+  // monk
+  K: `
+callspirits qb@0,5/.1:.5 bu3:1.3:.6 wi1:1.7:.3
+absorbspirits qr:1.6:.6 qb@5,0/.08:.4:.2 he1:1.3:.4:.2
+bodyrelocation wh3:1.6:.8 qw@0,12/.05:.6 tp2:1.15:.5:.03 wi1:2:.4:.06
+investigate pu1:.8:.8 qg~7:.7:.03 plate:1.1:.4:.05
+fingeroffensive pis@7,7,7,7,7/.06:.7 qb@0,2,4,5,7/.06:.4 pu2:1.4:.5:.1
+steelbody plate:.5:1 qg~0:.7 cl2:.7:.3
+bladestop cl2:.95:.8 pu3:.7:.8:.02 qw@0,0/.09:.5:.06
+explosionspirits chg:1.3:.5 ex2:1.5:.7:.15 qg~3:.6:.15 qb@5,10/.07:.4:.15
+extremityfist qr:.9:.6 m_hum1:.8:.4:.3 pu5:.65:1:.42 ex3:.9:.9:.43 qg~-7:.8:.43
+chaincombo pu2@0,2,4,5/.09:.9 qw@0,2,4,5/.09:.5 wh3:1.2:.4
+combofinish wh1:.9:.8 pu5:.9:1:.09 qw@7,-5/.07:.6:.09
+balkyoung qg~10:.8 ea3:1:.5:.02 wi1:1.1:.6:.03
+palmstrike roar:1.5:.3 pu4:.85:1:.07 wi3:1.6:.4:.08 qw~-7:.5:.07
+tigerfist roar2:1.5:.4 ic2:1.2:.6:.06 pu5:1:.9:.07 qg~12:.4:.07
+chaincrush pu3@0,1,3,4,6,7,9,10/.065:.8 fb2:1.1:.6:.45 pu5:.75:1:.52
+soulcollect qb@0,2,5,7,12/.05:.6 chg:1.6:.4
+dragoncombo pu1:1.1:1 pu4:1.1:1:.12 roar2:1.6:.3:.05 qw@-5,2/.12:.5
+skynetblow whb:1.3:.8 pu1@2,4,7/.1:.7:.06 wi2:1.5:.4:.1
+windmill whs:.8:1 pu2:.9:.6:.15 qw@4,0,-3,-8/.05:.4
+lightningwalk lis:1.3:.8 tp2:1.5:.4:.05 qw@7,12,19/.05:.4
+gentlequiet pu3:1.4:.7 qi:.8:.8:.03 gh4:1.9:.25:.06
+fallenempire pu5:.95:.9 ea2:1.2:.7:.1 pu5:.8:1:.14 qg~-2:.5:.14
+gateofhell pu2@0,0,0,0,0,0/.075:.7 fb1:1:.6:.3 pu5:.7:1:.48 roar3:1.3:.4:.4
+crescentelbow wh3:1:.6 pu4:1.3:.9:.07 qb@11,16/.07:.3:.07
+flashcombo lis:1.5:.5 pu1@4,5,6,7,9/.055:.9 qz~12:.3:.25
+gentlechange qg~14:.4 bu2:1.3:.5 qw@0,5,7,5/.08:.5
+powerfulfaith qg~2:.5 qo@0,5/.12:.4 fh2:.9:.5:.1
+firstbrand pu4:1:.8 bell1:1.8:.5:.04 qw~0:.5:.04
+secondfaith pu4:1.1:.8 bell1:2:.5:.04 pu4:1.2:.8:.13 bell1:2.3:.5:.17
+thirdpunish pu4:1.2:.7 pu4:1.3:.7:.1 pu5:.8:1:.22 bell1:1.2:.8:.24
+knucklearrow wh2:.9:.7 pis:.9:.8:.05 pu4:1.4:.9:.12 wi1:1.9:.3:.03
+rideinlightning li4:1.2:.9 pu2:.9:.5:.03 li4:1.35:.7:.15 qg~5:.3
+howlinglion roar3:1.15:1 wi2:1.3:.5:.05 qg~-5:.4
+gentlecure he2:1.15:.7 qw@0,4,7/.09:.5 wi1:1.5:.2
+energygain bu3:1.1:.5 whs:1.6:.4 qb@7,5,7,12/.07:.4
+tigercannon roar2:1:.5 cn:.95:.8:.14 pu5:.75:.8:.15 qg~-10:.5:.15
+rampageblaster ex3:1.4:.6 ex3:1.55:.6:.11 ex3:1.7:.6:.22 ex2:1.2:.7:.34 qw@0,3,6/.11:.4
+earthshaker pu5:.6:.8 ea2:.8:1:.03 pl:.8:.6:.1 qg~-12:.5
+cursedcircle qg~-4:.7 gh3:1.5:.4:.05 qw@1,0,1/.13:.5
+raisingdragon roar:.75:.8 wi2:1.1:.5:.05 qg@0,5/.16:.4 qu~-7:.4:.1
+gentlerevitalize qw@-5,0,4,0/.09:.6 he1:1:.5 ro:.9:.2
+assimilatepower qr:1.1:.6 vo2:1.2:.5:.15 qg~8:.3:.35
+sincerefaith qg~12:.5 qc~0:.4:.05 qw@12,7/.12:.5
+oleumsanctum wa2:1.1:.8 spl:1.3:.5:.05 qw@7,4,7/.08:.4
+explosionblaster pu4:.9:.6 fb1:1.15:.6:.03 ex2:1:.9:.14 qw~-12:.5:.13
+massiveblaster chg:.8:.5 ex1:.9:1:.3 fl:.8:.6:.35 qg~-8:.6:.3
+thirdflamebomb pu3:.8:.8 qt@0,0,0/.09:.6:.05 ex3:1.2:.8:.33 fh1:1.2:.4:.35`,
+  // priest
+  P: `
+ruwach qb@12,19,24/.07:.5 ho3:1.4:.5 wi1:1.9:.2
+pneuma wi1:.9:.8 qf@0,4,7/.05:.4 qc~7:.3:.05
+teleport tp1:1:.9 qu~5:.4:.02 qh@12,19/.07:.4:.15
+heal he1:1.1:.8 qh@0,4,7/.07:.6
+incagi wi1:1.6:.5 qh@0,2,4,7,9/.045:.6 bu3:1.4:.3
+decagi qh@9,7,4,2,0/.07:.6 qn~-4:.5:.05 gh4:1.5:.3
+crucis bell2:1.15:.8 qc@-5,-4/.13:.6:.05 ho1:1.2:.5:.08
+angelus bell1:1:.8 qc@4,7/.14:.6:.05 bell1:1.35:.4:.2
+blessing qh@0,4,7,12/.08:.5 bu2:1:.6 qs:1.1:.5:.15
+cure he3:1:.7 qh@7,12/.09:.6 bubble:1.3:.4
+holylight ho2:1.2:1 qb~12:.5 beam:1.4:.4:.02
+impositio qo@0,4/.1:.4 qc~0:.5 bu1:1.1:.5 qh~12:.4:.1
+suffragium qh@0,7,0,7/.06:.6 qc~5:.4 ma1:1.5:.3
+aspersio spl:1.5:.6 wa2:1.6:.4 qh@4,9,12/.08:.5:.05
+benedictio bell2:.9:.6 wa3:1.3:.4:.05 qc@0,5,9/.14:.5
+sanctuary qc@0,4,7/.2:.6 he2:.8:.6 qh@12,11,7,4/.1:.4
+slowpoison bubble@7,4,0/.12:.8 he1:.9:.5 qh@3,2/.12:.4
+strecovery he3:1.3:.7 qs:1.3:.6:.05 qh@4,12/.07:.5
+kyrie qc@7,5,4/.13:.7 bell1:1.5:.5 qh~0:.5
+magnificat qc@0,2,4,7/.12:.7 qh@12,14,16,19/.12:.3
+gloria bell1:1.2:.5 bell1:1.5:.5:.1 bell1:1.8:.6:.2 qc@7,12/.12:.5
+lexdivina bell1:.8:.8 qi:.7:.6:.05 qn~0:.4:.1
+turnundead ho3:.8:.7 gh3:1.3:.5:.1 qc@0,12/.14:.5 bo1:1.2:.3:.05
+lexaeterna bell2:1.4:.7 bell2:1.6:.6:.13 qc@-5,7/.13:.5
+magnus bell2:.65:.9 qc@-5,0,4,7/.13:.6 ho1:.8:.7:.15
+resurrection qr:.7:.5 he2:.7:.6:.3 qc@0,4,7,12/.11:.6:.4 bell1:1:.5:.7
+assumptio qc@4,11/.16:.6 qh@4,7,11,16/.06:.5 bell2:1.7:.3
+basilica bell2:.75:.7 bell1:.75:.5:.2 qc@-12,0,7/.16:.7
+judex ho2:1:.8 ho2:1.15:.8:.12 ho2:1.35:.8:.24 qb@0,7,14/.12:.5
+oratio qc@5,4,0/.11:.6 ho3:1:.5 qh@-5/.1:.5
+clementia qh@0,5,9,12,17/.07:.6 bu2:1.2:.4 qc~5:.3
+cantocandidus qh@7,9,11,14/.045:.6 wi1:1.8:.4:.05 qf~19:.3:.18
+cheal he1:1:.6 he1:1.25:.5:.1 qc@4,7,12/.09:.5
+highnessheal he2:.9:.9 qc@7,12/.1:.5 qh@0,4,7,12,16,19/.05:.5 qs:1:.4:.3
+renovatio he3:.8:.6 qh@0,7,4,12/.12:.5 qs:.8:.4:.2
+laudaagnus qc@0,5,4/.14:.6 m_shp:1.5:.15 bell1:1.7:.4
+laudaramus qc@0,7,5/.14:.6 clo:1.2:.3 qh@12,17/.14:.5
+praefatio qu~0:.4 qc@4,9/.08:.5:.05 beam:1.6:.3 bell2:1.9:.4:.15
+epiclesis qw@0,4,7,12/.07:.4 qc@0,4/.18:.5 ea3:.7:.3 he2:1:.4:.2
+secrament qh@12,7,12,7/.045:.6 bell2:1.5:.4 gh1:1.8:.2
+medialevotum qc@2,4,9/.12:.6 qo~-3:.3 qh@9,16/.12:.5
+adoramus ho1:1:.6 qb@0,2,4,5,7,9,11,12,14,16/.05:.5 beam:.9:.5 ex2:1.4:.4:.5
+duplelight qb@12/.1:.6 qb@12,19/.1:.5:.14 ho3:1.5:.5
+expiatio qc@0,-1,0/.12:.6 bell1:1.4:.5:.1 cut1:1.6:.3
+silentium qn~4:.6 qi:.6:.7:.1 gh4:.9:.5:.05 qc~-7:.3:.15
+vituperatum qc@-7,-6,-12/.12:.7 da2:1:.5 bell2:.6:.5:.1
+framen ho1:1.3:.8 ic5:1.2:.4:.06 qb@7,4,0/.05:.5 ex2:1.5:.5:.1
+arbitrium cut4:1.1:.7 bell1:.9:.9:.05 ho1:1.1:.8:.22 qc@0,-5/.17:.4:.05
+petitio pu4:1.1:.8 bell2:1.25:.7:.04 wh1:1:.5
+pneumaticus wi2:1.2:.7 qc@0,7,0,7/.12:.5 ho2:.7:.5:.1
+divinusflos qh@0,4,7,11,14/.08:.5 ho3@0,2,4,7,9/.08:.5 clo:1.6:.3`,
+  // necromancer and reaper
+  N: `
+bonespear wh1:1.1:.6 bo2:1.2:.9:.06 cut3:1:.5:.08 qc~-8:.25
+raisedead gh3:1.1:.6 bo1:1:.8:.12 qc@-12,-9,-5/.13:.5
+lifetap qr:1.4:.5 bubble@-2,-5/.1:.8:.1 qc@-5,-9/.14:.4
+weaken qn~-6:.6 gh4:1.1:.6 qc@-8,-9/.12:.4
+shadowbolt da2:1.2:.9 wh3:.9:.5 qv:1.6:.3
+fear gh2:.9:.9 qc@1,2,1,2/.07:.5 m_zmb1:.8:.3
+skelmage bo1:1.3:.7 ma1:.9:.6:.1 qc@-9,-5/.12:.4 fh2:1.2:.3:.2
+bonegolem bo1:.7:.9 ea1:.9:.5:.12 roar2:.7:.4:.2 qg~-12:.3
+corpseburst m_slm1:.8:.9 ex3:1.1:.8:.06 bo3:1:.6:.1 qd~0:.5:.05
+plague po1:.75:.8 m_ins1:1:.4:.1 qc@-11,-12/.16:.5
+bonewall bo2:.9:.7 bo2:1:.7:.09 bo2:1.1:.7:.18 ea3:1:.5
+boneprison bo3:.8:.8 tr2:.7:.7:.1 bo3:1:.7:.16 qc~-12:.4:.1
+gravemire po1:.5:.8 bubble@-12,-10/.2:.9 gh1:.6:.4 qc~-14:.3
+darkcross cut4:.8:.7 cut2:.75:.7:.12 da3:1.3:.6:.06 qc@-5,-12/.12:.5
+bonespirit gh1:1.1:.8 bo3:1.5:.5:.08 qf@3,0,-4/.1:.4
+decay po3:.7:.8 bo1:1.6:.3:.1 qn~-10:.4
+bonearmor bo2:1.3:1 plate:.9:.7:.1 bo3:1.3:.9:.2 qo~-12:.2
+deadlystorm gh3:.9:.8 li3:.8:.4:.1 qc@-5,-3,-2,-3,-5/.1:.5
+sacrificeminion cut1:.7:.6 bo1:1.5:.6:.05 qr:1.5:.5:.1 he1:.6:.4:.4
+kaizel qc@-5,0/.14:.5 bell1:.65:.6 gh1:1.3:.3 he2:.6:.4:.15
+lichform da3:.8:.8 qc@-12,-9,-6/.14:.6 ic4:.7:.4:.2 qg~-10:.4:.3
+granddarkness da1:.6:.9 da3:.7:.7:.15 qg~-14:.7 qc@-12,-11,-12/.18:.6
+deathknight drum@0,0,-3/.17:.9 cl2:.7:.8:.2 gh3:.8:.6 qo~-15:.3:.35
+armyofdead drum:.85:.7 bo1@0,-2,2/.13:.6 qc@-12,-12,-5/.13:.5
+soulreap whb:.85:.8 gh2:1.2:.6:.06 qc@3,-9/.1:.5
+soulexplosion gh1:.8:.7 ex2:.9:.7:.08 qc@0,3/.06:.5 qf~15:.3:.1
+soulunity gh4:.8:.5 qc@-5,-2,2,5/.11:.7 qb~-7:.3
+soulcurse qb@1,-5/.12:.5 gh4:1:.7 da2:.9:.5:.05
+reaperform da1:.9:.7 whb:.6:.6:.2 qc@-9,-8,-12/.12:.6 cl1:.5:.3:.3
+spiritswarm gh1@0,2,3,5,7,9/.06:.5 gh2:1.6:.5 qc~-2:.3
+bonesplinter bo3@0,3,5,8/.045:.7 wh3:1.1:.5
+shadowrush tp1:.8:.7 da2:1.5:.6 clo:.8:.5:.05 qc~-5:.3
+commanddead drum:1.1:.9 qo@-12,-7,-9/.13:.25:.1 bo1:1.4:.9:.1 bo1:1.1:.6:.3
+devour m_bst3:.8:.7 bo3:1.1:.7:.1 m_slm2:.9:.7:.18 qn~-12:.3:.1
+bonestorm wi2:.9:.5 bo1:1.2:.7 bo3@0,2,-1,4/.09:.5:.05 whs:.8:.5
+deathnova da3:1:.9 ex1:1.1:.5:.06 qc@-12,0/.05:.5 qd~-5:.6
+grimscythe whb:.7:.9 cut4:.95:.7:.1 qc@-4,-7/.1:.5:.05 qb~-12:.3:.1
+ironmaiden tr1:.6:.8 cl3:.7:.6:.06 bo2:1.5:.4:.1 qc@-10,-11/.1:.4
+deathspiral whs:.65:.8 whs:.75:.7:.18 whs:.85:.7:.34 qc@-5,-8,-5/.16:.4`,
+  // rift blade
+  V: `
+riftcut cut1:.8:.8 tp2:1.4:.5:.05 qv:1.3:.4 qb@6/.1:.3
+voidbolt vo2:1.3:.9 qv:1.8:.3 qm@6,0/.05:.4
+phasestep tp2:1.4:.8 qm@0,12,6,18/.06:.7 qz~14:.4:.15 tp2:1.9:.5:.22
+nullguard qv:1:.7 plate:.7:.4 qm@0,1/.12:.5
+gravpull qr:1:.8 vo1:1:.6:.1 qn~-7:.5:.05
+entropy qm@12,11,9,6,2/.08:.5 vo2:.7:.5 ro:1.8:.2:.1
+darktouch vo1:1.3:.7 clo:.6:.5 qm@1,-5/.1:.5
+abyssgaze qm@6,7,6,1/.13:.9 gh4:1.05:.6 beam:.7:.3 qn~2:.4:.1
+spacetear cut2:.6:.9 tp1:.7:.6:.05 qz~-12:.5 qm~18:.3:.05
+dimslash cut1:1:.8 tp2:1.6:.4:.06 cut1:.7:.8:.13 tp2:1.2:.4:.19
+warpstrike tp1:1.5:.6 cut3:1.3:1:.1 pu2:1:.5:.11 qm@12,0/.1:.4
+crescentrift whb:1.15:.8 cut4:1:.6:.06 qm@4,10/.07:.5:.05 vo2:1.6:.4
+voidedge cl1:.9:.6 qv:1.4:.6 qm@0,6,7/.07:.4:.05
+blinkflurry tp2@4,6,8/.11:.4 cut3@0,1,2,3,4,5,6/.055:.7 qm~13:.3:.38
+phaseparry cl2:1.7:.7 tp2:2:.5:.04 qm@7,1/.06:.5
+nullburst qi:.5:.7 qv:.7:.9:.04 ex1:1.5:.4:.06
+bladeorbit whs:1.4:.7 whs:1.5:.6:.13 cl3:1.7:.3:.1 qm@0,3,6,9/.07:.4
+gravityslam qn~-10:.8 pu5:.55:1:.12 ea2:.9:.7:.13 qv:.6:.5:.1
+shatterspace ic5:.75:.9 ic2:.6:.5:.05 qm@18,13,7,1/.045:.5 vo2:1:.4
+afterimage wh3:1.9:.5 wh3:1.6:.4:.08 wh3:1.3:.35:.16 qm@12,12/.1:.4
+starcollapse qs:.6:.7 qr:1.3:.5:.05 ex1:.7:.8:.38 qm@12,6,0/.1:.4
+blackhole vo3:.75:1 qr:.6:.9 qd~-10:.8:.75 qv:.5:.25
+voidlance wh1:1.2:.6 vo2@0,3,6/.08:.7:.04 qm~-6:.5:.03
+cometrain qn@12,8,4/.12:.5 ex3:1:.6:.2 ex3:.9:.6:.34 vo2:.9:.4
+timewarp qt@0,-2,-5,-9/.12:.9 vo3:1.2:.5 qm@12,7,2/.13:.5
+spiritrift tp2@0,2,5,7,10/.055:.6 gh1:1.9:.5 qm@6,13/.1:.3
+manavoid qr:1.8:.6 vo1:1.5:.6:.14 qm@0,-6/.08:.5:.15
+gravprison qn~-12:.7 tr2:.6:.7:.12 qv:.8:.7:.1 qm~0:.3:.15
+cosmicveil qs:.7:.7 qv:1.2:.4 qm@0,7,14,21/.09:.5
+eventflare qv:1:.5 ex1:1:.7:.1 qm@1,7,13/.05:.5:.1 fl:.6:.4:.15
+voidecho vo2:1:.7 vo2:1:.45:.15 vo2:1:.25:.3 qm@6/.1:.4
+nullfield qi:.6:.5 qv:.9:.8 qm@0,0,0/.15:.4
+horizonform qr:.9:.5 vo1:.8:.6:.35 qo@-12,-6,0/.1:.5:.35 qm~12:.4:.6
+horizoncleave whb:.8:.9 cut4:.7:.8:.1 qz~-5:.4:.1 qv:1.5:.4:.05
+thousandrifts cut1@7,2,9,4,11,6,12/.05:.5 tp1:1.2:.5 qm@0,6,0,6/.09:.3
+worldsplit qv:.6:.6 cut4:.6:.9:.1 ea2:.7:.9:.22 pl:.7:.5:.3 qm~-12:.5:.2
+finalstep tp2@0,0,0,0/.11:.5 cut2:1:.9:.46 qm@0,3,6,9,15/.11:.5
+sovereignform vo1:.6:.9 qb@0,6,7,12/.14:.5 qm@12,18,19/.14:.6:.3 qo~-12:.3:.5 qd~-7:.7:.5
+eventhorizon vo3:.6:.9 vo3:.9:.5:.1 qm@6,5,6,5/.14:.5
+bigcrunch qr:.5:.7 qd~-12:1:.55 ex1:.55:.9:.56 qm@12,9,6,3,0/.1:.4
+starlessnight vo1:.7:.7 qs:.5:.5 qm@9,6,3,-3/.14:.6
+nulldomain qg~-12:.7 qi:.45:.6:.05 qm@1,0,7/.16:.7 qv:.55:.3
+oblivion qr:.8:.6 qi:.4:.8:.36 vo3:1.5:.5:.36 qv:.5:.6:.38`,
+  // puppeteer
+  U: `
+summondoll win:1.3:.6 qm@0,4,7/.07:.6 srv:1:.6:.15
+needlethrow pis:2:.6 wh3:2:.6:.03 qm~19:.4:.06
+stringlash wip:1.4:.9 ql@7,2/.05:.5
+stringbind web:1:.7 win:1.8:.5:.05 ql@0,-1,0/.07:.5:.05
+dollmend clo:1.3:.5 qm@4,7,12/.1:.6 he3:1.1:.5:.05
+puppetorder qt@0,0/.08:.8 qm@0,7/.08:.6:.05 srv:1.3:.6:.1
+threadward web:1.3:.8 qm@7,11,14/.09:.7:.05 ql~0:.5 bu3:1.5:.3
+voodoopin cut3:2:.7 gh4:1.3:.4:.03 qm@6,3/.07:.5
+dollburst qt@0,2,4,5/.06:.8 ex3:1.35:.8:.28 qm@7,0,-5/.06:.4:.3
+dollswap srv:1.6:.8 qm@0,5/.07:.7 qm@5,0/.07:.7:.2 pis:1.8:.6:.17
+shielddoll plate:1.15:.7 srv:.9:.6:.08 qm@0,-5/.09:.5
+archerdoll srv:1.2:.6 bow:1.2:.7:.1 qm@4,9/.08:.5
+overclock win:1.9:.8 qt@0,2,4,6,8,10/.05:.7 fh2:1.7:.3:.2
+dollrepair pis:1:.6 pis:1.15:.6:.14 cl3:1.3:.3:.07 qm@0,4,7,4/.09:.5
+clockbomb qt@0,-5,0,-5/.09:1 x_pop:1:.4:.35 ex2:1.35:.7:.36
+marchdolls drum:1.4:.6 pis@0,3,0,3/.1:.7 qm@0,0,7,0/.1:.5
+dollcannon srv:.8:.4 cn:1.25:.9:.08 qm~-5:.5:.08
+windupstorm win:1:.7 srv@0,2,4/.1:.5 whs:1.2:.5 qm@11,7,11,7/.07:.3
+soulthread ql@3,10/.09:.6 gh1:1.4:.5:.03 qm~15:.3:.1
+marionettecurse qm@0,3,2,-1/.11:.7 web:.7:.5 gh4:1:.3
+razorstring wip:1.7:.6 cut1@6,8,10/.07:.7:.05 ql~12:.5
+webcage web:.7:.9 tr2:1:.6:.12 ql@-5,0,-5/.08:.5:.05
+threadpierce ql@12/.1:.7 cut3@4,7/.06:.7:.03 web:1.6:.4
+spiderwire web:1.2:.6 wip:1.1:.7:.06 ex2:1.7:.4:.14 ql@-3,4/.12:.4
+voodoodoll clo:1:.6 cut3:1.8:.5:.1 m_hum2:1.7:.3:.13 qm@1,-2,-5/.09:.5
+stringpull win:2:.5 wip:1:.8:.05 ql@0,5/.05:.5
+cocoon web:.6:.7 clo:.7:.6:.07 qm@7,4,2,0/.09:.4 he1:1.2:.2
+silkdance clo:1.1:.6 whs:1.7:.4 ql@7,9,12,9/.08:.5 qi:1.3:.3:.16
+titandoll win:.7:.7 ea1:.8:.5:.15 pis:.6:.9:.2 qm@-12,-8,-5/.12:.6
+grandparade drum:1.2:.7 qo@0,4,7,4,7,12/.09:.5 qm@12,16,19/.18:.4
+dollmasterform qm@0,4,7,11,12/.08:.6 win:1.1:.5 qc~0:.4:.2 qo~-12:.4
+clockworkcannon win:1.6:.4 cn:1:.7:.14 cn:1.1:.7:.3 cn:1.25:.7:.46
+puppetfusion srv:.7:.6 tr2:.8:.6:.1 plate:1:.5:.2 qm@0,5,7,12/.08:.5
+finalshow qo@0,0,0,5/.09:.5 ex3@0,2,4/.13:.5:.36 qs:1:.5:.4 qm~12:.5:.36
+fatethread ql@0,3,6,9/.07:.6 x_flip:.8:.4 qg~4:.4:.28 qm~-6:.4:.28
+grandmarionette qg~-5:.5 web:.8:.6 qm@12,8,5,0,-4/.1:.6 gh3:1.4:.3
+webworld web:.5:1 web:.65:.9:.16 web:.8:.8:.32 ql@0,7,12,19/.1:.6:.1 wi3:1:.3
+threadform ql@0,2,4,7,9,12/.05:.6 clo:1.5:.4 qm~16:.4:.3
+threadstorm wi1:1.2:.4 ql@12,10,7,5,3,0/.055:.6 pis@9,12,7,11/.07:.4`,
+  // Thai mystic: ranat, ching and gong
+  Y: `
+yantsad x_flip:1.5:.7 wh3:1.5:.6:.04 qw@7,12/.06:.6 qi:1.4:.3:.06
+mitmor wh3:.9:.8 cut1:1.1:.6:.05 qi:1:.5:.05 qw~2:.4
+prakham qw@0,0,0,0,7/.055:.8 ho3:.9:.5:.2 qg~0:.4:.22
+nammon wa2:1.4:.7 spl:1.1:.6:.06 qi:1.1:.5 qw@9,12/.12:.4
+saisin ql@0,7/.08:.4 qi:1.2:.6:.1 qw@0,2,7,9/.08:.6
+kumarnthong m_cute:.9:.5 qw@12,14,16,19/.06:.7 qi:1.5:.4:.24 gh1:1.7:.2
+sakot qg~-2:.6 qw@4,2,4,2/.1:.6 gh4:1.1:.4
+salika m_brd2:1.5:.4 qf@14,16,19,16/.06:.5 qw@7,9,12/.08:.5
+laiphi qi@0,0,0/.09:.7 gh2:.8:.5:.05 qg~5:.6:.25
+yonrayatang qw@0,3,5,7,10,12/.035:.7 wh3:1.7:.5 tp2:1.6:.3:.1
+singhahat roar:1:.6 pu4:.75:1:.1 pu4:.85:1:.22 fh2:1:.4:.12 qg~7:.4:.1
+suaphen roar2:1.4:.7 cut4@4,6,8/.085:.7:.06 qw@-5,-5,-5/.085:.5:.06
+khlukfun ea3@0,2,4/.11:.7 m_gob1:1.3:.3 qw@-12,-10,-7/.11:.7
+takruton qi:.9:.5 wh1:1.3:.7:.03 qg~10:.6:.09 qg~14:.5:.2
+suakhamram roar3:1:1 qg~-7:.5:.05 qi@0,0/.12:.3
+khongkraphan qg~3:.7 plate:.75:.6:.03 qw@-5,0,-5/.1:.6
+hanumanyant m_gob1:1.6:.4 wi1:1.5:.5 qw@0,5,7,12,7/.055:.7
+krophet qi@12,7/.09:.6 ic5:1.8:.4 qg~8:.5 qw~12:.4:.15
+mahaut qg~-9:.7 tr2:.75:.6:.08 qw@-12,-12/.13:.6
+prachiat clo:1:.7 fh2:1.2:.4:.05 qw@0,2,4,7,4/.07:.6 qi:1:.3:.28
+nangkhwai m_bst3:.7:.5 da2:.8:.6:.05 qw@-7,-8,-12/.12:.7
+sektapu pis:1.7:.6 cl3@7,8,9,10/.07:.5 qw@12,12,12,12/.07:.5
+khwaithanu m_bst3:.9:.8 ea3:1.1:.6:.08 pu5:.85:.8:.2 qw@-12,-5/.14:.6
+hongphrai gh3:1.2:.8 qw@3,2,0/.14:.5 qi:.7:.4:.2
+hunphayon clo:.8:.6 ro:1.2:.4:.05 qw@0,-5,0,5/.1:.7 srv:.7:.3:.1
+lomphloem wi2:.7:.8 qf@2,0,2,-3/.11:.5 qi:.8:.3
+namanphrai bubble@-7,-4,-7/.12:.8 gh4:.9:.5 qw@1,0/.18:.5
+fangrup ea3:.9:.6 ro:.9:.5:.08 qg~-12:.5 qw@0,-1,-5/.13:.5
+mahalaluay qf@7,9,7,4/.09:.6 qs:1.2:.4 qw@12,16/.18:.5
+sakotthap qg~-5:.8 qi@0,0,0,0/.07:.4 gh2:1.1:.5:.1
+kambangkai clo:.8:.7 wi3:1.2:.5 qw@7,4,0,-5/.06:.4 qi:.5:.3
+phlaengrit pu5@0,2,3,5,7/.1:.8 fb1:.9:.6:.15 m_gob1:1:.5 qg~0:.5:.4
+kaoyod qw@0,2,4,7,9,12,14,16,19/.05:.7 ho2:.9:.6:.2 qg~2:.4:.45
+khrutthalok m_brd1:.7:1 whb:1.1:.8:.12 wi2:1.3:.5:.1 qw@5,12/.14:.5:.1
+jaknarai whs@0,2,4,5/.1:.7 qi@5,5,5,5/.1:.3 ho1:1.4:.4 qg~9:.4
+paedtit qi:1:.5 qw@0,4,7,4,0,4,7,12/.06:.6 bell2:1.1:.4 qg~-3:.4:.3
+suasaming roar3:.8:.9 roar2:.9:.5:.2 qw@-12,-9,-5/.11:.7 drum:1:.4
+phetklap cl2:1.3:.5 qi@7,0/.07:.7 qw@12,0/.08:.6 ic5:2:.3:.06
+popsing m_dmn1:1.3:.7 gh2:1.4:.5:.05 m_slm1:.9:.5:.15 qw@1,-2,1/.1:.5
+jetpacha qg~-14:.8 gh3:.75:.7:.1 qw@0,-1,-2,-3,-4,-5,-6/.07:.6
+rahuom da3:.9:.8 vo3:.9:.4 qg~-10:.6 qw@-5,-8/.2:.5
+phraimoo gh1@0,3,1,4/.1:.6 gh4:1.4:.4 qi@-5,-5/.2:.4 qw~-7:.4
+yomaban ea2:.85:.7 fb1:.7:.8:.12 qg@-12,-12/.25:.7 fl:.85:.5:.25
+songchao qi@0,5,0,5/.08:.6 gh4:.75:.5 qw@0,2,0,-3/.1:.6 qg~5:.3:.35
+phayakhwai m_bst3:.6:1 ea1:.75:.8:.1 drum:.8:.6 qw@-12,-7,-12/.13:.7`,
+  // bosses: what lands, deeper and wider than the skills of heroes
+  Z: `
+bounce qu~-9:.5 m_slm2:.6:.7:.1 ea3:.9:1:.13 qd~0:.7:.12
+rain.jelly m_slm1:1.2:.8 bubble@3,7/.08:.9:.03 wa2:1.5:.4
+ringout ea3:1.2:.7 wi1:.9:.7:.03 qg~-3:.5
+roots ea1:1.2:.8 bo3:.7:.6:.07 m_plt:.8:.5
+slam2 pu5:.6:.9 ea2:1:1:.02 ro:.9:.5:.1
+seedfan pis@9,5,7,3,8/.035:.6 m_plt:1.2:.6 ro:1.9:.3
+windline wh3:.7:.9 wi1:1.3:.7:.02 cut2:1.3:.4:.04
+cyclone wi2:.8:.9 whs:.6:.7:.05 whs:.7:.6:.22
+crossdash whb:1.1:.9 cut4:1.05:.7:.06 cut4:1.25:.7:.14
+featherrain wh3@7,9,5/.05:.6 clo:1.8:.5 m_brd2:1.1:.3
+acidfan po2:.8:1 po1:1.2:.6:.06 wa3:1.6:.3
+poolrain po3:.8:.9 bubble:.7:.9:.05 spl:.8:.5
+tailring whb:.65:1 ea3:1.1:.6:.1 wh1:.6:.5:.05
+tripleline po2@0,2,5/.07:.8 m_ins3:.7:.6 wh1:1:.5
+tentacles wip:.7:.8 wa1:.9:.7:.05 m_slm1:.6:.6:.08
+inkcone m_slm2:.75:.9 wa3:1.2:.6 qn~-8:.3
+maelstrom wav:.75:.9 wa1:.6:.6:.1 qr:.7:.4
+waveline wav:1.3:1 wh1:.8:.4 wa2:.9:.4:.1
+acidrain po3:1.1:.8 po2:1.5:.5:.06 fh2:2:.3:.05
+stingline wh2:.8:.8 cut3:.8:.9:.05 m_ins2:.8:.5
+sandring wi3:.9:.9 ro:1.5:.4:.05 wi1:.7:.5
+cursecircle da1:.8:.8 qg~-5:.6 qc@-12,-11/.14:.5
+sunbeam beam:.7:1 fh1:.9:.5 qb~12:.3
+locusts m_ins1@0,2,-2,3/.05:.8 m_ins3:1.3:.5 wi3:1.9:.3
+darknova da3:1.1:1 ex1:.9:.5:.03 qd~-7:.6
+hexrain da2:1:.8 gh4:1.5:.4 qm@1,-5/.07:.5
+soulring gh2:.85:.9 qc@-5,-4,-7/.09:.5 wi1:.8:.3
+sporebloom po1:1:.7 m_plt:1.4:.6 qs:.5:.3
+sleepring qm@12,7,3/.1:.5 wi3:1.3:.5 gh4:1.7:.3
+ratcharge m_bst1:1.3:.6 pu4:1:.9:.06 ea3:1.7:.5:.06
+fistslam pu5:.5:1 pl:1:.7:.04 plate:.5:.5
+quakeline ea2:1.15:1 ro@0,-2,-4/.07:.6:.05 qd~-9:.6
+stonerain ro:.75:1 ea3:1.2:.5:.04 pl:1.4:.3:.05
+batcone m_brd2:1.8:.6 m_ins2:1.6:.5 whs:1.6:.7 da2:1.4:.4
+bloodcircle wa1:.55:.8 po1:.7:.6:.03 qo@-15/.1:.5
+darkdash tp1:.9:.6 whb:.9:.9:.02 da2:1.3:.6:.05
+iceline ic3:.8:.9 ic5:.9:.6:.06 cut3:.9:.3
+blizzard wi2:.65:.9 ic4:.75:.6:.05 icz:1.1:.5:.1
+frostring ic1:.8:.9 qb@19,12/.05:.4 wi1:1:.4
+iciclerain ic5:1.35:.9 ic2:1.3:.5:.03 qb~24:.3
+clockhands qt@-12,-12/.09:1 whb:1:.8:.03 cl2:.6:.5:.08
+gearrain cl3:.8:.8 win:1.4:.5:.03 plate:1.4:.5:.05
+timering qt@0,-3,-7/.08:.9 bell1:.6:.7 vo3:1.4:.3
+laserline beam:1.3:1 qz~12:.6 srv:1.5:.4
+stringlines wip:1.2:.9 ql@-12,-7,-12/.05:.5 web:.9:.9 cut3:1.6:.5:.06
+bombrain x_pop:.8:.5 ex3:1.15:.9:.02 qm@7,12/.05:.4
+jackcone m_hum2:1.45:.6 m_gob2:1.4:.6:.08 qm@0,4,0,4/.07:.6
+lightrain ho2:1.1:.9 qb@12,7/.05:.5 beam:1.7:.3
+holycross bell1:.7:.9 ho1:.9:.9:.02 cut4:.8:.3
+wingcone whb:.55:1 wi2:1:.8 clo:.6:.5
+halo bell2:1:.6 qc@0,7/.07:.6 ho3:.7:.7
+meteors fb1:.7:.7 ex3:.75:1:.05 ro:.7:.5:.08
+breath roar:.7:.6 fl:.75:1:.02 fh1:.7:.8
+hellcross fb2:.7:.9 cut4:.6:.6 ex2:.8:.7:.05 qo~-17:.4
+abyssring vo1:.55:1 wi3:.6:.7 qg~-14:.8 qv:.6:.2
+darkcone whb:.7:.9 da1:.7:.8:.03 cut2:.65:.5
+mirrorlines ic5:1.5:.6 cl2:1.8:.6 qb@21,20,19/.04:.4 gh1:2:.3
+glassrain ic5:1:.9 ic5:1.25:.6:.06 qb~28:.3:.02
+prismbreath ic4:1:.7 roar:.85:.4 wi3:.8:.6 qb@12,16,19,23/.06:.4
+starfall qn~9:.4 ho3:1.3:.7:.04 ex2:1.6:.5:.06 qb~17:.4:.05
+orbitring vo3:1:.7 whs:.55:.7 qm@-12,-6/.08:.6
+starcross cut2:.9:.5 ho3:1:.7 qb@5,12,17/.05:.5 qs:1.1:.4
+moonfan whs:.95:.9 cut1@4,2,0/.05:.6 qb~11:.4
+eclipse da1:.5:1 qg~-17:.8 vo3:.55:.6 qc~-14:.5
+bloodtide wav:.65:1 m_slm2:.5:.6 qo@-17,-16/.12:.4
+sawlines win:1.7:.9 srv:1.7:.7 cl3:1.9:.5:.05 cut1:1.3:.4
+collapse vo3:.5:1 ex1:.5:.9:.05 qd~-12:.9
+riftlines tp1:.6:.8 cut2@-4,-2,0/.05:.6 qz~-9:.5
+voidgaze beam:.5:1 gh3:.7:.7 qz@-8,-9/.1:.5 qv:.45:.4
+foxrain fh2:1.25:.9 m_dog2:1.6:.3 qw@7,10/.05:.5
+lanternwheel whs:.75:.7 fh1:1.1:.7 qi:1:.5 qw@0,4/.07:.4
+ninefan whs:1.15:.8 gh1:1.25:.6 m_dog2:1.1:.5 qw@12,7,3/.045:.5
+paperwave clo:1.1:.8 x_flip:.6:.6 fl:1:.8:.03
+rootlines m_plt:.6:.8 ea1:.7:.9 bo2:.6:.6:.08
+leafstorm clo@7,4,9/.05:.6 wi1:1.25:.7 qw~4:.3
+icefall icz:.75:1 ic5:.65:.8:.03 pl:.9:.4
+glacierline ic3:.6:1 ea1:1:.5 ic1:1.4:.4:.06
+tuskcone m_bst3:.65:.7 whb:.75:.8 icz:1.6:.4:.04
+triplebreath roar2:.75:.5 ic4:.9:.8 wa3:.7:.7:.03
+curtainlines qh@0,4,7,11/.04:.6 beam:1.1:.6 wi1:1.1:.5
+auroraring qh@16,11,7,4/.05:.6 wi2:1.4:.5 qc~4:.4
+sunpillars ho1:1.15:.8 fb2:1:.6 qo~5:.4
+godcross bell2:.5:1 ho1:.7:.9 qo@-12,-5/.08:.6
+featherfan m_brd1:.9:.5 fb1:1.3:.7 wh3@4,7/.05:.6
+sunburst ex1:.65:1 fl:.5:.7:.04 qo@-7,0/.07:.6 bell1:.5:.4
+sixarms pl:.75:.7 whs:.5:.7 cl2@-5,-3,0/.06:.5 qg~-7:.4
+zodiacring qb@0,2,4,6,8,10/.035:.5 bell1:.85:.5 wi1:.95:.5
+dialhands qt@5,0,5/.06:.9 bell2:.8:.7 wh1:.7:.6
+inkrain m_slm1:.7:.9 spl:1:.6:.03 qw~-12:.4
+inkbreath m_slm2:.45:.7 wa3:.8:.8 roar:.6:.5
+inktide wav:.85:.9 m_slm1:.5:.7 qw@-12,-13/.08:.4
+brushlines wh1@-3,0,2/.06:.8 clo:.9:.6 wa2:1.8:.3
+petalstorm wi1:1:.8 clo@10,12/.05:.5 qh@9,14/.05:.5
+thornlines bo3:.9:.7 cut3:.7:.7 m_plt:1:.6:.03
+rosering m_plt:1.1:.6 po1:.9:.6 qh@3,7,10/.05:.5
+briarfan wip@0,2,4/.05:.7 cut3:1.1:.5 po3:1:.4
+grainrain ro:1.7:.5 pis@4,2,5/.04:.5 clo:1.35:.6
+scythefan whb:.9:1 cut4@0,1,3/.05:.6 ea3:1.9:.3
+goldring coins:.8:.8 bell1:1:.6 ea3:1:.5
+silkrain web:1.5:.8 clo:1.7:.5 ql@9,14/.05:.5
+webcross web:.55:1 wip:.8:.6 po2:1:.5
+cocoonring web:.75:.8 clo:.5:.7 gh4:1.25:.4 qm~-7:.4
+moonneedle cut3@9,11,12/.04:.6 wh3:1.4:.6 qb@16,23/.05:.5
+mirrorrain ic5:1.7:.9 cl3:1.4:.5:.03 qb@26,31/.04:.3
+mirrorwave wa1:1.15:.7 ic2:1:.7 qb@12,18/.05:.5 cl2:1.45:.4
+glasscross ic5:.5:1 cut2:1.5:.5 gh2:1.8:.3 qb~14:.4
+thunderrain li4:1.3:1 qz@3,0/.05:.6 ex2:1.8:.3
+wingfan whb:.8:.9 wi3:1:.7 m_brd1:.6:.4
+stormring wi2:.85:.8 li2:1:.7:.03 qz~-3:.5
+thundercross li3:1:1 li2:.8:.7:.05 cut4:1.4:.3 qd~-5:.6
+emberrain fh2:.85:.9 ex3:1.5:.5 ro:1.4:.4:.04
+hammerline plate:.55:.9 pu5:.65:.9 ex2:1.1:.6:.04 cl2:.5:.5
+magmaring fl:.6:.9 pl:.85:.7 bubble@-12,-9/.07:.9
+emberbreath fl:.95:1 wi3:.7:.5 roar2:.6:.5
+saltrain ic2:1.6:.6 ro:1.35:.8 qb~9:.3
+saltbreath wi3:.75:.8 ro:2.1:.5 roar:.75:.5 ic4:1.3:.3
+saltfan ea1:1.4:.8 ic3:1.2:.6 ro@4,6,8/.04:.5
+bonerain bo3:1.15:.9 bo1:1.25:.6:.03 pu1:.9:.3
+titanslam pu5:.45:1 ea2:.6:1:.02 qo~-19:.6 pl:.6:.6:.06
+ribcross bo2@0,-2,-4/.05:.9 ea1:.95:.6 cut3:.65:.4
+graveroar roar3:.65:1 gh3:.6:.7 qc@-14,-15/.1:.5
+sporerain m_plt:1.5:.7 po2:1.3:.6 bubble@9,12/.05:.7
+fiveheads m_ins3:.55:.7 po2@-3,-1,0/.06:.8 roar2:1.25:.4
+petalring clo:.75:.7 m_plt:.7:.7 wi1:.85:.5 qh~0:.5
+acidbreath po1:.55:1 wa3:1:.6 roar:.9:.5 fh2:.6:.3
+islerain ea2:.9:.9 ro:.55:.9:.03 wi3:1.1:.3
+skycross cut4:.55:.8 wi2:1.15:.7 li4:.8:.5 qz~5:.3
+cloudring wi1:.65:1 ex2:.7:.5 clo:.4:.5
+tidering wav:.55:1 wa1:.8:.6 qg~-9:.4
+starrain qb@24,19/.04:.5 qs:1.6:.6 ex2:2:.4 ho3:1.6:.5
+genesiscross ho1:.6:.8 cut4:.5:.6 bell1:.55:.7 qc@0,-12/.06:.5
+starfan qb@9,12,16,21/.03:.5 whs:1.4:.6 ho2:1.4:.6
+genesisbreath roar3:.55:.9 beam:.6:.7 da3:.6:.7 qc~-17:.4
+sunfall ex3:.65:.9 fb2:.6:.8 qo~0:.5 qb~0:.3
+sunring fl:1.3:.7 ho1:.95:.6 qo@0,4/.06:.5 wi1:.75:.4`,
+  // monsters
+  O: `
+spit po2:1.1:.9 m_slm1:1.4:.5
+webshot web:1.4:1 wh3:1.7:.4
+stunhit pu4:.9:1 qm@12,16,12,16/.05:.4:.05
+bleedhit m_bst2:1.2:.5 cut1:1.1:.8:.05 po3:1.5:.4:.1
+blindhit m_brd2:1.2:.5 cut3:1.7:.8:.04 qz~19:.3:.05
+cursehit pu1:.9:.9 da2:1.6:.6:.04 qm@6,5/.05:.3:.05
+freezehit pu2:1:.9 ic5:1.5:.7:.04 qb~21:.3:.04
+charge wh1:.7:.7 ea3:1.8:.5 pu4:.7:.9:.2
+grab clo:1.1:.8 pu3:.9:.7:.05 win:2.2:.3:.05
+drain bubble@-4,-7,-9/.07:1 qr:2:.4 m_slm2:1.2:.5
+heal he1:1.35:.7 qb@4,9/.08:.4
+guard plate:1.05:.8 qo~-7:.4:.03
+rage m_bst1:.9:.8 drum@5,5/.1:.6 fh2:1.1:.3
+summon m_bst1:1.5:.6 m_bst1:1.7:.5:.14 qo@0,5/.1:.3
+hex gh4:1.35:.7 qn~-2:.5 qm@5,3,1/.08:.4
+curse da2:1.1:.8 qm@0,-1,-6/.09:.5 gh1:.9:.4
+sleep qm@9,5,2,-3/.11:.6 gh1:1.45:.3
+silence qi:.55:.9 qn~8:.4:.03
+fear m_hum2:1.2:.4 m_gob2:.8:.7:.05 gh2:1.25:.5
+petrify ro:.65:.9 qn~-9:.5 qw@-15,-16/.07:.6
+slam pu4:.65:.9 ea3:1.05:.9:.02
+bolt.fire fh2:1.45:.9 qz~-2:.3
+bolt.water ic5:1.45:.6 wa2:1.9:.7
+bolt.wind li2:1.5:.9 qz~9:.4
+bolt.earth ro:1.45:.9 ea3:1.9:.5
+bolt.ghost gh1:1.45:.9 ma2:1.2:.4
+bolt.dark da2:1.75:.9 qv:2:.3
+bolt.holy ho3:1.7:.9 qb~16:.3
+bolt.poison po3:1.25:1 bubble:1.1:.7
+nova.fire fb2:1.15:.8 ex3:1.6:.6
+nova.water wa1:1.35:.7 ic1:1.7:.6
+nova.wind li4:1.5:.8 wi1:1.45:.5
+nova.earth ea1:1.6:.9 ro:1.15:.5
+nova.ghost gh2:1.35:.9 wi1:2:.3
+nova.dark da3:1.5:.9 vo2:1.15:.4
+nova.holy ho1:1.6:.8 bell2:2:.3
+nova.poison po1:1.6:.9 wi3:2.1:.3`,
+  /** loudness of each, in the order of the lines above */
+  G: {bash:0.643,autoberserk:0.543,spearboomerang:0.592,chargeatk:0.698,lordfocus:0.364,headcrush:0.508,shieldpress:0.726,reflectdamage:0.32,earthdrive:0.755,inspiration:0.226,holyshield:0.307,imperialcross:0.426,reflectshield:0.346,providence:0.258,sacrifice:0.22,bloodslash:0.464,bloodpact:0.22,bloodbanner:0.413,bloodblades:0.682,vampblade:0.215,execution:0.696,shower:0.916,anklesnare:0.432,freezingtrap:0.663,detecting:0.43,musicalstrike:0.4,riff:0.209,encore:0.261,siegfried:0.277,falconassault:0.578,moonlit:0.42,tarotcard:0.256,soulstrike:0.307,fireball:0.66,thunderstorm:0.805,meteor:0.546,icewall:0.441,heavendrive:0.637,castcancel:0.317,flamelauncher:0.367,volcano:0.469,dispell:0.285,napalmvulcan:0.757,soulchange:0.192,fogwall:0.624,hiding:0.406,backsliding:0.424,grimtooth:0.563,splasher:0.806,raid:0.537,striphelm:0.432,breaker:0.834,preserve:0.327,bodyrelocation:0.344,bladestop:0.31,combofinish:0.466,chaincrush:0.585,windmill:0.594,gateofhell:0.543,powerfulfaith:0.392,knucklearrow:0.604,energygain:0.421,cursedcircle:0.52,sincerefaith:0.385,thirdflamebomb:0.68,heal:0.257,angelus:0.236,impositio:0.255,sanctuary:0.332,magnificat:0.158,lexaeterna:0.237,basilica:0.243,cantocandidus:0.262,laudaagnus:0.214,secrament:0.276,expiatio:0.2,arbitrium:0.511,bonespear:0.595,shadowbolt:0.683,corpseburst:0.533,gravemire:0.45,bonearmor:0.372,lichform:0.184,soulreap:0.436,reaperform:0.192,commanddead:0.374,grimscythe:0.408,voidbolt:0.564,entropy:0.354,dimslash:0.664,blinkflurry:0.563,gravityslam:0.353,blackhole:0.427,spiritrift:0.65,eventflare:0.466,horizoncleave:0.641,sovereignform:0.308,nulldomain:0.349,stringlash:0.57,threadward:0.272,shielddoll:0.335,clockbomb:0.746,soulthread:0.366,threadpierce:0.713,cocoon:0.364,dollmasterform:0.267,fatethread:0.324,threadstorm:0.476,nammon:0.411,salika:0.241,suaphen:0.381,khongkraphan:0.259,prachiat:0.326,hongphrai:0.353,fangrup:0.434,phlaengrit:0.547,paedtit:0.438,jetpacha:0.301,songchao:0.271,_ringout:1.029,_windline:0.845,_acidfan:0.74,_tentacles:0.737,_acidrain:1.119,_sunbeam:0.844,_soulring:0.422,_fistslam:0.628,_bloodcircle:0.773,_frostring:1.014,_timering:0.796,_jackcone:0.56,_halo:0.411,_abyssring:0.786,_prismbreath:0.827,_moonfan:0.858,_collapse:0.838,_lanternwheel:0.745,_leafstorm:0.917,_triplebreath:1.083,_godcross:0.553,_zodiacring:0.481,_inktide:0.829,_rosering:0.634,_goldring:0.818,_moonneedle:0.804,_thunderrain:0.762,_emberrain:0.897,_saltrain:1.222,_titanslam:0.557,_fiveheads:0.608,_skycross:0.814,_genesiscross:0.538,_sunring:0.591,_bleedhit:0.505,_charge:0.562,_guard:0.437,_curse:0.317,_petrify:0.29,'_bolt.wind':0.555,'_bolt.holy':0.581,'_nova.wind':0.566,'_nova.holy':0.622,provoke:0.336,pierce:0.728,twohandquicken:0.281,onehandquicken:0.381,tensionrelax:0.397,jointbeat:0.591,pinpointattack:0.663,moonslasher:0.44,exeedbreak:0.23,prestige:0.273,grandjudgement:0.466,autoguard:0.392,holycross:0.497,defender:0.335,gospel:0.261,crimsoncleave:0.531,crimsonguard:0.31,transfusion:0.309,bloodexecute:0.653,bloodlance:0.649,bloodwave:0.623,chargearrow:0.521,shockwave:0.373,blastmine:0.696,springtrap:0.533,dissonance:0.361,poembragi:0.273,lullaby:0.353,intoabyss:0.307,sharpshooting:0.596,marionette:0.253,sight:0.764,coldbolt:0.551,firewall:0.674,energycoat:0.408,jupitel:0.648,frostnova:0.674,quagmire:0.478,magicrod:0.501,frostweapon:0.446,deluge:0.49,abracadabra:0.245,ganbantein:0.283,soulburn:0.226,spiderweb:0.319,poison:0.564,throwstone:0.786,enchantpoison:0.334,venomknife:0.923,stripweapon:0.387,intimidate:0.723,meteorassault:0.601,fullstrip:0.338,investigate:0.456,explosionspirits:0.303,balkyoung:0.506,soulcollect:0.241,lightningwalk:0.491,crescentelbow:0.436,firstbrand:0.693,rideinlightning:0.653,tigercannon:0.545,raisingdragon:0.464,oleumsanctum:0.741,ruwach:0.692,incagi:0.226,blessing:0.283,suffragium:0.217,slowpoison:0.383,gloria:0.256,magnus:0.28,judex:0.541,cheal:0.202,laudaramus:0.205,medialevotum:0.183,silentium:0.26,petitio:0.721,raisedead:0.202,fear:0.212,plague:0.436,darkcross:0.385,deadlystorm:0.286,granddarkness:0.328,soulexplosion:0.355,spiritswarm:0.589,devour:0.413,ironmaiden:0.322,phasestep:0.233,darktouch:0.556,warpstrike:0.623,phaseparry:0.339,shatterspace:0.436,voidlance:0.605,manavoid:0.327,voidecho:0.536,thousandrifts:0.725,eventhorizon:0.597,oblivion:0.426,stringbind:0.337,voodoopin:0.553,archerdoll:0.342,marchdolls:0.488,marionettecurse:0.276,spiderwire:0.633,silkdance:0.511,clockworkcannon:0.833,grandmarionette:0.292,yantsad:0.524,saisin:0.275,laiphi:0.333,khlukfun:0.468,hanumanyant:0.292,nangkhwai:0.569,hunphayon:0.327,mahalaluay:0.205,kaoyod:0.447,suasaming:0.334,rahuom:0.66,phayakhwai:0.291,_roots:0.884,_cyclone:0.996,_poolrain:0.673,_inkcone:0.703,_stingline:0.913,_locusts:0.611,_sporebloom:0.957,_quakeline:0.778,_darkdash:0.798,_iciclerain:1.029,_laserline:0.848,_lightrain:0.755,_meteors:0.834,_darkcone:0.795,_starfall:0.784,_eclipse:0.511,_riftlines:0.701,_ninefan:0.745,_icefall:0.67,_curtainlines:0.438,_featherfan:0.979,_dialhands:0.846,_brushlines:0.68,_briarfan:0.7,_silkrain:0.783,_mirrorrain:0.935,_wingfan:0.805,_hammerline:0.511,_saltbreath:1.01,_ribcross:0.592,_petalring:0.869,_cloudring:0.806,_starfan:0.601,_spit:0.492,_blindhit:0.627,_grab:0.444,_rage:0.555,_sleep:0.367,_slam:0.419,'_bolt.earth':0.652,'_bolt.poison':0.427,'_nova.earth':0.515,'_nova.poison':0.572,magnum:0.721,brandishspear:0.525,autocounter:0.455,aurablade:0.287,berserk:0.492,cannonspear:0.742,forceofvanguard:0.222,piety:0.207,overbrand:0.42,guardianshield:0.306,shieldshooting:0.683,shieldcharge:0.545,grandcross:0.37,spearquicken:0.267,shieldchain:0.635,bloodjavelin:0.502,bloodrush:0.686,bloodlordform:0.236,tidalblood:0.529,bloodpool:0.585,concentration:0.344,skidtrap:0.317,sandman:0.409,claymoretrap:0.6,phantasmic:0.52,frostjoker:0.436,appleidun:0.372,drumbattlefield:0.455,pangvoice:0.181,windwalk:0.21,longingfreedom:0.288,napalmbeat:0.647,frostdiver:0.774,firebolt:0.686,firepillar:0.626,vermilion:0.669,stormgust:0.516,estimation:0.384,spellbreaker:0.485,lightningloader:0.495,violentgale:0.274,magiccrasher:0.609,gravitation:0.555,mindbreaker:0.361,doublecasting:0.274,detoxify:0.384,cloaking:0.34,poisonreact:0.324,stealcoin:0.385,stripshield:0.432,closeconfine:0.401,chasewalk:0.586,callspirits:0.382,fingeroffensive:0.463,extremityfist:0.377,palmstrike:0.68,dragoncombo:0.546,gentlequiet:0.458,flashcombo:0.522,secondfaith:0.696,howlinglion:0.785,rampageblaster:0.758,gentlerevitalize:0.363,explosionblaster:0.638,pneuma:0.318,decagi:0.227,cure:0.318,aspersio:0.363,strecovery:0.285,lexdivina:0.284,resurrection:0.182,oratio:0.214,highnessheal:0.202,praefatio:0.242,adoramus:0.439,vituperatum:0.169,pneumaticus:0.355,lifetap:0.34,skelmage:0.262,bonewall:0.387,bonespirit:0.434,sacrificeminion:0.736,deathknight:0.371,soulunity:0.201,bonesplinter:0.695,bonestorm:0.723,deathspiral:0.459,nullguard:0.348,abyssgaze:0.231,crescentrift:0.491,nullburst:0.535,afterimage:0.542,cometrain:0.473,gravprison:0.254,nullfield:0.412,worldsplit:0.57,bigcrunch:0.553,summondoll:0.283,dollmend:0.333,dollburst:0.537,overclock:0.498,dollcannon:0.526,razorstring:0.78,voodoodoll:0.304,titandoll:0.387,puppetfusion:0.291,webworld:0.426,mitmor:0.564,kumarnthong:0.364,yonrayatang:0.253,takruton:0.519,krophet:0.317,sektapu:0.66,lomphloem:0.38,sakotthap:0.459,khrutthalok:0.505,phetklap:0.252,phraimoo:0.539,_bounce:0.678,_slam2:0.765,_crossdash:0.966,_tailring:0.861,_maelstrom:0.75,_sandring:0.922,_darknova:0.893,_sleepring:0.786,_stonerain:1.016,_iceline:0.84,_clockhands:0.684,_stringlines:0.547,_holycross:0.968,_breath:0.731,_mirrorlines:0.786,_orbitring:0.526,_bloodtide:0.734,_voidgaze:0.753,_paperwave:0.732,_glacierline:0.698,_auroraring:0.471,_sunburst:0.525,_inkrain:0.704,_petalstorm:0.693,_grainrain:0.874,_webcross:0.771,_mirrorwave:0.781,_stormring:1.009,_magmaring:0.652,_saltfan:0.828,_graveroar:0.513,_acidbreath:0.868,_tidering:0.861,_genesisbreath:0.767,_webshot:0.519,_cursehit:0.357,_drain:0.303,_summon:0.552,_silence:0.242,'_bolt.fire':0.576,'_bolt.ghost':0.534,'_nova.fire':0.587,'_nova.ghost':0.524,endure:0.339,spearstab:0.57,bowlingbash:0.469,parrying:0.442,spiralpierce:0.683,banishingpoint:0.398,rageburst:0.503,rayofgenesis:0.408,hesperuslit:0.516,reboundshield:0.605,overslash:0.552,shieldboomerang:0.529,devotion:0.243,shrink:0.337,pressure:0.378,bloodfeast:0.341,hemorrhage:0.314,crimsonmoon:0.494,bloodboil:0.425,bloodmist:0.303,doublestrafe:0.623,landmine:0.487,flasher:0.368,blitzbeat:0.798,beaststrafe:0.574,whistle:0.195,adaptation:0.279,ringnibelungen:0.311,truesight:0.251,arrowvulcan:0.691,hermode:0.477,safetywall:0.372,stonecurse:0.366,lightningbolt:0.614,sightrasher:0.687,waterball:0.501,earthspike:0.734,sightblaster:0.687,autospell:0.292,seismicweapon:0.336,landprotector:0.481,magicpower:0.297,hpconversion:0.405,memorize:0.335,steal:0.396,sprinklesand:0.929,sonicblow:0.722,venomdust:0.609,backstap:0.79,striparmor:0.37,edp:0.288,rejectsword:0.373,absorbspirits:0.396,steelbody:0.267,chaincombo:0.459,tigerfist:0.592,skynetblow:0.679,fallenempire:0.524,gentlechange:0.399,thirdpunish:0.497,gentlecure:0.435,earthshaker:0.605,assimilatepower:0.501,massiveblaster:0.614,teleport:0.381,crucis:0.217,holylight:0.727,benedictio:0.402,kyrie:0.199,turnundead:0.269,assumptio:0.223,clementia:0.256,renovatio:0.323,epiclesis:0.378,duplelight:0.468,framen:0.496,divinusflos:0.556,weaken:0.278,bonegolem:0.437,boneprison:0.39,decay:0.372,kaizel:0.252,armyofdead:0.322,soulcurse:0.39,shadowrush:0.412,deathnova:0.379,riftcut:0.608,gravpull:0.538,spacetear:0.661,voidedge:0.334,bladeorbit:0.529,starcollapse:0.454,timewarp:0.513,cosmicveil:0.251,horizonform:0.302,finalstep:0.577,starlessnight:0.472,needlethrow:0.856,puppetorder:0.293,dollswap:0.241,dollrepair:0.463,windupstorm:0.673,webcage:0.56,stringpull:0.397,grandparade:0.476,finalshow:0.5,threadform:0.282,prakham:0.417,sakot:0.328,singhahat:0.51,suakhamram:0.721,mahaut:0.291,khwaithanu:0.59,namanphrai:0.506,kambangkai:0.378,jaknarai:0.581,popsing:0.602,yomaban:0.571,'_rain.jelly':0.717,_seedfan:0.747,_featherrain:0.896,_tripleline:0.639,_waveline:0.873,_cursecircle:0.521,_hexrain:0.615,_ratcharge:0.804,_batcone:0.974,_blizzard:1.06,_gearrain:0.834,_bombrain:0.72,_wingcone:0.786,_hellcross:0.693,_glassrain:0.779,_starcross:0.589,_sawlines:0.989,_foxrain:0.767,_rootlines:0.707,_tuskcone:0.95,_sunpillars:0.931,_sixarms:0.871,_inkbreath:0.81,_thornlines:0.805,_scythefan:0.799,_cocoonring:0.782,_glasscross:0.653,_thundercross:0.737,_emberbreath:0.875,_bonerain:1.021,_sporerain:0.957,_islerain:0.856,_starrain:0.645,_sunfall:0.589,_stunhit:0.364,_freezehit:0.376,_heal:0.47,_hex:0.295,_fear:0.527,'_bolt.water':0.623,'_bolt.dark':0.513,'_nova.water':0.552,'_nova.dark':0.552},
+  /** 'id': [layers] */
+  L: {},
+  parse() {
+    const CUT = { d: 1.7 }; // no layer rings longer
+    for (const c of 'HBAMSKPNVUYZO') for (const l of this[c].trim().split('\n')) {
+      const [i0, ...t] = l.split(' '), id = (c === 'Z' || c === 'O' ? '_' : '') + i0 /* monsters have a heal and a holy cross of their own */, g = this.G[id] ?? .4; this.L[id] = t.flatMap(x => {
+        const [h, ...q] = x.split(':'), m = /^(\w+?)(?:~(-?\d+)|@([-\d,]+)\/([.\d]+))?$/.exec(h), st = n => 2 ** (n / 12), [v, d] = m[2] || m[3] ? q : q.slice(1), r = m[2] || m[3] ? 1 : +(q[0] || 1);
+        return m[3] ? m[3].split(',').map((n, i) => [m[1], st(+n), (v || 1) * g, +(d || 0) + i * +m[4], CUT]) : [[m[1], m[2] ? st(+m[2]) : r, (v || 1) * g, +(d || 0), CUT]];
+      });
+    }
+  },
+  last: {},
+  /** plays it; mine = the player's own, always heard, others are softer. false = the recordings are not here yet */
+  play(id, k = 1, mine = 0, gap = .07) {
+    const L = SFXP.ok && this.L[id]; if (!L) return false; const A = Snd.ctx; if (!A || !Snd.vol || document.hidden || G.fast) return true; const now = A.currentTime; if (now - (this.last[id] ?? -9) < gap || !mine && Snd.V.length > 10) return true;
+    this.last[id] = now; Snd.n++; const sp = .985 + Math.random() * .03; for (const l of L) Snd.one(l, k, sp); return true;
+  },
+  /** a skill of a hero; s = the sound it had by its kind and element */
+  cast(e, k, s) { const mine = e === P || e.owner === P; if (!this.play(k.id, mine ? 1 : .6, mine)) Snd.play(SFXP.skill(k, s), mine ? 1 : .6); },
+  /** the name of what a monster does: its skill, and the element where one skill has many */
+  of(k, el) { this.ids ||= new Map([...Object.entries(MOB_SK), ...Object.entries(BOSS_SK)].map(([i, q]) => [q, i])); const i = this.ids.get(k); return i && '_' + (i === 'bolt' || i === 'nova' ? i + '.' + (this.L['_' + i + '.' + el] ? el : el === 'undead' ? 'dark' : 'earth') : i); },
+  /** a red mark lands; many of one skill land close together and sound once every third of a second */
+  tele: t => SKS.play(SKS.of(t.k, t.el || 'neutral'), .9, t.src?.boss, .33),
+};
+SKS.parse();

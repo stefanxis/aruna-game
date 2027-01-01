@@ -111,4 +111,10 @@
 .fcs.mage_butler_m{background-image:url(../assets/cards/mage_butler_ms.webp)}.fcs.mage_butler_f{background-image:url(../assets/cards/mage_butler_fs.webp)}
 .fcb.mage_butler_m{background-image:url(../assets/cards/mage_butler_m.webp),url(../assets/cards/mage_butler_ms.webp)}.fcb.mage_butler_f{background-image:url(../assets/cards/mage_butler_f.webp),url(../assets/cards/mage_butler_fs.webp)}
 .fcs.mage_summer_m{background-image:url(../assets/cards/mage_summer_ms.webp)}.fcs.mage_summer_f{background-image:url(../assets/cards/mage_summer_fs.webp)}
+.fcs.mystic_oni_m{background-image:url(../assets/cards/mystic_oni_ms.webp)}.fcs.mystic_oni_f{background-image:url(../assets/cards/mystic_oni_fs.webp)}
+.fcs.sword_slayer_m{background-image:url(../assets/cards/sword_slayer_ms.webp)}.fcs.sword_slayer_f{background-image:url(../assets/cards/sword_slayer_fs.webp)}
+.fcs.monk_shinobi_m{background-image:url(../assets/cards/monk_shinobi_ms.webp)}.fcs.monk_shinobi_f{background-image:url(../assets/cards/monk_shinobi_fs.webp)}
 .fcb.mage_summer_m{background-image:url(../assets/cards/mage_summer_m.webp),url(../assets/cards/mage_summer_ms.webp)}.fcb.mage_summer_f{background-image:url(../assets/cards/mage_summer_f.webp),url(../assets/cards/mage_summer_fs.webp)}
+.fcb.mystic_oni_m{background-image:url(../assets/cards/mystic_oni_m.webp),url(../assets/cards/mystic_oni_ms.webp)}.fcb.mystic_oni_f{background-image:url(../assets/cards/mystic_oni_f.webp),url(../assets/cards/mystic_oni_fs.webp)}
+.fcb.sword_slayer_m{background-image:url(../assets/cards/sword_slayer_m.webp),url(../assets/cards/sword_slayer_ms.webp)}.fcb.sword_slayer_f{background-image:url(../assets/cards/sword_slayer_f.webp),url(../assets/cards/sword_slayer_fs.webp)}
+.fcb.monk_shinobi_m{background-image:url(../assets/cards/monk_shinobi_m.webp),url(../assets/cards/monk_shinobi_ms.webp)}.fcb.monk_shinobi_f{background-image:url(../assets/cards/monk_shinobi_f.webp),url(../assets/cards/monk_shinobi_fs.webp)}
