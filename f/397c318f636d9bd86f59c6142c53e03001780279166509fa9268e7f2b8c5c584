@@ -59,7 +59,7 @@ const bossCome = (k, z) => BC.come(k, z);
     if (!G.title && !D.dyn) {
       const el = LIVE.back(id), b = BC.live(), o = b && LIVE.get().bc[b.k]; if (o && !o.at) LIVE.place(b, o); ZL.el_ = el; LIVE.write();
     }
-    if (old && old !== Z) { old.chunks?.clear(); old.pgrid = null; } ZL.trim(); if (!G.title && !G.fast && !document.hidden /* nobody sees the page, and its timers crawl in a hidden tab */ && !(typeof FE !== 'undefined' && FE.busy)) ZL.show(Z);
+    if (old && old !== Z) { old.chunks?.clear(); old.pgrid = null; } ZL.trim(); if (!G.title && !G.fast && !document.hidden /* nobody sees the page, and its timers crawl in a hidden tab */ && !(typeof FE !== 'undefined' && FE.busy)) ZL.show(Z, !!(old?.D.mode && D.mode));
   };
   const u0 = update; update = function (dt) { if (!G.title && S && P) try { BC.tick(); } catch (e) { if (!BC.err) { BC.err = 1; console.error(e); } } u0(dt); };
 }
@@ -77,8 +77,13 @@ const ZL = {
     for (let i = 0; i < n && this.tok === t && G.Z === Z && !document.hidden;) { const t0 = performance.now(); S.auto.on = false; G.fast = this.w8 = 1; try { while (i < n && performance.now() - t0 < 14 && G.Z === Z) { i++; P.inv = 2; P.noport = 9; P.lock = Math.max(P.lock, .1); P.want = null; update(1 / 30); [P.x, P.y, P.hp, P.mp] = pos; } } catch (e) { console.error(e); i = n; } finally { G.fast = this.w8 = 0; S.auto.on = A; } await new Promise(r => setTimeout(r)); }
     P.lock = 0; P.noport = np; P.inv = 2; S.time = st; for (const e of G.ents) if (e.kind === 'mob' && e.tgt === P) { e.tgt = null; e.thr = {}; }
   },
-  async show(Z) {
-    const t = ++this.tok, D = Z.D; if (!this.el) this.h0 = G.halt || 0; G.halt = 1; const pg = this.pg ||= (() => { const e = document.createElement('div'); e.id = 'zload'; e.innerHTML = '<div class="zl-c"><div class="zl-h"></div><p class="zl-t lb-t"></p></div>'; return e; })(), el = this.el = pg; clearTimeout(this.bye); el.classList.remove('off'); el.querySelector('.zl-h').innerHTML = `<small>${D.dyn ? '' : 'กำลังเดินทางไป'}</small><h2>${esc(D.n)}</h2><p>${esc(D.lv || (D.lvl ? 'Lv.' + D.lvl.join('–') : D.safe ? 'เมืองปลอดภัย' : ''))}</p><canvas class="zl-r" width="260" height="56"></canvas><div class="zl-b"><i></i></div><span class="zl-p">0%</span>`; if (!el.isConnected) { document.body.append(el); el.querySelector('.lb-t')._at = 0; } LBG.mount(el, D.theme);
+  /** room to room inside a dungeon: no page, the screen just stays dark the moment its pictures need */
+  async hop(Z) {
+    const t = ++this.tok, f = $('#fade'); G.halt = 1; await 0; f.classList.add('on'); await Promise.race([Promise.all(this.need(Z).map(k => IMG[k].ready)), new Promise(r => setTimeout(r, 2000))]); if (this.tok !== t) return;
+    try { R.snap = 1; render(0); } catch (e) { console.error(e); } G.halt = typeof FE !== 'undefined' && FE.busy ? 1 : 0; f.classList.remove('on');
+  },
+  async show(Z, hop) {
+    if (hop && !this.el) return this.hop(Z); const t = ++this.tok, D = Z.D; if (!this.el) this.h0 = G.halt || 0; G.halt = 1; const pg = this.pg ||= (() => { const e = document.createElement('div'); e.id = 'zload'; e.innerHTML = '<div class="zl-c"><div class="zl-h"></div><p class="zl-t lb-t"></p></div>'; return e; })(), el = this.el = pg; clearTimeout(this.bye); el.classList.remove('off'); el.querySelector('.zl-h').innerHTML = `<small>${D.dyn ? '' : 'กำลังเดินทางไป'}</small><h2>${esc(D.n)}</h2><p>${esc(D.lv || (D.lvl ? 'Lv.' + D.lvl.join('–') : D.safe ? 'เมืองปลอดภัย' : ''))}</p><canvas class="zl-r" width="260" height="56"></canvas><div class="zl-b"><i></i></div><span class="zl-p">0%</span>`; if (!el.isConnected) { document.body.append(el); el.querySelector('.lb-t')._at = 0; } LBG.mount(el, D.theme);
     const L = this.need(Z), t0 = performance.now(), bar = el.querySelector('.zl-b i'), tx = el.querySelector('.zl-p'), cv = el.querySelector('.zl-r'), g = (fineCv(cv, 3), cv.getContext('2d')), pk = petOut() ? S.pets.on : null, hk = heroKey(S); let n = 0, v = 0, dead = 0;
     const run = now => { if (dead || this.tok !== t) return; requestAnimationFrame(run); const s = (now - t0) / 1000, goal = Math.min(n / L.length, .12 + s / .5); v += (goal - v) * .3; bar.style.width = v * 100 + '%'; tx.textContent = Math.round(v * 100) + '%'; g.imageSmoothingEnabled = false; g.clearRect(0, 0, 260, 56); const x = 34 + v * 190; const im = IMG[hk]; if (im.ok) { const i = Math.floor(Math.max(0, s) * 11) % 6; if (HSHEET[hk.slice(2)]) blit(g, im, bigFrame(hk, 'walk', 's', i), Math.round(x), 54); else g.drawImage(im, i * 64, (ROW.walk + 1) * 64, 64, 64, Math.round(x - 32), 5, 64, 64); } if (pk) drawPet(g, pk, x - 34, 54, 1, 1, s); }; requestAnimationFrame(run);
     await Promise.race([Promise.all(L.map(k => Promise.resolve(IMG[k].ready).then(() => { n++; }))), new Promise(r => setTimeout(r, 9000))]); if (this.tok !== t) return; n = L.length; await new Promise(r => setTimeout(r, Math.max(0, 650 - (performance.now() - t0)))); if (this.tok !== t) return;

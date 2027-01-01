@@ -17,7 +17,7 @@ const ALV = {
   },
   boot() { try { const i = sessionStorage.aruna_back; delete sessionStorage.aruna_back; if (i !== undefined && G.title && ACC.cur != null && title.slots?.[+i]) { title.at = +i; title.cont(); } } catch (e) { console.error(e); } setInterval(() => this.look(), 1000); },
   /** a loading page that never ended */
-  free() { ZL.tok++; ZL.el = null; document.getElementById('zload')?.remove(); document.getElementById('festload')?.remove(); if (typeof FE !== 'undefined') FE.busy = 0; G.halt = 0; if (P) { P.lock = 0; P.noport = Math.min(P.noport || 0, 2); } },
+  free() { ZL.tok++; ZL.el = null; document.getElementById('zload')?.remove(); document.getElementById('festload')?.remove(); $('#fade').classList.remove('on'); if (typeof FE !== 'undefined') FE.busy = 0; G.halt = 0; if (P) { P.lock = 0; P.noport = Math.min(P.noport || 0, 2); } },
   look() {
     const now = performance.now(), d = now - this.seen; this.seen = now; if (document.hidden || d > 6e4) { this.haltT = this.lostT = 0; return; }
     if (d > 5000) { this.log('หยุดนิ่ง', `${(d / 1000).toFixed(1)} วินาที`); return; }
@@ -29,7 +29,7 @@ const ALV = {
   back() { let gone = 0; try { const c = [...G.Z?.chunks?.values?.() || []].map(o => o?.c || o).find(o => o?.getContext); if (c) { const t = mkCanvas(8, 8), g = t.getContext('2d', { willReadFrequently: true }); g.drawImage(c, 0, 0, 8, 8); gone = !g.getImageData(0, 0, 8, 8).data.some(v => v); } } catch (e) { gone = 1; } if (gone) { this.log('ภาพหาย', 'วาดใหม่'); this.reload(); } },
   text() { return (lsGet(this.LOG) || []).map(o => `${new Date(o.t).toLocaleString('th-TH')} [${o.k}] ${o.z || ''} ${o.w} Lv.${o.lv} ${o.m}`).join('\n'); },
 };
-{ const s0 = ZL.show; ZL.show = async function (Z) { const p = s0.call(this, Z), t = this.tok; try { await p; } catch (e) { console.error(e); ALV.log('ผิดพลาด', 'โหลดแผนที่ ' + e.message); if (this.tok === t) ALV.free(); } }; }
+{ const s0 = ZL.show; ZL.show = async function (Z, hop) { const p = s0.call(this, Z, hop), t = this.tok; try { await p; } catch (e) { console.error(e); ALV.log('ผิดพลาด', 'โหลดแผนที่ ' + e.message); if (this.tok === t) ALV.free(); } }; }
 { const r0 = FE.reload; FE.reload = async function (ids) { try { await r0.call(this, ids); } catch (e) { console.error(e); ALV.log('ผิดพลาด', 'เทศกาล ' + e.message); ALV.free(); } }; }
 $('#cv').addEventListener('contextrestored', () => ALV.back());
 ACTS.alvlog = async () => { const t = ALV.text(); let ok = 0; try { await navigator.clipboard.writeText(t); ok = 1; } catch (e) { const a = document.createElement('textarea'); a.value = t; document.body.append(a); a.select(); try { ok = document.execCommand('copy'); } catch (x) { } a.remove(); } UI.toast(ok ? 'คัดลอกบันทึกแล้ว วางส่งให้ผู้พัฒนาได้เลย' : 'คัดลอกไม่ได้', ok ? '#fff' : '#ffb060'); };
