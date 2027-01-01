@@ -85,10 +85,11 @@ const Snd = {
   /** a boss close by: its song comes in quickly and leaves a few seconds after the fight */
   bossOn() { const b = UI.boss, n = performance.now(); if (G.title || !P || P.dead) return this.bw = this.bT = 0; if (b && !b.dead && !b.gone && dist(b, P) < 460) { this.bw ||= n; if (n - this.bw > 400) this.bT = n; } else this.bw = 0; return this.bT && n - this.bT < 5000; },
   /** the music, played over and over by one <audio id="bgm" loop> in index.html: a phone lets only an element that was started by a tap change its song later on */
-  cur: 'main', pos: 0, music() {
-    const a = document.getElementById('bgm'), n = performance.now(); if (!a) return; const on = this.ctx && this.mus > 0 && !document.hidden, want = this.ctx && this.bossOn() ? 'boss' : 'main'; let v = clamp(this.mus, 0, 1) ** .6;
-    this.main ||= a.getAttribute('src'); if (want === this.cur) this.sw = 0; else { this.sw ||= n; const k = 1 - (n - this.sw) / 700; if (k > 0 && on && !a.paused) v *= k; else { // faded out: change the song, the usual one goes on where it was
-      if (this.cur === 'main') this.pos = a.currentTime; this.cur = want; this.sw = 0; this.mw = 0; a.src = want === 'boss' ? a.dataset.boss : this.main; const t = want === 'main' ? this.pos : 0; if (t) a.addEventListener('loadedmetadata', () => { if (this.cur === want) a.currentTime = t; }, { once: true }); } }
+  cur: null, at: {}, music() {
+    const a = document.getElementById('bgm'), n = performance.now(); if (!a) return; const on = this.ctx && this.mus > 0 && !document.hidden; let v = clamp(this.mus, 0, 1) ** .6;
+    this.main ||= a.getAttribute('src'); this.cur ||= this.main; const boss = this.ctx && this.bossOn(), want = this.ctx ? window.MUS?.song(boss) || this.main : this.main;
+    if (want === this.cur) this.sw = 0; else { this.sw ||= n; const k = 1 - (n - this.sw) / 700; if (k > 0 && on && !a.paused) v *= k; else { // faded out: change the song; the song of a map goes on where a boss broke in
+      this.at = boss ? { [this.cur]: a.currentTime } : this.at; const t = boss ? 0 : this.at[want]; if (!boss) this.at = {}; this.cur = want; this.sw = 0; this.mw = 0; a.src = want; if (t) a.addEventListener('loadedmetadata', () => { if (this.cur === want) a.currentTime = t; }, { once: true }); } }
     a.volume = v; if (!on) { if (!a.paused) a.pause(); return; } if (!a.paused || this.mw > n) return; this.mw = n + 1500; a.play()?.catch(() => { });
   },
   tick() { this.music(); },
