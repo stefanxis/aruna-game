@@ -23,8 +23,8 @@ const BR = {
   enter() { this.boss(); this.bless(); refresh(); P.hp = P.mhp; P.mp = P.mmp; for (const k in P.cds) P.cds[k] = 0; },
   step(dt) {
     if (hold(dt)) { M.b.lock = .3; return; } const D = BRC[M.c]; if (P.dead) return this.end(false);
-    if (M.ph === 'rest') { M.rt -= dt; P.inv = Math.max(P.inv || 0, .2); M.live = { mh_t: Math.ceil(M.rt), mh_o: `ถัดไป ตัวที่ ${M.i + 1}` }; if (M.rt <= 0 || S.auto.on && M.rt < 9) this.take(this.guess()); return; }
-    M.t += dt; P.mp = Math.min(P.mmp, P.mp + P.mmp * .05 * dt); const b = M.b; if (b.dead) { M.sp.push(Math.round((M.t - M.b0) * 10) / 10); M.i++; G.tele = []; for (const m of foesLeft()) m.gone = 1; UI.boss = null; if (M.i >= D.c) return this.end(true); M.ph = 'rest'; M.rt = 12; M.pick = [...shuffle(Object.keys(BRA).filter(k => k !== 'heal')).slice(0, 2)]; M.pick.unshift('heal'); if (!G.fast) after(.7, () => { if (M?.k === 'br' && M.ph === 'rest') UI.open('brpick'); }); return; }
+    if (M.ph === 'rest') { if (!modeHold()) M.rt -= dt; P.inv = Math.max(P.inv || 0, .2); M.live = { mh_t: Math.ceil(M.rt), mh_o: `ถัดไป ตัวที่ ${M.i + 1}` }; if (M.rt <= 0 || S.auto.on && M.rt < 9) this.take(this.guess()); return; }
+    M.t += dt; P.mp = Math.min(P.mmp, P.mp + P.mmp * .05 * dt); const b = M.b; if (b.dead) { M.sp.push(Math.round((M.t - M.b0) * 10) / 10); M.i++; G.tele = []; for (const m of foesLeft()) m.gone = 1; UI.boss = null; if (M.i >= D.c) return this.end(true); M.ph = 'rest'; M.rt = 12; M.pick = [...shuffle(Object.keys(BRA).filter(k => k !== 'heal')).slice(0, 2)]; M.pick.unshift('heal'); if (!G.fast) after(.7, () => { if (M?.k === 'br' && M.ph === 'rest') modeWin('brpick'); }); return; }
     if (M.c === 'e' && M.t - M.b0 > 60) { if (!b.mad) { b.mad = 1; bigText('บอสคลั่ง!', 'สู้เกิน 1 นาที พลังโจมตีจะเพิ่มขึ้นเรื่อย ๆ'); } b.atk *= 1 + dt * .03; if (b.matk) b.matk *= 1 + dt * .03; }
     if (!b.tgt) b.tgt = P; UI.boss = b; for (const m of G.ents) if (m.kind === 'mob' && !m.boss && !m.brk) { m.brk = 1; m.atk *= .3; if (m.matk) m.matk *= .3; } M.live = { mh_t: clockS(M.t), mh_o: `บอส ${M.i + 1}${D.c < 99 ? '/' + D.c : ''}` };
   },

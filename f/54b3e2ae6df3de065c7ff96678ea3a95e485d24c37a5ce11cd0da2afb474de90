@@ -79,14 +79,20 @@ function grant(r) {
 }
 // ---------------------------------------------------------------- entering and leaving
 const modeBusy = () => { if (G.Z.D.mode || M) { UI.toast('ออกจากโหมดที่เล่นอยู่ก่อน', '#ff9aa8'); return true; } if (P.dead) { UI.toast('ต้องฟื้นก่อน'); return true; } return false; };
+/** the windows a mode opens by itself, and while what they ask for still counts */
+const MWIN = { mbless: () => M.ph === 'pick', rrpick: () => M.ph === 'pick', rrmap: () => M.ph === 'map', brpick: () => M.ph === 'rest', mres: () => M.ph === 'end' };
+/** something else is being read: a mode never takes that window away, and its own clock waits unless auto plays */
+const modeRead = () => !!UI.win && !MWIN[UI.win], modeHold = () => modeRead() && !S.auto.on;
+function modeWin(w) { if (!modeRead()) return UI.open(w); UI.later = w; UI.toast(w === 'rrmap' ? 'ปิดหน้าต่างนี้แล้วเลือกห้องต่อไปได้' : w === 'mres' ? 'จบแล้ว ปิดหน้าต่างนี้เพื่อดูผล' : 'ปิดหน้าต่างนี้แล้วเลือกพรได้', 'gold'); }
+const modeShut = () => { if (MWIN[UI.win]) UI.close(); };
 /** builds the generated zone and walks in; o = {n, lv, lvl, theme, lay, w, h, dark, solo}, H = hooks */
 function enterRoom(o, H) {
   const id = 'dyn_' + o.key; const go = () => { if (!M) return; M.moving = 1; ZONES[id] = { bots: 0, cnt: 0, mobs: [], exits: {}, dyn: 1, seed: ri(1, 1e6), ...o, mode: { noRespawn: 1, onEnter: Z => { M.moving = 0; M.Z = Z; stripBuffs(); H.enter(Z); }, onUpdate: dt => modeStep(dt, H), onKill: (m, s) => { if (M && m.kind === 'mob') H.kill?.(m, s); }, onDeath: e => modeDeath(e, H), onExit: () => { if (M && !M.moving) M = null; stripBuffs(); }, hud: () => M ? H.hud ? H.hud() : hudBase() : '', noDrop: o.noDrop, noPot: o.noPot } }; dropZone(id); enterZone(id); };
-  M.moving = 1; if (!M.ret) M.ret = { x: P.x, y: P.y, z: G.zone }; UI.close(); UI.fade(go);
+  M.moving = 1; if (M.ret) modeShut(); else { M.ret = { x: P.x, y: P.y, z: G.zone }; UI.close(); } UI.fade(go);
 }
 function stripBuffs() { for (const e of G.ents.concat(P)) if (e.buffs?.length) e.buffs = e.buffs.filter(b => !String(b.id).startsWith('md_')); refresh(); }
 function leaveMode() {
-  if (!M || M.leaving) return; M.leaving = 1; const r = M.ret; UI.close(); UI.fade(() => { M = null; if (P.dead) rise(P, 1); const z = r && ZONES[r.z] && !ZONES[r.z].dyn ? r.z : ZONES[S.last] && !ZONES[S.last].dyn ? S.last : 'town'; enterZone(z, null, r && r.z === z && !solidAt(getZone(z), r.x, r.y) ? { x: r.x, y: r.y } : null); P.hp = Math.max(P.hp, P.mhp * .5); save(); });
+  if (!M || M.leaving) return; M.leaving = 1; const r = M.ret; modeShut(); UI.fade(() => { M = null; if (P.dead) rise(P, 1); const z = r && ZONES[r.z] && !ZONES[r.z].dyn ? r.z : ZONES[S.last] && !ZONES[S.last].dyn ? S.last : 'town'; enterZone(z, null, r && r.z === z && !solidAt(getZone(z), r.x, r.y) ? { x: r.x, y: r.y } : null); P.hp = Math.max(P.hp, P.mhp * .5); save(); });
 }
 function fall(e) { e.dead = true; e.hp = 0; e.dt = 0; e.path = e.tgt = e.cmd = e.casting = null; e.buffs = []; e.st = {}; e.kx = e.ky = 0; setAnim(e, 'die'); for (const m of G.ents) if (m.tgt === e) { m.tgt = null; if (m.thr) delete m.thr[e.id]; } if (e === P) Snd.play('die'); }
 function rise(e, k = 1) { e.dead = false; e.gone = false; e === P ? refresh() : heroStats(e); M?.buff?.(e); e.hp = Math.round(e.mhp * k); e.mp = Math.round(e.mmp * k); e.lock = 0; e.adur = 0; e.casting = null; setAnim(e, 'idle'); e.inv = 3; fx('respawn', 0, 0, { follow: e }); }
@@ -97,7 +103,7 @@ function modeStep(dt, H) {
   H.step(dt);
 }
 /** the match or run is over: show the result, then return by itself */
-function endMode(title, good, rows, loot, extra = '') { M.ph = 'end'; M.end = 25; M.live = {}; for (const e of G.ents) if (e.team && e !== P && e.kind !== 'npc') { e.tgt = null; if (e.kind === 'mob') e.gone = 1; } G.tele = []; G.shots = []; M.res = { title, good, rows, loot, extra, k: M.k, again: M.again }; if (P.dead) rise(P, .6); Snd.play(good ? 'level' : 'fail'); UI.dirty = 1; save(); if (!G.fast) setTimeout(() => { if (M?.res) UI.open('mres'); }, 700); }
+function endMode(title, good, rows, loot, extra = '') { M.ph = 'end'; M.end = 25; M.live = {}; for (const e of G.ents) if (e.team && e !== P && e.kind !== 'npc') { e.tgt = null; if (e.kind === 'mob') e.gone = 1; } G.tele = []; G.shots = []; M.res = { title, good, rows, loot, extra, k: M.k, again: M.again }; if (P.dead) rise(P, .6); Snd.play(good ? 'level' : 'fail'); UI.dirty = 1; save(); if (!G.fast) setTimeout(() => { if (M?.res) modeWin('mres'); }, 700); }
 const hudBase = (o = '') => M.ph === 'end' ? `<div class="mh"><b>${esc(M.res.title)}</b><span>กลับอัตโนมัติใน <i id="mh_t"></i></span><button data-a="open:mres">ดูผล</button><button data-a="md:leave">ออก</button></div>` : `<div class="mh"><b>${esc(M.n)}</b><span class="tm" id="mh_t"></span><span id="mh_o"></span><button data-a="md:leave">ออก</button></div>${o}`;
 const tough = (m, h = 1, a = 1) => { m.mhp = Math.max(1, Math.round((m.mhp || m.hp) * h)); m.hp = m.mhp; m.atk *= a; if (m.matk) m.matk *= a; return m; };
 /** a monster at a free spot; k = species, o = {lv, hp, atk, name, boss, add, at} */
@@ -233,7 +239,7 @@ const FL = {
   kill(m) { if (M.done || M.ph !== 'run') return; if (M.obj === 'kill' && !m.add || M.obj === 'elite' && m.elite || M.obj === 'boss' && m === M.b) M.cnt++; },
   death(e) { runDeath(e, () => { M.fall = 1; FL.over('หมดแรงกลางทาง'); }); },
   step(dt) {
-    runRevive(dt); if (M.ph === 'pick') { M.pt -= dt; M.live = { mh_t: clockS(M.pt), mh_o: 'เลือกพร' }; if (M.pt <= 0 || S.auto.on && M.pt < 24) FL.take(pick(M.picks)); return; }
+    runRevive(dt); if (M.ph === 'pick') { if (!modeHold()) M.pt -= dt; M.live = { mh_t: clockS(M.pt), mh_o: 'เลือกพร' }; if (M.pt <= 0 || S.auto.on && M.pt < 24) FL.take(pick(M.picks)); return; }
     M.t -= dt; if (M.t <= 0) return FL.over('หมดเวลา'); if (M.mods.includes('calm') && !P.dead && (M.hl = (M.hl || 0) - dt) < 0) { M.hl = 1; P.hp = Math.min(P.mhp, P.hp + P.mhp * .01); }
     if (M.obj === 'wave' && !M.done && !P.dead && !foesLeft().length && (M.wt -= dt) < 0) { if (M.wv >= 3) M.cnt = 3; else { M.cnt = M.wv++; M.wt = 1.5; bigText('คลื่นที่ ' + M.wv); const n = 3 + M.wv; for (let i = 0; i < n; i++) M.add(M.kinds[i % 3], { near: 420, hunt: 1, hp: M.base.hp * .85 }); } }
     for (const c of M.chests) if (!c.got && !P.dead && dist(P, c) < 26) FL.open(c); if (M.obj !== 'exit' && !M.done && M.cnt >= M.need) FL.finish();
@@ -243,7 +249,7 @@ const FL = {
     const f = M.f, m = Md(); Snd.play('portal'); if (M.k === 'tow') { const t = m.tow; t.best = Math.max(t.best, f); if (f > t.wf) { t.wf = f; M.loot.push(...grant(towReward(f))); UI.toast(`ผ่านชั้น ${f} รับรางวัลประจำสัปดาห์`, 'gold'); } { const w = DDF.s().tw; if (f % 5 === 0 && f > (w[M.df] || 0)) { w[M.df] = f; if (M.df) { const lv = Math.min(towLv(f), S.lv + 5); M.loot.push(...grant({ gold: goldU(lv) * DDF.cur().g, gear: [DDF.item(lv, M.df)] })); } } } if (f >= TOWER_MAX) return FL.over('พิชิตยอดหอคอย', 1); if (f % 10 === 0) UI.sys(`★ บันทึกจุดพักหอคอยที่ชั้น ${f}`); P.hp = Math.max(P.hp, P.mhp * .7); return FL.pick(); }
     m.inf.best = Math.max(m.inf.best, f); const lv = Math.min(M.lv, S.lv + 5); const g = DDF.cur().g, s = DDF.s().inf; s[M.df] = Math.max(s[M.df] || 0, f); grant({ gold: goldU(lv) * .7 * g, xp: xpU(lv) * .5 * g, jx: xpU(lv) * .5 * g, it: f % 5 === 0 ? { chest2: 1, ore: 3 } : {}, gear: f % 5 === 0 && M.df ? [DDF.item(lv, M.df)] : [] }); FL.pick();
   },
-  pick() { M.ph = 'pick'; M.pt = 30; M.picks = boonPick(); for (const e of foesLeft()) e.gone = 1; P.tgt = null; UI.open('mbless'); },
+  pick() { M.ph = 'pick'; M.pt = 30; M.picks = boonPick(); for (const e of foesLeft()) e.gone = 1; P.tgt = null; modeWin('mbless'); },
   take(k) { if (!M || M.ph !== 'pick' || !M.picks.includes(k)) return; if (BLESS[k].one) { M.lives++; P.hp = P.mhp; P.mp = P.mmp; } else M.bl[k] = (M.bl[k] || 0) + 1; Snd.play('buff'); floorNext(); },
   over(why, good) { const tow = M.k === 'tow', d = M.ph === 'pick' || good ? M.f : M.f - 1; endMode(why || 'จบการสำรวจ', !!good || d > 0, null, tow ? M.loot.slice(-12) : [], `ผ่าน ${d} ชั้น · ปราบ ${S.kills - M.k0} ตัว · ทองที่ได้ ${fmt(Math.max(0, S.gold - M.gold0))} · สถิติสูงสุด ชั้น ${tow ? Md().tow.best : Md().inf.best}<br>ของที่เก็บระหว่างทางอยู่ในกระเป๋าแล้ว`); },
   hud() { if (M.ph === 'end') return hudBase(); return `<div class="mh"><b>ชั้น ${M.f}</b><span class="tm" id="mh_t"></span><span id="mh_o"></span><span>ฟื้นได้ <i id="mh_l">${M.lives}</i></span>${M.ph === 'pick' ? '<button data-a="open:mbless">เลือกพร</button>' : ''}<button data-a="md:leave">ออก</button></div>${M.mods.length ? `<div class="mm">${M.mods.map(m => `<span title="${MODS[m].d}">${MODS[m].n}</span>`).join('')}</div>` : ''}`; },

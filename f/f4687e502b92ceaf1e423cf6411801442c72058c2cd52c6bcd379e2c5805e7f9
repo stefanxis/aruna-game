@@ -6,8 +6,6 @@
 #quest .ng{position:relative;display:block;font-style:normal;font-size:12px;line-height:18px;margin-top:2px;padding-bottom:3px;color:#9af0e0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#quest .ng u{position:absolute;left:0;bottom:0;height:2px;background:#58d8c8}.mob #quest .ng{font-size:11px;line-height:15px;margin-top:0}
 #hud:has(.ng) :is(#party,#f_q){margin-top:23px}.mob #hud:has(.ng) #party{margin-top:20px}:is(.pc.inmode,.pc.hq) #hud:has(.ng) :is(#party,#f_q),.mob #hud:has(#modehud:not([hidden])) #party{margin-top:0}
 .wkr{margin-bottom:10px}.wkr h3{display:flex;align-items:center;gap:6px;margin:0 0 4px}.wkr p{margin:0 0 6px}
-.nw_spd{background-image:url(../assets/news/spd.webp)}
-.nw_zoom{background-image:url(../assets/news/zoom.webp)}
 .nw_qst{background-image:url(../assets/news/qst.webp)}
 .nw_hold{background-image:url(../assets/news/hold.webp)}
 .nw_warp{background-image:url(../assets/news/warp.webp)}
@@ -20,3 +18,4 @@
 .nw_wing{background-image:url(../assets/news/wing.webp)}
 .nw_talk{background-image:url(../assets/news/talk.webp)}
 .nw_draw{background-image:url(../assets/news/draw.webp)}
+.nw_pick{background-image:url(../assets/news/pick.webp)}

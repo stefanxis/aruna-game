@@ -49,9 +49,9 @@ const RRUN = {
   /** raise a random blessing one step */
   train() { const L = Object.keys(M.bs).filter(k => M.bs[k] < 2); if (!L.length) return UI.toast('ยังไม่มีพรที่อัปขั้นได้'); const k = pick(L); this.gain(k, M.bs[k] + 1); UI.toast(`${RRF[k.slice(0, -1)].L[+k.slice(-1)][0]} เป็นขั้น${RRT[M.bs[k]]}`, '#ffd860'); },
   // ---------------- choices
-  ask(q) { M.q = q; M.ph = 'pick'; M.wt = 0; if (!G.fast) after(.35, () => { if (M?.k === 'rr' && M.ph === 'pick') UI.open('rrpick', UI.win === 'rrpick'); }); },
+  ask(q) { M.q = q; M.ph = 'pick'; M.wt = 0; if (!G.fast) after(.35, () => { if (M?.k === 'rr' && M.ph === 'pick') UI.win === 'rrpick' ? UI.open('rrpick', true) : modeWin('rrpick'); }); },
   take(i) { if (M?.k !== 'rr' || M.ph !== 'pick') return; const o = M.q.o[i]; if (!o || o.off || o.p > M.coin) return; M.wt = 0; if (o.p) { M.coin -= o.p; Snd.play('coin'); } M.q.re = 0; const q = M.q; o.f(); if (o.stay && M.ph === 'pick' && M.q === q) { o.off = 1; if (UI.win === 'rrpick') UI.open('rrpick', true); } else if (M.q === q) this.done(); },
-  done() { M.q = null; if (UI.win === 'rrpick') UI.close(); M.ph = 'map'; M.wt = 0; for (const e of G.ents) if (e.rr) e.gone = 1; if (!G.fast) after(.4, () => { if (M?.k === 'rr' && M.ph === 'map') UI.open('rrmap'); }); },
+  done() { M.q = null; if (UI.win === 'rrpick') UI.close(); M.ph = 'map'; M.wt = 0; for (const e of G.ents) if (e.rr) e.gone = 1; if (!G.fast) after(.4, () => { if (M?.k === 'rr' && M.ph === 'map') modeWin('rrmap'); }); },
   prize(min, coins, t) { const c = this.coin(coins); this.ask({ t, d: `ได้ ${c} เศษดาว เลือกพร 1 อย่าง`, o: [...this.roll(3, min).map(([k, r]) => this.card(k, r)), { n: 'ไม่เอาพร', d: 'รับ 15 เศษดาวแทน', i: 'rr_coin', v: .1, f: () => this.coin(15) }] }); },
   leave: () => ({ n: 'ไปต่อ', d: '', i: 'rr_door', v: .3, f() { } }),
   shop() { const h = this.cost(30), t = this.cost(45); this.ask({ t: 'พ่อค้าใต้ดิน', d: 'ซื้อได้หลายอย่าง เศษดาวใช้ได้แค่ในรอบนี้', o: [...this.roll(3).map(([k, r]) => { const c = this.card(k, r, null, this.cost(RRP[r])); c.stay = 1; c.v += 2; return c; }), { n: 'ยารักษา', d: 'ฟื้น HP 30%', i: 'hp4', p: h, stay: 1, v: P.hp < P.mhp * .6 ? 9 : .1, f: () => this.mend(.3) }, { n: 'ลับพร', d: 'พรสุ่ม 1 อย่างขึ้น 1 ขั้น', i: 'rr_up', p: t, stay: 1, v: 1.5, f: () => this.train() }, this.leave()] }); },
