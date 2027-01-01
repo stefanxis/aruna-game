@@ -1,0 +1,37 @@
+// What changed in each version, with a picture: shown once when a hero enters the game after an update, and any time from the settings.
+// A release adds its entry at the top (newest first); pictures are .nw_<key> in css/news.css. Entry: [version, date, [[picture, heading, details…]…]]
+'use strict';
+const NEWS = {
+  KEY: 'aruna_news', KEEP: 6, want: 0,
+  L: [
+    [123, '1 ม.ค. 2570', [
+      ['gwar', 'สงครามกิลด์สนุกขึ้นและคุ้มขึ้น', 'ที่เลเวลสูงเดิมบางศึกจบในครึ่งนาที ตอนนี้ประตู องครักษ์ ผลึก และอสูรทนขึ้นตามเลเวลตั้งแต่ Lv.60', 'ชนะสงครามได้อุปกรณ์ 1 ชิ้น ใน 5 ศึกแรกของวัน', 'ศึกตัดกำลังเพิ่มตั๋วคืนชีพจาก 3 เป็น 5 ใบต่อคน'],
+      ['inv', 'ศึกป้องกันเมือง', 'รอบจริงไม่กินจำนวนรอบซ้อมของวันแล้ว ซ้อมรับรางวัลเต็มได้ครบ 3 รอบเสมอ', 'รอบจริงเปิดทุก 2 ชั่วโมง ครั้งละ 20 นาที'],
+      ['news', 'หน้าประกาศอัปเดต', 'เข้าเกมหลังอัปเดตจะเห็นว่ามีอะไรเปลี่ยนบ้าง เปิดดูย้อนหลังได้ที่ ตั้งค่า'],
+    ]],
+    [122, '1 ม.ค. 2570', [
+      ['brush', 'บอสรัชไม่มีที่สิ้นสุด', 'ตั้งแต่บอสตัวที่ 9 แต่ละตัวแรงขึ้นทบกัน 10% และจะคลั่งเมื่อสู้ตัวเดียวเกิน 1 นาที'],
+      ['hunt', 'ห้องลับ', 'รางวัลเต็มวันละ 3 ห้อง หลังจากนั้นได้น้อยลง', 'เศษแผนที่ในตลาดราคาตามเลเวลของคุณ'],
+    ]],
+    [121, '1 ม.ค. 2570', [
+      ['today', 'วันนี้ทำอะไรดี', 'หน้ากิจกรรมประจำวันบอกครบว่าโหมดไหนยังเหลือรางวัลเต็มกี่รอบ กดแล้วไปได้เลย'],
+      ['dun', 'ความยาก 5 ระดับ', 'ปกติ ยาก ฝันร้าย นรก วันสิ้นแสง ยิ่งยากของยิ่งหายาก และยิ่งเลเวลสูงระดับบนยิ่งท้าทาย', 'ใช้ได้กับดันเจี้ยนไอเทม ไร้สิ้นสุด หอคอย บอสรัช เวิลด์บอส และบอสท้าทาย'],
+    ]],
+  ],
+  get top() { return this.L[0][0]; },
+  seen() { return +lsGet(this.KEY) || 0; },
+  tick() {
+    if (!this.want || performance.now() < this.want) return; if (!S || G.title || this.seen() >= this.top) { this.want = 0; return; }
+    if (UI.win || P.dead || M || G.halt || document.querySelector('#zload:not([hidden])')) { this.want = performance.now() + 1500; return; } this.want = 0; UI.open('news');
+  },
+};
+UI.titles.news = 'มีอะไรใหม่';
+UI.w_news = () => {
+  const old = NEWS.was ??= NEWS.seen(); /* the red marks stay while this session lasts */ lsSet(NEWS.KEY, NEWS.top);
+  return NEWS.L.slice(0, NEWS.KEEP).map(([v, d, T], i) => `<section class="nws"><h3>เวอร์ชัน ${v}<small>${d}</small>${old && v > old || !old && !i ? '<em>ใหม่</em>' : ''}</h3>${T.map(([p, h, ...t]) => `<article><i class="nwp nw_${p}" role="img" aria-label="ภาพ${esc(h)}"></i><div><b>${esc(h)}</b><ul>${t.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></article>`).join('')}</section>`).join('');
+};
+{
+  const g0 = title.go; title.go = function () { const r = g0.apply(this, arguments); if (S.lv < 2 && !S.kills) lsSet(NEWS.KEY, NEWS.top); /* nothing is news to a first hero */ else NEWS.want = performance.now() + 1200; return r; };
+  const u0 = update; update = function (dt) { u0(dt); NEWS.tick(); };
+  const w0 = UI.w_set; UI.w_set = function () { return w0.call(this).replace('<button class="btn" data-a="open:help">', '<button class="btn" data-a="open:news">มีอะไรใหม่</button>$&'); };
+}
