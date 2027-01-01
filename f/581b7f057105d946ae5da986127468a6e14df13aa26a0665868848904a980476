@@ -1,0 +1,33 @@
+// Three saved builds: worn gear, stat and skill points, hotbar, auto skills and runes, switched with one press.
+'use strict';
+const LDO = {
+  N: ['ล่ามอนสเตอร์', 'สู้บอส', 'ประลอง'],
+  /** S.ldo[i] = { c: class, eq: { slot: item id }, sk, st, bar, au: auto skills, b: build, h: bar by hand, ru: runes, ar: arrows } */
+  has(id) { return !!S.ldo?.some(o => o && Object.values(o.eq).includes(id)); },
+  get L() { return S.ldo ||= [null, null, null]; },
+  tot: s => STATS.reduce((a, k) => { for (let v = 5; v < s[k]; v++) a += statCost(v); return a; }, 0), sum: o => Object.values(o).reduce((a, b) => a + b, 0),
+  put(i) {
+    const eq = {}; for (const k in S.eq) if (S.eq[k]) eq[k] = S.eq[k].id;
+    this.L[i] = { c: S.cls, eq, sk: { ...S.sk }, st: { ...S.st }, bar: [...S.bar], au: { ...S.auto.sk }, b: S.build, h: S.barHand | 0, ru: [...RS(S).on], ar: S.arw }; S.ldn = i; Snd.play('equip'); UI.toast(`บันทึกชุด${this.N[i]}แล้ว`, 'gold'); save(); UI.dirty = 1;
+  },
+  use(i) {
+    const o = this.L[i]; if (!o) return UI.toast('ยังไม่ได้บันทึกชุดนี้'); if (M?.k === 'pvp' || G.trial) return UI.toast('สลับชุดในสนามประลองไม่ได้', '#ff9aa8'); if (P.dead || P.casting) return UI.toast('ตอนนี้สลับชุดไม่ได้', '#ff9aa8'); let miss = 0, sk = 1;
+    for (const k in SLOTS) { const id = o.eq[k], cur = S.eq[k]; if (id == null || cur?.id === id) continue; const it = S.bag.find(x => x.id === id); if (!it || !canWear(it) || TIER_LV[it.t] > S.lv) { miss++; continue; } S.bag.splice(S.bag.indexOf(it), 1); if (cur) S.bag.push(cur); S.eq[k] = it; }
+    const pts = this.sum(S.sk) + S.skp, sp = this.tot(S.st) + S.sp, u = this.sum(o.sk), v = this.tot(o.st);
+    if (o.c === S.cls && u <= pts && v <= sp) { S.sk = { ...o.sk }; S.skp = pts - u; S.st = { ...o.st }; S.sp = sp - v; S.bar = o.bar.map(x => S.sk[x] > 0 ? x : null); S.auto.sk = { ...o.au }; S.build = o.b; S.barHand = o.h; } else sk = 0;
+    const R = RS(S); if (o.ru) R.on = o.ru.map(x => x != null && R.L.some(r => r.id === x) ? x : null); if (o.ar && 'arw' in S) S.arw = o.ar; S.ldn = i; endSong(P); refresh(); if (S.auto.on && S.auto.up) autoBuild();
+    Snd.play('equip'); fx('levelup', 0, 0, { follow: P }); UI.toast(`สลับเป็นชุด${this.N[i]}${miss ? ` หาอุปกรณ์ไม่พบ ${miss} ชิ้น` : ''}${sk ? '' : ' สกิลคงเดิมเพราะเปลี่ยนคลาสหรือรีเซ็ตแล้ว'}`, miss || !sk ? '#ffd860' : 'gold'); save(); UI.dirty = 1;
+  },
+};
+UI.titles.ldo = 'ชุดที่บันทึกไว้';
+UI.w_ldo = () => `<p class="dim">เก็บอุปกรณ์ รูน แต้มสเตตัส แต้มสกิล และแถบสกิลที่ใช้อยู่ตอนนี้ แล้วสลับได้ในปุ่มเดียว${onPC() ? ' หรือกด Alt+1 ถึง 3' : ''} ปุ่มขายทั้งหมดและขายของด้อยจะไม่ขายของในชุดเหล่านี้</p><div class="ldl">${LDO.N.map((n, i) => { const o = LDO.L[i], g = o ? Object.keys(SLOTS).map(k => find$(o.eq[k])) : []; return `<article class="${S.ldn === i && o ? 'on' : ''}"><h4>${n}${S.ldn === i && o ? ' <small>ใช้อยู่</small>' : ''}</h4>${o ? `<div class="ldg">${g.map(x => x ? `<span style="border-color:${RAR[x.r].c}">${ic(itemIcon(x), 32)}</span>` : '<span></span>').join('')}</div><div class="ldg">${o.bar.map(x => x && SKILLS[x] ? skIc(x, 30) : '<span></span>').join('')}</div>` : '<p class="dim">ว่าง</p>'}<div class="btns">${o ? `<button class="btn gold" data-a="ldu:${i}">ใช้ชุดนี้</button>` : ''}<button class="btn" data-a="lds:${i}">${o ? 'บันทึกทับ' : 'บันทึกชุดตอนนี้'}</button></div></article>`; }).join('')}</div>`;
+ACTS.ldu = i => { LDO.use(+i); if (UI.win === 'ldo') UI.open('ldo', true); }; ACTS.lds = i => { LDO.put(+i); UI.open('ldo', true); };
+{
+  const b0 = UI.w_bag; UI.w_bag = function () { return b0.call(this).replace('<button class="btn" data-a="open:smith">โรงตีเหล็ก</button>', '<button class="btn" data-a="open:ldo">ชุดที่บันทึก</button>$&'); };
+  const s0 = UI.w_skill; UI.w_skill = function () { return s0.call(this) + '<div class="btns"><button class="btn" data-a="open:ldo">ชุดที่บันทึก</button></div>'; };
+  addEventListener('keydown', e => { if (e.altKey && /^Digit[1-3]$/.test(e.code) && S && !G.title && !e.repeat && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName)) { e.preventDefault(); e.stopImmediatePropagation(); LDO.use(+e.code[5] - 1); } }, true);
+}
+/** gear that no button may sell by itself: locked by the player, legendary, with cards, or part of a saved build */
+const keepG = i => !!(i.lock || i.lg || i.cards?.length || LDO.has(i.id));
+/** only the player locks gear. Once per hero: take off the locks the game used to put on by itself */
+{ const g0 = title.go; title.go = function () { g0.call(this); if (!S || S.nolk) return; S.nolk = 1; for (const i of [...S.bag, ...Object.values(S.eq)]) if (i?.lock && (i.lg || LDO.has(i.id))) i.lock = 0; }; }

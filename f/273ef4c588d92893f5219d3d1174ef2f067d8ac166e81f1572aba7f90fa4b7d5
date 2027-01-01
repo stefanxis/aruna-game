@@ -4,8 +4,8 @@ GOODS.bagscroll = { n: 'คัมภีร์ขยายกระเป๋า',
 GOODS.classscroll = { n: 'คัมภีร์เปลี่ยนคลาส', d: 'เปลี่ยนเป็นคลาสอื่น ต้องมีเลเวล 50 และ Job 50 ของยังอยู่ครบ แต่เลเวล สเตตัส และสกิลเริ่มใหม่', p: 150000 };
 // ---------------------------------------------------------------- selling many at once
 const junkP = k => !GOODS[k] && goodOf(k).s || 0, MS = { on: 0, s: new Set(), ask: 0 };
-/** gear that "select all" takes: nothing locked, legendary powers and pieces with cards stay */
-const msFree = i => !i.lock && !i.lg && !i.cards?.length;
+/** gear that "select all" takes: see keepG in loadout.js */
+const msFree = i => !keepG(i);
 /** what the shop pays. A key is a letter and an id: g gear, i goods, c card, r rune, o costume, p pet */
 const shopGood = k => MATS[k] && !GOODS[k] ? MATS[k].s : GOODS[k]?.p > 0 ? GOODS[k].p * .25 : gVal(k) * .2;
 function shopVal(key, n = 1) {
@@ -42,7 +42,7 @@ Object.assign(ACTS, {
 {
   const b0 = UI.w_bag; UI.w_bag = function () {
     const d = document.createElement('div'); d.innerHTML = b0.call(this); const foot = d.querySelector('.bfoot'); let w = foot?.querySelector('.wide'); if (!foot) return d.innerHTML; const T = this.bt || 'all'; if (!w && !MS.on && !MS.ask) { foot.insertAdjacentHTML('beforeend', '<i class="wide"></i>'); w = foot.querySelector('.wide'); }
-    if (MS.ask) { const q = msSum(new Set(msAll())); foot.innerHTML = `<div class="msa"><p>ขายทั้งหมด ${fmt(q.n + q.m)} ชิ้น ได้ <b class="gold">${fmt(q.g)}</b> ทอง<br>${RAR.map((r, i) => q.r[i] ? `<b style="color:${r.c}">${r.n} ${q.r[i]}</b>` : '').filter(Boolean).join(' · ')}${q.m ? ` อื่นๆ ${fmt(q.m)}` : ''}</p><small>${T === 'all' ? 'ขายอุปกรณ์และวัตถุดิบมอน ไม่ขายของล็อก ใส่การ์ด ตำนาน ตั๋ว และเหรียญ' : T === 'gear' ? 'ของที่ล็อก ใส่การ์ด และของในตำนานจะไม่ถูกขาย' : 'ขายทุกอย่างในแท็บนี้ที่ไม่ได้สวมหรือใช้อยู่'}</small><div class="msb"><button class="btn gold" data-a="msyes">ขายเลย</button><button class="btn" data-a="msoff">ไม่ขาย</button></div></div>`; return d.innerHTML; }
+    if (MS.ask) { const q = msSum(new Set(msAll())); foot.innerHTML = `<div class="msa"><p>ขายทั้งหมด ${fmt(q.n + q.m)} ชิ้น ได้ <b class="gold">${fmt(q.g)}</b> ทอง<br>${RAR.map((r, i) => q.r[i] ? `<b style="color:${r.c}">${r.n} ${q.r[i]}</b>` : '').filter(Boolean).join(' · ')}${q.m ? ` อื่นๆ ${fmt(q.m)}` : ''}</p><small>${T === 'all' ? 'ขายอุปกรณ์และวัตถุดิบมอน ไม่ขายของล็อก ใส่การ์ด ตำนาน ชุดที่บันทึก ตั๋ว และเหรียญ' : T === 'gear' ? 'ของที่ล็อก ใส่การ์ด ของในตำนาน และชุดที่บันทึกจะไม่ถูกขาย' : 'ขายทุกอย่างในแท็บนี้ที่ไม่ได้สวมหรือใช้อยู่'}</small><div class="msb"><button class="btn gold" data-a="msyes">ขายเลย</button><button class="btn" data-a="msoff">ไม่ขาย</button></div></div>`; return d.innerHTML; }
     if (!MS.on) { if (w) w.outerHTML = `<div class="msb"><button class="btn" data-a="msgo">เลือกขาย</button>${T === 'all' || T === 'gear' ? '<button class="btn" data-a="sellgear">ขายของด้อย</button>' : ''}<button class="btn" data-a="msall">ขายทั้งหมด</button></div>`; return d.innerHTML; }
     d.querySelectorAll('.inv .slot[data-a]').forEach(e => {
       const [a, v] = e.dataset.a.split(':'), p = { sel: 'g', use: 'i', bpc: 'c', bpr: 'r', bcos: 'o' }[a], k = p && p + v, lk = k && !shopHave(k); e.classList.remove('sel'); e.dataset.a = k ? 'mst:' + k : 'msno'; if (!k || lk) e.classList.add(k?.[0] === 'g' && find$(+v)?.lock ? 'mslk' : 'msx'); else { const on = MS.s.has(k); e.setAttribute('aria-pressed', on); e.insertAdjacentHTML('beforeend', `<i class="msk${on ? ' on' : ''}"></i>`); if (on) e.classList.add('mso'); }

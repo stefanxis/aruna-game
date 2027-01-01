@@ -1,0 +1,47 @@
+// The wandering trader: turns up now and then on any map of both worlds with a few very strong pieces. AI players walk over and buy too;
+// a piece somebody took is gone. Kept with the save, so leaving the map and coming back finds the same trader with the same wares.
+'use strict';
+if (!META.npc.includes('peddler')) META.npc.push('peddler');
+NPCS.peddler = { n: 'พ่อค้าเร่ราเชน', role: 'ของดีค่าพลังโหด', say: 'ของข้ามีชิ้นเดียวทุกอย่าง ช้าไปคนอื่นหยิบไปก่อนนะ', act: ['open:peddler', 'ดูสินค้า'] };
+const PD = {
+  N: 6, STAY: 7 * 6e4, e: null, z: null, bt: 0,
+  gap: () => rnd(20, 35) * 6e4,
+  /** one very strong piece: every number is rolled on its own and may pass the usual limit */
+  item(s) {
+    const top = BG.top(S.lv), it = mkItem(S.lv, rnd() < .4 ? 4 : 3, s); it.id = 0; it.t = clamp(top + (rnd() < .2 ? 1 : 0), 0, TIER_LV.length - 1); it.r = Math.max(3, it.r); it.up = clamp(4 + Math.floor(rnd() ** 1.4 * 9), 4, 12); it.slots = it.s === 'weapon' ? ri(1, 3) : rnd() < .7 ? 1 : 0;
+    const hi = o => Math.max(1, Math.round(OPTS[o][3] * rnd(.8, 1.5))), mg = magicUser(S), bad = mg ? ['atkp', 'str', 'aspdp', 'crit', 'physp', 'steal', 'hit'] : ['matkp', 'int', 'magicp', 'castp', 'vctp', 'spp'], A = shuffle(OPT1.filter(k => !bad.includes(k))), X = shuffle(XOPT.filter(k => !bad.includes(k)));
+    it.o = A.slice(0, it.r).map(k => [k, hi(k)]); it.x = X.slice(0, ri(1, xMax(it))).map(k => [k, hi(k)]); if (it.t > 2 && rnd() < .6) it.af = [S.cls, pick(AFFIX[S.cls])[0], ri(2, 3)]; return it; },
+  make(z, p) { const L = ['weapon', ...shuffle(Object.keys(SLOTS)).slice(0, this.N - 1)].map(s => { const it = this.item(s); return { it, p: mkRound(MK.gear(it) * rnd(.45, .85)) }; }); return { z, x: Math.round(p.x), y: Math.round(p.y), till: Date.now() + this.STAY, L, next: 0 }; },
+  ok: d => !d || typeof d === 'object' && Number.isFinite(d.next) && (!d.L || Array.isArray(d.L) && d.L.every(q => q && q.it && SLOTS[q.it.s] && RAR[q.it.r] && q.p > 0)),
+  open: () => S.pd?.L && S.pd.z === G.zone && Date.now() < S.pd.till,
+  show() { const d = S.pd; if (this.e && !this.e.gone && G.ents.includes(this.e)) return; this.z = G.Z; const e = this.e = { id: EID++, kind: 'npc', k: 'peddler', name: NPCS.peddler.n, x: d.x, y: d.y, r: 10, h: 46, at: rnd(1), anim: 'idle', buffs: [], st: {}, flash: 0 }; IMG.n_peddler; G.ents.push(e); fx('poof', e.x, e.y); this.bt = G.t + rnd(40, 65); },
+  leave(q) { const d = S.pd, e = this.e; if (e && G.ents.includes(e)) { fx('poof', e.x, e.y); e.gone = 1; G.ents = G.ents.filter(x => x !== e); if (q) UI.sys('พ่อค้าเร่ราเชนเก็บของออกเดินทางต่อแล้ว'); } this.e = null; for (const b of SIM.L) b.pdl = null; S.pd = { next: Date.now() + this.gap() }; if (UI.win === 'peddler') UI.close(); },
+  tick() {
+    if (!S || G.title || G.trial || !G.Z) return; if (!this.ok(S.pd)) S.pd = null; const now = Date.now(), d = S.pd ||= { next: now + rnd(4, 8) * 6e4 };
+    if (d.L) {
+      if (now >= d.till || d.till - now > this.STAY + 6e4) return this.leave(d.z === G.zone); if (d.z !== G.zone) { this.e = null; return; } this.show();
+      if (G.t > this.bt && UI.win !== 'npc') { this.bt = G.t + rnd(35, 70); this.call(); } return;
+    }
+    if (d.next - now > 36 * 6e4) d.next = now + this.gap(); if (now < d.next || G.Z.D.dyn || G.Z.D.mode || M || P.dead || G.fast) return;
+    const p = HAP.spot(120, 260) || HAP.spot(60, 330, P, 0); if (!p) return; S.pd = this.make(G.zone, p); this.show(); Snd.play('quest', .7); UI.toast('พ่อค้าเร่มาถึงแผนที่นี้ อยู่ 7 นาที', 'gold'); UI.sys(`★ พ่อค้าเร่ราเชนปรากฏตัวที่${G.Z.D.n} มีของค่าพลังโหด ${this.N} ชิ้น ใครถึงก่อนได้ก่อน`); save(); },
+  /** an AI player of this map sets off to buy something */
+  call() { const e = this.e, L = S.pd.L.filter(q => !q.by); if (!L.length || SIM.L.some(b => b.pdl)) return; const B = SIM.L.filter(b => b.rec && !b.dead && !b.gone && !b.party && !b.vend && !b.out && !b.duel && !b.pk && !b.casting && !b.tgt?.boss && dist(b, e) < 900).sort((a, b) => dist(a, e) - dist(b, e)).slice(0, 6); const b = pick(B); if (b) b.pdl = { t: 40 }; },
+  /** the piece leaves the pack for good */
+  took(b) { const L = S.pd.L.filter(q => !q.by); if (!L.length) return; const q = pick(L), r = b.rec; q.by = b.name; if (r) { BG.own(r); const pay = Math.min(r.au, q.p); MK.took({ it: q.it, p: pay }, r, 1); } say(b, pick(['ชิ้นนี้ข้าจอง!', 'ได้ของดีแล้ว', 'รีบซื้อก่อนหมด', 'คุ้มมากชิ้นนี้']), 3.5); fx('collect', b.x, b.y); UI.sys(`${b.name} ซื้อ [+${q.it.up} ${itemName(q.it)}] จากพ่อค้าเร่ไปแล้ว`); if (UI.win === 'peddler') UI.open('peddler', true); save(); },
+};
+{
+  const b0 = botAI; botAI = function (e, dt) {
+    const o = e.pdl; if (!o || !PD.e || !PD.open() || e.dead || e.party || e.lock > 0 || e.casting) { if (o && (!PD.e || e.dead || e.party || !PD.open())) e.pdl = null; return b0(e, dt); }
+    o.t -= dt; const r = SIM.roam(e, PD.e, 34, dt); if (r === 1) { e.pdl = null; face(e, PD.e); setAnim(e, 'idle'); PD.took(e); } else if (r < 0 || o.t < 0) e.pdl = null; };
+  const u0 = update; let at = 0; update = function (dt) { u0(dt); if (G.title) return; if (PD.z && PD.z !== G.Z) { PD.e = null; PD.z = null; at = 0; } if ((at -= dt) < 0) { at = 1; try { PD.tick(); } catch (e) { console.error(e); } } };
+}
+UI.titles.peddler = 'พ่อค้าเร่ราเชน';
+UI.w_peddler = function () {
+  if (!PD.open()) return '<p>พ่อค้าเร่เดินทางต่อแล้ว ไว้เจอกันที่แผนที่อื่น</p>'; const d = S.pd, m = Math.max(1, Math.ceil((d.till - Date.now()) / 6e4)), q = d.L[this.pdi];
+  return `<p class="mkm"><span>${ic('gold', 20)}<b class="gold">${fmt(S.gold)}</b></span><small>อยู่อีก ${m} นาที · ของมีชิ้นเดียว ผู้เล่น AI ก็มาซื้อได้</small></p><div class="mks"><section>${d.L.map((x, i) => `<button class="mkr${i === this.pdi ? ' on' : ''}${x.by || x.me ? ' off' : ''}" data-a="pdsee:${i}">${mkPic({ it: x.it, n: 1 })}<span class="mkn"><b style="color:${RAR[x.it.r].c}">+${x.it.up} ${esc(itemName(x.it))}</b><small>${x.by ? `${esc(x.by)} ซื้อไปแล้ว` : `Lv.${TIER_LV[x.it.t]} · พลัง ${fmt(itemPower(x.it))}${diff(itemPower(x.it) - itemPower(S.eq[x.it.s]))}`}</small></span><strong>${x.by ? 'หมด' : ic('gold', 20) + fmt(x.p)}</strong></button>`).join('')}</section><section>${q ? `<div class="det">${this.desc(q.it, S.eq[q.it.s])}</div><div class="btns"><button class="btn gold" data-a="pdbuy:${this.pdi}" ${q.by || S.gold < q.p ? 'disabled' : ''}>${q.by ? 'ขายไปแล้ว' : S.gold < q.p ? `ทองไม่พอ ต้องมี ${fmt(q.p)}` : `ซื้อ ${fmt(q.p)} ทอง`}</button></div>` : '<p class="dim">แตะของเพื่อดูค่าพลังและออปชัน</p>'}</section></div>`;
+};
+Object.assign(ACTS, { pdsee: i => { UI.pdi = +i; UI.open('peddler', true); if (isMob()) document.querySelector('.w-peddler .det')?.scrollIntoView({ block: 'nearest' }); } });
+window.OVR.pdbuy = i => {
+  const q = PD.open() && S.pd.L[+i]; if (!q || q.by) { UI.toast('ชิ้นนี้ขายไปแล้ว', '#ff9aa8'); return UI.open('peddler', true); } if (S.gold < q.p) return UI.toast('ทองไม่พอ', '#ff9aa8'); if (S.bag.length >= bagCap()) return UI.toast('กระเป๋าเต็ม ขายของหรือขยายกระเป๋าก่อน', '#ff9aa8');
+  S.gold -= q.p; q.by = S.name; const it = structuredClone(q.it); it.id = S.uid++; S.bag.push(it); Snd.play('chest2'); UI.toast(`ได้ +${it.up} ${itemName(it)}`, RAR[it.r].c); UI.dirty = 1; save(); UI.open('peddler', true);
+};

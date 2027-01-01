@@ -99,7 +99,7 @@ function mkItem(lv, minR = 0, slot) {
 function drop(m, k, v) { const a = rnd(TAU), l = rnd(8, m.boss ? 46 : 20); let x = m.x + Math.cos(a) * l, y = m.y + Math.sin(a) * l * .7; if (solidAt(G.Z, x, y)) { x = m.x; y = m.y; } G.drops.push({ k, v, x, y, x0: m.x, y0: m.y - 10, t: 0 }); }
 function addItem(it) {
   const cur = S.eq[it.s]; if (S.auto.equip && canWear(it) && TIER_LV[it.t] <= S.lv && itemPower(it) > itemPower(cur)) { S.eq[it.s] = it; if (cur) S.bag.push(cur); refresh(); UI.toast(`สวมใส่ ${itemName(it)} อัตโนมัติ`, RAR[it.r].c); }
-  else S.bag.push(it); if (S.bag.length > bagCap()) { const x = [...S.bag].filter(i => !i.cards?.length && !i.lock && !i.lg).sort((a, b) => itemPower(a) - itemPower(b))[0]; if (x) { S.bag.splice(S.bag.indexOf(x), 1); S.gold += sellPrice(x); } } UI.dirty = 1;
+  else S.bag.push(it); if (S.bag.length > bagCap()) { const x = [...S.bag].filter(i => !keepG(i)).sort((a, b) => itemPower(a) - itemPower(b))[0]; if (x) { S.bag.splice(S.bag.indexOf(x), 1); S.gold += sellPrice(x); } } UI.dirty = 1;
 }
 function addCard(k) { S.cards[k] = (S.cards[k] || 0) + 1; UI.loot('card', CARDS[k]?.n || 'การ์ด' + MOBS[k].n, '#ffd860'); UI.toast(`ได้รับ ${CARDS[k]?.n || 'การ์ด' + MOBS[k].n}!`, 'gold'); if (S.cards[k] === 1) UI.sys(`★ บันทึกการ์ดใหม่ลงสมุด: ${MOBS[k].n}`); Snd.play('level'); refresh(); }
 function pickup(d) {
