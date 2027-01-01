@@ -36,6 +36,8 @@ const DDF = {
   /** gear prizes of the other modes: how well you did picks the grade */
   ARENA: [0, 0, 1, 1, 2, 3, 4, 4], star: st => Math.min(4, (st - 1) >> 1), place: n => n === 1 ? 3 : n <= 3 ? 2 : n <= 10 ? 1 : n <= 20 ? 0 : -1, one: d => d < 0 ? [] : [DDF.item(S.lv, d)],
   note(d, t) { return `<p class="ddn">${t} 1 ชิ้น ระดับ${this.D[d].n}</p>${this.rars(d)}`; },
+  /** side drops of bosses (map pieces, feathers) stop with the full rewards of the day */
+  paid: () => !(M?.k === 'br' && BR.s().n >= BR.DAY || M?.k === 'tb' && TB.s().n >= 5),
   pick(w, k, t) {
     const d = this.at(w, k, t), top = this.top(w, k, t), D = this.D[d];
     return `<div class="ddf" role="group" aria-label="ระดับความยาก">${this.D.map((x, i) => `<button class="${i === d ? 'on' : ''}" style="--c:${x.c}" data-a="ddf:${w}:${i}" aria-pressed="${i === d}" ${i > top ? 'disabled' : ''}>${x.n}</button>`).join('')}</div><p class="ddn">${w === 'wb' || w === 'tb' ? 'บอส' : 'มอน'} HP x${this.hk(w, d)} โจมตี x${Math.sqrt(this.hk(w, d)).toFixed(1)}${w === 'tb' && d ? ` · ความร้อน +${this.HEAT[d]}` : ''} · ทองและ EXP รางวัล x${D.g}${top < 4 ? `<br>เปิดระดับ${this.D[top + 1].n}: ${this.how(w, top + 1)}` : ''}</p><h5>ระดับของอุปกรณ์รางวัล</h5>${this.rars(d)}`;
